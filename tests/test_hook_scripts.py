@@ -5029,6 +5029,70 @@ def test_completion_gate_silent_without_baseline(tmp_path) -> None:
     assert p.returncode == 0 and not p.stdout.strip()
 
 
+def _session_start(repo, stdin):
+    """Run the SessionStart hook in `repo` with the host's payload on stdin."""
+    return subprocess.run([sys.executable, "-I", str(SCRIPTS / "session_handoff.py"), "restore"],
+                          cwd=str(repo), input=stdin, capture_output=True, text=True,
+                          timeout=30, env={**_HERMETIC_ENV, "SUBSTRATE_USAGE_LOG": "0"})
+
+
+def _commit_project_work(repo) -> str:
+    (repo / "f.txt").write_text("work\n", encoding="utf-8")
+    subprocess.run(["git", "commit", "-qam", "work"], cwd=repo, check=True)
+    return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def _baseline_head(repo) -> str:
+    raw = (repo / ".substrate" / "memory" / "session_start.json").read_text(encoding="utf-8")
+    return json.loads(raw)["head"]
+
+
+@pytest.mark.parametrize("source", ["resume", "compact"])
+def test_work_committed_before_a_resume_still_counts_as_this_sessions_work(tmp_path, source) -> None:
+    """A resumed or compacted session is the same session. Session start rewrote
+    the baseline every time it ran, so after a resume or a compaction the gate
+    compared HEAD with itself and said nothing about commits made earlier in the
+    session: the long sessions that compact are the ones with the most work."""
+    if not (SCRIPTS / "completion_gate.py").exists():
+        return
+    repo = _gate_repo(tmp_path)
+    started_at = _baseline_head(repo)
+    _commit_project_work(repo)
+    p = _session_start(repo, json.dumps({"hook_event_name": "SessionStart", "source": source}))
+    assert p.returncode == 0, p.stderr
+    assert json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert _baseline_head(repo) == started_at
+    p = _gate(repo, SUBSTRATE_COMPLETION_GATE="1")
+    assert "systemMessage" in (p.stdout or ""), "work from before the resume was forgotten"
+
+
+@pytest.mark.parametrize("stdin", ['{"source": "startup"}', '{"source": "clear"}', "{}", "",
+                                   "[]", '"resume"', "garbage{{"])
+def test_a_new_session_or_an_unnamed_source_records_a_fresh_baseline(tmp_path, stdin) -> None:
+    """Only `resume` and `compact` keep the baseline. A new session, a cleared
+    one, a host that names no source and a payload that is not an object all get
+    the baseline written, and none of them can crash the hook."""
+    repo = _gate_repo(tmp_path)
+    head = _commit_project_work(repo)
+    p = _session_start(repo, stdin)
+    assert p.returncode == 0, p.stderr
+    assert json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert _baseline_head(repo) == head
+
+
+def test_a_resume_with_no_usable_baseline_records_one(tmp_path) -> None:
+    """A resumed session in a fresh checkout has no baseline to keep. An empty or
+    missing file is written, so the gate is never left without one."""
+    repo = _gate_repo(tmp_path)
+    head = _commit_project_work(repo)
+    base = repo / ".substrate" / "memory" / "session_start.json"
+    for prepare in (base.unlink, lambda: base.write_text("", encoding="utf-8")):
+        prepare()
+        assert _session_start(repo, '{"source": "resume"}').returncode == 0
+        assert _baseline_head(repo) == head
+
+
 def test_memory_log_skill_run_event_shape(tmp_path) -> None:
     """skill-run captures git state ITSELF (head/branch/dirty/changed_files)
     and the event lands chain-valid."""

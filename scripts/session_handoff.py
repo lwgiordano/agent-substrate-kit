@@ -19,7 +19,8 @@ restore also (v3.8.0):
     HISTORY_SUMMARY_BUDGET) so the startup protocol's "read HISTORY" step is
     self-executing rather than instructed;
   - records the session-start git baseline to
-    .substrate/memory/session_start.json (best-effort).
+    .substrate/memory/session_start.json (best-effort). A resumed or compacted
+    session keeps the baseline it has: the host names the `source`.
 
 SECURITY MODEL — the re-injected context is a durable injection surface that
 survives compaction. Defenses:
@@ -1123,7 +1124,15 @@ def _usage(body: str | None, context: str) -> None:
 
 
 def restore() -> int:
-    _write_session_start()
+    # A resumed or compacted session is the same session. Keep the baseline it
+    # started from: a baseline rewritten here would make commits made before
+    # the resume stop counting as work done this session (the completion gate
+    # compares HEAD with it). A host that names no source gets the old behavior.
+    hook = _read_hook_input()
+    source = hook.get("source") if isinstance(hook, dict) else None
+    same_session = source in ("resume", "compact")
+    if not (same_session and _safe_read_text(SESSION_START, ROOT, max_bytes=4096)):
+        _write_session_start()
     body = _restore_from_structured()
     context = _compose_context(body)
     out = {

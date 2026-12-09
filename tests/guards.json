@@ -2654,6 +2654,36 @@
         "tests/test_edit_presence.py::test_a_very_large_stuffed_folder_is_emptied_a_batch_at_a_time"
       ],
       "why": "one edit pays for deleting every file in a folder of any size"
+    },
+    {
+      "id": "session-baseline-kept-on-resume-and-compaction",
+      "file": "scripts/session_handoff.py",
+      "find": "    if not (same_session and _safe_read_text(SESSION_START, ROOT, max_bytes=4096)):\n        _write_session_start()\n",
+      "replace": "    _write_session_start()\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_work_committed_before_a_resume_still_counts_as_this_sessions_work"
+      ],
+      "why": "after a resume or a compaction the completion gate forgets the commits made earlier in the session"
+    },
+    {
+      "id": "session-resume-without-a-baseline-writes-one",
+      "file": "scripts/session_handoff.py",
+      "find": "    if not (same_session and _safe_read_text(SESSION_START, ROOT, max_bytes=4096)):\n",
+      "replace": "    if not same_session:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_resume_with_no_usable_baseline_records_one"
+      ],
+      "why": "a session resumed in a fresh checkout is left with no baseline, so the completion gate has nothing to compare"
+    },
+    {
+      "id": "session-start-payload-need-not-be-an-object",
+      "file": "scripts/session_handoff.py",
+      "find": "    source = hook.get(\"source\") if isinstance(hook, dict) else None\n",
+      "replace": "    source = hook.get(\"source\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_new_session_or_an_unnamed_source_records_a_fresh_baseline"
+      ],
+      "why": "a hook payload that is a JSON list or string crashes session start"
     }
   ]
 }

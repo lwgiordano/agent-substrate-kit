@@ -35,8 +35,8 @@ scripts/diy_ultrareview.sh HEAD~3..HEAD   # or main..HEAD, or a SHA
 4. Treat the synthesizer output as a pre-merge review: every real
    finding gets fixed or explicitly dispositioned before merge.
 
-## Token rule
+## What comes back
 
-Each lens returns ≤500 tokens of findings. The main context receives
-seven compact reports, never the raw prompt corpus or full re-reads
-of the diff.
+Each lens returns its findings only, one line each with `file:line`.
+The main context receives seven compact reports, never the raw prompt
+corpus or full re-reads of the diff.

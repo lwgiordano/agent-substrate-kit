@@ -14,7 +14,7 @@ Rules:
 - Walk EVERY bug class in the checklist against the diff. No skipping;
   "obviously fine" classes get one sentence each.
 - Return PASS / WARN / BLOCK.
-- Keep the final report under 500 tokens: verdict, then findings only,
-  each with file:line and the checklist class number. No restating the
-  checklist, no praise, no methodology narration.
+- The caller reads only your final report: give the verdict, then every
+  finding with file:line and the checklist class number. Do not restate
+  the checklist; leave out praise and how you worked.
 - Separate confirmed issues from assumptions.

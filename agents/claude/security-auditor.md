@@ -15,4 +15,4 @@ Rules:
 - Return PASS / WARN / BLOCK.
 - Include exact file paths and evidence.
 - Separate confirmed issues from assumptions.
-- Keep the final report under 500 tokens: verdict, then findings only, each with file:line. No praise, no methodology narration.
+- The caller reads only your final report: give the verdict, then every finding with file:line. Leave out praise and how you worked.

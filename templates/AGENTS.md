@@ -46,13 +46,11 @@ hooks at context tail — never add it here.
 
 ## Docs/code parity contract
 
-For non-trivial work:
-
-1. Read the docs that claim to cover the target area.
-2. Read the actual code.
-3. State internally: `Docs claim X; code does Y; discrepancy Z.`
-4. If code changes invalidate a knowledge doc, update the doc and bump
-   `last_human_reviewed`.
+For non-trivial work, read both the docs that claim to cover the target
+area and the code itself, and resolve any difference between them before
+building on either (source-of-truth order says which wins).
+If code changes invalidate a knowledge doc, update the doc and bump
+`last_human_reviewed`.
 
 ## Definition of done
 

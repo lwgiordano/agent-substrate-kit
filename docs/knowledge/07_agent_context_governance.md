@@ -1,6 +1,6 @@
 ---
 purpose: Agent context inventory, harness scanning, budgets, and doc drift.
-last_human_reviewed: 2026-11-17
+last_human_reviewed: 2026-12-09
 asserts:
   - scripts/_doc_common.py::def knowledge_prose_bytes
   - scripts/check_doc_drift.py::def _worktree_stale

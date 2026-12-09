@@ -7,7 +7,7 @@ asserts:
   - scripts/edit_presence.py::def after(hook)
   - scripts/edit_presence.py::SUBSTRATE_EDIT_PRESENCE_MINUTES
   - templates/claude/settings.json.template::edit_presence.py
-last_human_reviewed: 2026-11-17
+last_human_reviewed: 2026-12-09
 covers:
   - manage.sh
   - scripts/_substrate_config.sh

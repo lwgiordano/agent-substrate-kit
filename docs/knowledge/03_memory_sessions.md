@@ -10,7 +10,7 @@ asserts:
   - scripts/append_history.py::def _withheld_at_session_start
   - scripts/append_history.py::def _no_commit_yet
   - scripts/memory_log.py::def _no_commit_branch
-last_human_reviewed: 2026-11-17
+last_human_reviewed: 2026-12-09
 covers:
   - manage.sh
   - scripts/_doc_common.py
@@ -71,10 +71,10 @@ injection budgets and committed-lesson restriction; brief output is not injected
 automatically. See [task briefs](10_lessons_recall.md#current-task-briefs).
 
 `.substrate/memory/tasks/current.json` is the structured session source of
-truth. `docs/CURRENT_SESSION.md` is a derived human view and never restore input.
-Session start also records a Git baseline for completion checks. The state file
-is read with `O_NOFOLLOW`: a symlinked `current.json` is treated as no state, so
-restore can never be redirected to pull an outside file into context.
+truth. `docs/CURRENT_SESSION.md` is a derived human view, never restore input.
+A new session records a Git baseline for completion checks; a resumed or
+compacted one keeps its own. The state file is read with `O_NOFOLLOW`: a
+symlinked `current.json` is no state, so restore cannot pull in an outside file.
 
 Restore sanitizes untrusted text and enforces separate budgets, summing to the
 unchanged 6000-char ceiling, for: structured handoff content; the INTENT.md

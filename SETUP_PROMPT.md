@@ -18,7 +18,7 @@ handoff) and `manage.sh check` / CI gate every commit.
 ## What it installs
 
 - `scripts/` (validators + hooks), `.substrate/config`, `AGENTS.md` + per-agent
-  wiring (Claude `.claude/`, Codex `.codex/`, Gemini `GEMINI.md`, Copilot
+  wiring (Claude `.claude/`, Codex `.codex/` and `.agents/`, Copilot
   `.github/`), CI workflows, and a `docs/` scaffold.
 - Profiles: `--profile starter|standard|strict` (default `standard`).
 
@@ -34,5 +34,5 @@ handoff) and `manage.sh check` / CI gate every commit.
 Today the agent runs `bootstrap.sh` (the existing installer). The fully
 automatic *signed one-command* flow (`uvx`-style, minisign-verified profile,
 Copier upgrades) is the `DESIGN.md` target — not yet built. Runtime containment
-(the `strict+sandbox` profile) is the next capability (v3.4.x); until then the
-exfil guard is a tripwire, not a sandbox.
+is opt-in (`--profile strict+sandbox`); without it the exfil guard is a
+tripwire, not a sandbox.

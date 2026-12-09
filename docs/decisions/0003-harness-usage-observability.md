@@ -52,8 +52,9 @@ should judge and never measure.
   not list them as prune candidates.
 - A rotation race between two hooks can drop the older file. The log is
   evidence for a person to weigh, so it may be incomplete; nothing depends on it.
-- The Copilot adapter decides in-process and does not record yet. "ok" from
-  lint-on-write includes a linter that is not installed.
+- The Copilot adapter decides in-process and does not record yet. A write no
+  linter looked at (not installed, crashed or timed out) is recorded under the
+  rule `unlinted`, never as a clean run of the linter that should have looked.
 
 ## Alternatives Considered
 

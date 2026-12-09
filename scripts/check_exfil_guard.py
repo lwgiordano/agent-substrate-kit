@@ -243,9 +243,11 @@ def main() -> int:
     if reason:
         print(
             "exfil-guard: BLOCKED — " + reason + ".\n"
-            "This guard is a tripwire for obvious patterns, not a sandbox. "
-            "If this is legitimate, run it yourself outside the agent, or "
-            "set the SUBSTRATE_ALLOW_SECRET_CMD env var to 1 for this session (audited).",
+            "The command did not run. This guard matches command text against patterns "
+            "that read or send secrets, so it can also stop a harmless command. If the "
+            "work does not need the secret, do it without the part named above. Only the "
+            "operator can override the guard (SUBSTRATE_ALLOW_SECRET_CMD set to 1 in the "
+            "session's environment, audited); a command cannot set it for itself.",
             file=sys.stderr,
         )
         _usage(_r, "deny", reason, started)

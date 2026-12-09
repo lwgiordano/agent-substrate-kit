@@ -204,6 +204,19 @@ def test_lint_on_write_records_the_linter_not_the_path(tmp_path):
     assert MARKER not in _log(tmp_path).read_text()
 
 
+def test_the_refusal_is_written_for_the_agent_that_reads_it(tmp_path):
+    """The refusal addressed a person: "run it yourself outside the agent, or set
+    the ... env var". Its reader is the agent, which can do neither and may stop
+    to wait for an approval nobody is there to give."""
+    p = _bash(SENSITIVE, tmp_path)
+    assert p.returncode == 2
+    assert p.stderr.startswith("exfil-guard: BLOCKED — " + READ_RULE + ".")
+    assert "The command did not run" in p.stderr
+    assert "Only the operator can override the guard" in p.stderr
+    assert "a command cannot set it for itself" in p.stderr
+    assert "run it yourself" not in p.stderr
+
+
 def _fake_ruff(tmp_path, body: str) -> str:
     """A directory holding a `ruff` that runs `body`, to put on PATH alone."""
     bin_dir = tmp_path / f"bin{len(list(tmp_path.iterdir()))}"

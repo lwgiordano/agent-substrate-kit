@@ -228,9 +228,9 @@ External review is rare. The substrate makes self-review structured:
 
 **Layer 1: Domain blind-spot checklist.** Per-domain bug-class
 catalogs (regex.md, yaml-parsing.md, commit-msg-hooks.md, etc.). Each
-has 12-15 canonical bug classes. Spawn checklist-auditor per domain;
-it reads the checklist in its own context and returns a <=500-token
-verdict. ~3 min, near-zero main-context cost.
+has 12-15 canonical bug classes. Walk the checklist yourself for a small
+diff, or give each domain to a checklist-auditor, which reads the
+checklist in its own context and returns a verdict with findings.
 
 **Layer 2: Steelman review.** Write down: "Imagine an external
 reviewer sees this diff. What three objections would they raise?"

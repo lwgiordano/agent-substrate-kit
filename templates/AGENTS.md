@@ -95,10 +95,10 @@ Substrate profile: `{{PROFILE}}` (see `.substrate/config`).
 ./manage.sh release    # package + verify from the built artifact
 ```
 
-## Auditor agents — spawn, don't inline
+## Auditor agents
 
-Use read-only auditor subagents for substantial changes; they burn
-their own context and return a compact verdict (≤500 tokens):
+Read-only auditor subagents review a finished change without your
+reasoning in their context, and their reading stays out of yours:
 
 - security-auditor
 - test-auditor
@@ -109,10 +109,10 @@ their own context and return a compact verdict (≤500 tokens):
 - checklist-auditor (pass it the domain: regex, yaml-parsing,
   ast-parsing, commit-msg-hooks)
 
-Each reports PASS / WARN / BLOCK with `file:line` evidence.
-Do NOT read blind-spot checklists or review-prompt files into the main
-context — that is what checklist-auditor and the `ultrareview` skill
-reference layer are for.
+Use one when an independent read is worth a second pass: substantial
+or security-sensitive changes, or a review whose reading you will not
+need afterwards. Check a small change yourself. Each reports
+PASS / WARN / BLOCK with `file:line` evidence.
 
 ## Project-specific instructions
 

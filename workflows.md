@@ -38,11 +38,11 @@ error class to flag in the next audit.
 ```
 1. Identify the domain(s) the diff touches.
    - regex / yaml-parsing / commit-msg-hooks / ast-parsing / etc.
-2. Spawn the checklist-auditor subagent per domain (do NOT read the
-   checklist into the main context):
+2. Walk the checklist against the diff yourself, or give each domain to
+   the checklist-auditor subagent for an independent read:
      "Domain: <domain>. Diff: <range>. Walk every bug class in
-      docs/blind-spot-checklists/<domain>.md. PASS/WARN/BLOCK,
-      <=500 tokens, file:line per finding."
+      docs/blind-spot-checklists/<domain>.md. PASS/WARN/BLOCK and
+      file:line per finding."
 3. Treat WARN/BLOCK findings as inputs to the finding-response skill.
 ```
 

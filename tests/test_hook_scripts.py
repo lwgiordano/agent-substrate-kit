@@ -5030,15 +5030,20 @@ def test_completion_gate_silent_without_baseline(tmp_path) -> None:
 
 
 def _session_start(repo, stdin):
-    """Run the SessionStart hook in `repo` with the host's payload on stdin."""
+    """Run the SessionStart hook in `repo` with the host's payload on stdin. The
+    root is named outright: a CLAUDE_PROJECT_DIR inherited from the session that
+    runs the suite would otherwise point the hook at the real checkout."""
+    env = {k: v for k, v in _HERMETIC_ENV.items() if k != "CLAUDE_PROJECT_DIR"}
+    env.update(SUBSTRATE_PROJECT_DIR=str(repo), SUBSTRATE_USAGE_LOG="0")
     return subprocess.run([sys.executable, "-I", str(SCRIPTS / "session_handoff.py"), "restore"],
                           cwd=str(repo), input=stdin, capture_output=True, text=True,
-                          timeout=30, env={**_HERMETIC_ENV, "SUBSTRATE_USAGE_LOG": "0"})
+                          timeout=30, env=env)
 
 
 def _commit_project_work(repo) -> str:
     (repo / "f.txt").write_text("work\n", encoding="utf-8")
-    subprocess.run(["git", "commit", "-qam", "work"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-qam", "work"],
+                   cwd=repo, check=True)
     return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo,
                           capture_output=True, text=True).stdout.strip()
 
@@ -5063,7 +5068,7 @@ def test_work_committed_before_a_resume_still_counts_as_this_sessions_work(tmp_p
     assert p.returncode == 0, p.stderr
     assert json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"]
     assert _baseline_head(repo) == started_at
-    p = _gate(repo, SUBSTRATE_COMPLETION_GATE="1")
+    p = _gate(repo, SUBSTRATE_COMPLETION_GATE="1", SUBSTRATE_PROJECT_DIR=repo)
     assert "systemMessage" in (p.stdout or ""), "work from before the resume was forgotten"
 
 
@@ -5081,16 +5086,51 @@ def test_a_new_session_or_an_unnamed_source_records_a_fresh_baseline(tmp_path, s
     assert _baseline_head(repo) == head
 
 
-def test_a_resume_with_no_usable_baseline_records_one(tmp_path) -> None:
-    """A resumed session in a fresh checkout has no baseline to keep. An empty or
-    missing file is written, so the gate is never left without one."""
+def test_a_resume_with_no_baseline_records_one(tmp_path) -> None:
+    """A session resumed in a fresh checkout has no baseline to keep, so one is
+    written and the gate is never left without it."""
     repo = _gate_repo(tmp_path)
     head = _commit_project_work(repo)
+    (repo / ".substrate" / "memory" / "session_start.json").unlink()
+    assert _session_start(repo, '{"source": "resume"}').returncode == 0
+    assert _baseline_head(repo) == head
+
+
+@pytest.mark.parametrize("damaged", ["", "   \n", "x", "{}", "[]", '{"head": ""}', '{"head": "  "}',
+                                     '{"head": 7}', '{"head": null}', '"abc1234"',
+                                     '{"head": "abc1234", "pad": "' + "p" * 5000 + '"}'])
+def test_a_damaged_baseline_does_not_survive_a_resume(tmp_path, damaged) -> None:
+    """The gate reads a baseline that is not an object with a `head` as no baseline
+    at all, and then ignores commits. Every session start used to replace the
+    file, which healed such a one. A resume must still replace it: kept, a file
+    holding `{}` would silence the gate about commits until the next new session."""
+    repo = _gate_repo(tmp_path)
     base = repo / ".substrate" / "memory" / "session_start.json"
-    for prepare in (base.unlink, lambda: base.write_text("", encoding="utf-8")):
-        prepare()
+    started_at = _baseline_head(repo)
+    head = _commit_project_work(repo)
+    base.write_text(damaged, encoding="utf-8")
+    assert _session_start(repo, '{"source": "resume"}').returncode == 0
+    assert _baseline_head(repo) == head != started_at
+
+
+def test_a_linked_baseline_is_replaced_on_resume_not_kept(tmp_path) -> None:
+    """A baseline that is a symlink or has a second hard link could be pointed at
+    a file whose head always matches. It reads as unusable, so the resume writes a
+    regular file in its place and the linked-to file is left as it was."""
+    repo = _gate_repo(tmp_path)
+    base = repo / ".substrate" / "memory" / "session_start.json"
+    head = _commit_project_work(repo)
+    planted = json.dumps({"head": "0000000", "branch": "x", "ts": "2026-01-01T00:00:00+00:00"})
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.json"
+    for link in (os.symlink, os.link):
+        outside.write_text(planted, encoding="utf-8")
+        base.unlink()
+        link(outside, base)
         assert _session_start(repo, '{"source": "resume"}').returncode == 0
+        assert not base.is_symlink() and os.stat(base).st_nlink == 1
         assert _baseline_head(repo) == head
+        assert outside.read_text(encoding="utf-8") == planted
+    outside.unlink()
 
 
 def test_memory_log_skill_run_event_shape(tmp_path) -> None:

@@ -1107,6 +1107,20 @@ def _write_session_start() -> None:
         pass
 
 
+def _usable_baseline() -> bool:
+    """True when session_start.json holds a baseline the completion gate can
+    compare HEAD with: a JSON object with a non-empty `head`. The gate reads
+    anything else as "no baseline" and then ignores commits, so a damaged or
+    planted file is never kept: it is replaced, as every session start used
+    to replace it. A linked, oversize or non-regular file reads as None."""
+    raw = _safe_read_text(SESSION_START, ROOT, max_bytes=4096)
+    try:
+        head = json.loads(raw).get("head") if raw else None
+    except Exception:
+        return False
+    return isinstance(head, str) and bool(head.strip())
+
+
 _INJECTED_LESSON = re.compile(r"(?m)^[ \t]*-[ \t]*\((L[0-9]{1,5})\)")
 
 
@@ -1131,7 +1145,7 @@ def restore() -> int:
     hook = _read_hook_input()
     source = hook.get("source") if isinstance(hook, dict) else None
     same_session = source in ("resume", "compact")
-    if not (same_session and _safe_read_text(SESSION_START, ROOT, max_bytes=4096)):
+    if not (same_session and _usable_baseline()):
         _write_session_start()
     body = _restore_from_structured()
     context = _compose_context(body)

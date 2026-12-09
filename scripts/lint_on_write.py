@@ -157,9 +157,7 @@ def main() -> int:
     if not path.is_file():
         return 0
     rc, out = lint(path)
-    # A write no linter looked at is recorded as "unlinted", never as a clean run
-    # of the linter that should have looked at it.
-    linter = "unlinted" if rc is NO_LINTER else _LINTER.get(path.suffix.lower(), "unlinted")
+    linter = _LINTER.get(path.suffix.lower(), "unlinted")
     if rc not in (0, NO_LINTER) and out:
         print(
             f"lint-on-write: {path} has lint errors — fix before moving on:\n{out}",
@@ -167,7 +165,10 @@ def main() -> int:
         )
         _usage("findings", linter, started)
         return 2
-    _usage("ok", linter, started)
+    # Only a linter that ran and exited 0 has passed the file. A write no linter
+    # looked at, or one whose linter failed with nothing to say, is recorded as
+    # "unlinted", never as a clean run of the linter that should have looked.
+    _usage("ok", linter if rc == 0 else "unlinted", started)
     return 0
 
 

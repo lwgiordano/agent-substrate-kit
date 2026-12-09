@@ -1122,23 +1122,28 @@ def test_rejected_and_the_bus_refuse_a_stale_entry_before_it_is_recorded(tmp_pat
 def test_the_session_recovery_skill_states_the_limits_the_code_has() -> None:
     """The skill quoted 4,000 and 1,500 characters after the code had moved to
     1,900 and 1,100. It now points at the constants, and the one number it
-    still states is read from the code here."""
-    import sys
-    sys.path.insert(0, str(KIT / "scripts"))
-    import session_handoff
+    still states is read from the code here. The constant is read as text: an
+    import would fix the module's root at whatever directory the suite ran in."""
+    code = (KIT / "scripts" / "session_handoff.py").read_text(encoding="utf-8")
+    [days] = re.findall(r"(?m)^MAX_AGE_DAYS = ([0-9]+)$", code)
     for base in ("skills", ".claude/skills", ".agents/skills"):
         text = (KIT / base / "session-recovery" / "SKILL.md").read_text(encoding="utf-8")
-        assert f"older than {session_handoff.MAX_AGE_DAYS} days" in text, base
+        assert f"older than {days} days" in text, base
         assert "scripts/session_handoff.py" in text, base
-        assert not re.search(r"[0-9][0-9,]*[- ]char", text), f"{base}: a size is quoted again"
+        quoted = re.findall(r"[0-9][0-9,]{2,}[- ]?(?:chars?|characters)\b", text)
+        assert not quoted, f"{base}: a character budget is quoted again: {quoted}"
 
 
 def test_the_install_prompts_name_only_what_the_kit_ships() -> None:
     """One prompt listed a Gemini file the installer never writes; the other told
     the operator to require two CI checks no workflow defines."""
     setup = (KIT / "SETUP_PROMPT.md").read_text(encoding="utf-8")
-    installer = (KIT / "bootstrap.sh").read_text(encoding="utf-8").lower()
-    assert ("gemini" in setup.lower()) <= ("gemini" in installer)
+    installer = (KIT / "bootstrap.sh").read_text(encoding="utf-8")
+    [installs] = re.findall(r"(?s)## What it installs\n\n- (.*?)\n- Profiles", setup)
+    listed = re.findall(r"`([^`]+)`", installs)
+    assert {"AGENTS.md", ".claude/", ".codex/"} <= set(listed), listed
+    missing = [name for name in listed if name not in installer]
+    assert not missing, f"SETUP_PROMPT.md lists what bootstrap.sh never names: {missing}"
 
     ci = (KIT / "workflows" / "ci.yml.template").read_text(encoding="utf-8")
     jobs = set(re.findall(r"(?m)^  ([A-Za-z0-9_-]+):[ \t]*$", ci.split("\njobs:", 1)[1]))

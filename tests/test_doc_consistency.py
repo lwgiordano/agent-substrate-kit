@@ -1113,3 +1113,36 @@ def test_rejected_and_the_bus_refuse_a_stale_entry_before_it_is_recorded(tmp_pat
     status = subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True,
                             text=True, timeout=30).stdout
     assert status == "", "a refused entry must leave nothing staged or written: " + status
+
+
+# --- facts an instruction file states about the code ---------------------------
+# An agent acts on what a skill or an install prompt says. These pin the
+# statements that had drifted from the code they describe.
+
+def test_the_session_recovery_skill_states_the_limits_the_code_has() -> None:
+    """The skill quoted 4,000 and 1,500 characters after the code had moved to
+    1,900 and 1,100. It now points at the constants, and the one number it
+    still states is read from the code here."""
+    import sys
+    sys.path.insert(0, str(KIT / "scripts"))
+    import session_handoff
+    for base in ("skills", ".claude/skills", ".agents/skills"):
+        text = (KIT / base / "session-recovery" / "SKILL.md").read_text(encoding="utf-8")
+        assert f"older than {session_handoff.MAX_AGE_DAYS} days" in text, base
+        assert "scripts/session_handoff.py" in text, base
+        assert not re.search(r"[0-9][0-9,]*[- ]char", text), f"{base}: a size is quoted again"
+
+
+def test_the_install_prompts_name_only_what_the_kit_ships() -> None:
+    """One prompt listed a Gemini file the installer never writes; the other told
+    the operator to require two CI checks no workflow defines."""
+    setup = (KIT / "SETUP_PROMPT.md").read_text(encoding="utf-8")
+    installer = (KIT / "bootstrap.sh").read_text(encoding="utf-8").lower()
+    assert ("gemini" in setup.lower()) <= ("gemini" in installer)
+
+    ci = (KIT / "workflows" / "ci.yml.template").read_text(encoding="utf-8")
+    jobs = set(re.findall(r"(?m)^  ([A-Za-z0-9_-]+):[ \t]*$", ci.split("\njobs:", 1)[1]))
+    builder = (KIT / "AI_BUILDER_PROMPT.md").read_text(encoding="utf-8")
+    named = re.search(r"Require (?:the )?status checks?: ([^\n]+?)\.\n", builder)
+    assert named, "the branch-protection step no longer names its check"
+    assert {n.strip() for n in named.group(1).split(",")} <= jobs, (named.group(1), jobs)

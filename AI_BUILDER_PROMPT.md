@@ -188,7 +188,7 @@ Tell the operator (in the chat, NOT in a commit message):
 
   Things YOU need to do (I can't from this side):
   1. Branch protection on main: GitHub Settings → Branches.
-     Require status checks: pre-commit-and-tests, pip-audit.
+     Require the status check: checks.
   2. Dependabot enable: GitHub Settings → Code security →
      Dependabot version updates.
   3. (Optional) Test devcontainer: VS Code → "Reopen in Container".
@@ -206,7 +206,9 @@ turn), snapshot:
 uv run python scripts/session_handoff.py capture # "Substrate
 bootstrap complete. Next: <whatever the operator says is next>."
 
-That writes docs/CURRENT_SESSION.md so the next session can resume.
+That writes the structured handoff the next session restores from
+(.substrate/memory/tasks/current.json); docs/CURRENT_SESSION.md is only
+a human-readable view of it.
 
 ---
 
@@ -229,7 +231,7 @@ That writes docs/CURRENT_SESSION.md so the next session can resume.
 
 After this prompt completes:
 - AGENTS.md exists, customized
-- scripts/ has 15-16 universal substrate scripts
+- scripts/ holds the substrate's validators and hooks
 - docs/decisions/0000-template.md + 0001-tech-stack.md
 - docs/postmortems/_template.md
 - docs/knowledge/_template.md + 00_repo_layout.md

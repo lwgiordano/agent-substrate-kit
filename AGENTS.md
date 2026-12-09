@@ -10,9 +10,10 @@ hooks at context tail — never add it here.
 1. Session start injects the `docs/INTENT.md` objectives, the last 5
    `docs/HISTORY.md` summaries with each entry's Knowledge lesson, the
    `docs/lessons.jsonl` rules whose triggers match recently changed files,
-   and the newest `docs/REJECTED.md` entries; verify them there (read the
-   files directly only if none were injected). Do not re-propose a rejected
-   approach without new information (`./manage.sh reject` logs one).
+   and the newest `docs/REJECTED.md` entries. They are summaries: check one
+   against its file before you rely on it, and read the files directly if
+   none were injected. Do not re-propose a rejected approach without new
+   information (`./manage.sh reject` logs one).
 2. If a session-handoff block was injected at session start, verify it
    against `git log -5 --oneline` before trusting it. If other agents work
    this repo, run `./manage.sh bus --digest` (open claims + recent entries)

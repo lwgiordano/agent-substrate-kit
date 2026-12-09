@@ -32,8 +32,9 @@ hooks at context tail — never add it here.
 
 ## What the hooks already do (don't duplicate this work)
 
-- Every Edit/Write is linted immediately (`lint_on_write.py`); fix
-  reported errors before moving on.
+- Every Edit/Write is linted immediately when a linter for the file's
+  language is installed (`lint_on_write.py`); fix reported errors before
+  moving on. Silence can also mean no linter ran.
 - Every TodoWrite is mirrored to `docs/.todo_state.json`.
 - Compaction and session end capture STRUCTURED state to
   `.substrate/memory/tasks/current.json`; session start restores from that

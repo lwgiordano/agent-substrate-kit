@@ -2684,6 +2684,26 @@
         "tests/test_hook_scripts.py::test_a_new_session_or_an_unnamed_source_records_a_fresh_baseline"
       ],
       "why": "a hook payload that is a JSON list or string crashes session start"
+    },
+    {
+      "id": "lint-unlinted-write-is-not-a-clean-run",
+      "file": "scripts/lint_on_write.py",
+      "find": "    linter = \"unlinted\" if rc is NO_LINTER else _LINTER.get(path.suffix.lower(), \"unlinted\")\n",
+      "replace": "    linter = _LINTER.get(path.suffix.lower(), \"unlinted\")\n",
+      "tests": [
+        "tests/test_harness_usage.py::test_a_python_write_no_linter_looked_at_is_recorded_as_unlinted"
+      ],
+      "why": "a write no linter looked at is counted in the usage report as a clean run of that linter"
+    },
+    {
+      "id": "lint-linter-that-could-not-run-is-not-a-clean-run",
+      "file": "scripts/lint_on_write.py",
+      "find": "        print(f\"lint-on-write: {cmd[0]} failed to run: {e}\", file=sys.stderr)\n        return NO_LINTER, \"\"\n",
+      "replace": "        print(f\"lint-on-write: {cmd[0]} failed to run: {e}\", file=sys.stderr)\n        return 0, \"\"\n",
+      "tests": [
+        "tests/test_harness_usage.py::test_a_linter_that_cannot_be_run_counts_as_no_linter"
+      ],
+      "why": "a linter that timed out or crashed is recorded as having passed the file"
     }
   ]
 }

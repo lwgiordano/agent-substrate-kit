@@ -65,13 +65,17 @@ If code changes invalidate a knowledge doc, update the doc and bump
 ## Hard rules
 
 - Never read, print, or commit secrets.
-- Never edit previous `docs/HISTORY.md` entries.
-- Never hand-edit `docs/manifest.json`; use `scripts/update_manifest.py --fix`.
+- Never edit previous `docs/HISTORY.md` entries: the record is
+  append-only; add a correction entry instead.
+- Never hand-edit `docs/manifest.json` (it is generated); use
+  `scripts/update_manifest.py --fix`.
 - Strict mode reserves `scripts/` for the substrate; put PROJECT scripts in
   `tools/`, `bin/`, or `project-scripts/` — a project file under `scripts/`
   trips the trusted-base freeze.
-- Never claim completion if deterministic checks failed.
-- Never bypass hooks or CI unless the operator explicitly authorizes it.
+- Never claim completion if deterministic checks failed: the checks
+  decide what is done.
+- Never bypass hooks or CI unless the operator explicitly authorizes it:
+  they enforce these rules.
 - Never mutate production systems or live credentials without explicit
   operator approval.
 - Do not run Superpowers and GSD as competing primary workflow

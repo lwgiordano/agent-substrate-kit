@@ -239,6 +239,7 @@ case "$cmd" in
   doctor) run_py_system scripts/substrate_doctor.py "$@" ;;
   go-live) run_py_system scripts/substrate_doctor.py --go-live "$@" ;;
   context-report) run_py_system scripts/context_report.py "$@" ;;
+  instructions) run_py_system scripts/agent_instructions.py "$@" ;;
   code-shape) run_py_system scripts/code_shape.py "$@" ;;
   verify-release) run_py_system scripts/verify_release.py "$@" ;;
   upgrade) run_py_system scripts/substrate_upgrade.py "$@" ;;
@@ -250,7 +251,8 @@ case "$cmd" in
       release) enable_release "${1:---plan}" ;;
       auto-upgrade) enable_auto_upgrade "${1:---plan}" ;;
       profile) enable_profile "$@" ;;
-      *) echo "usage: ./manage.sh enable remote|security|release|auto-upgrade|profile [...]" >&2; exit 2 ;;
+      host-sandbox) run_py_system scripts/host_sandbox.py "$@" ;;
+      *) echo "usage: ./manage.sh enable remote|security|release|auto-upgrade|profile|host-sandbox [...]" >&2; exit 2 ;;
     esac ;;
   security)
     what="${1:-scan}"; shift || true
@@ -315,13 +317,16 @@ case "$cmd" in
   new-validator) run_py scripts/new_validator.py "$@" ;;
   design-init) mkdir -p design-system/pages design-system/tokens; echo "design-system/ scaffolded" ;;
   *) cat <<'HELP'
-Usage: ./manage.sh setup|doctor|go-live|context-report|code-shape|verify-release|upgrade|enable|security|check|evals|audit|full-audit|release|manifest|agent-system-audit|handoff|memory|reject|prove|recall|sync-pins|brief|receipt|projects|usage|bus|design-init|new-validator
+Usage: ./manage.sh setup|doctor|go-live|context-report|instructions|code-shape|verify-release|upgrade|enable|security|check|evals|audit|full-audit|release|manifest|agent-system-audit|handoff|memory|reject|prove|recall|sync-pins|brief|receipt|projects|usage|bus|design-init|new-validator
   evals                                       adversarial behavior evals (block-rate / FP-rate, writes a trace)
   doctor [--quick|--security|--operational]   readiness levels
   go-live [--json]                            local/remote/deep readiness map (offline, side-effect-light)
   context-report [--json] [--budget]          token/context footprint: always-loaded vs on-demand, cache prefix; --budget = warn-only token thresholds
+  instructions [--plan|--write|--check]       take the kit's current instruction text into AGENTS.md; the project's own section is kept
   code-shape [--json]                         engineering-shape report (warn-only): large files, long fns, diff size, source-without-tests
   enable remote [--plan|--write|--check]      turn on the remote-governance tier (CODEOWNERS + trusted-base)
+  enable host-sandbox [--plan|--write|--check] [--strict] [--allow-write PATH]
+                                              switch on Claude Code's own OS sandbox for shell commands, from .substrate/sandbox.json
   memory [verify|tail|tasks|record <file>]    append-only event log (records HISTORY/REJECTED/lessons entries)
   prove [--only ID..|--list]                  remove each registered guard in a copy; its tests must then FAIL
   sync-pins [--check]                         copy the kit's action pins into workflows/*.template (kit source only)

@@ -255,6 +255,33 @@ def _codeowners_coverage_gaps():
         if not real: gaps.append(s)
     # Cap the reported list; the count is what matters.
     return gaps
+def _host_sandbox_row():
+    # Claude Code's own OS sandbox, as its settings files configure it. A row of its
+    # own: it contains the agent's shell on the Claude host only, where the `sandbox`
+    # row above is the kit's tier for its own gate commands. Never a fail: it is a
+    # per-machine choice, and native Windows has no sandbox to switch on.
+    try:
+        import host_sandbox
+        now = host_sandbox.effective(ROOT)
+    except Exception:
+        now = {'enabled': False, 'strict': False, 'why': 'host_sandbox.py could not be loaded'}
+    if now['enabled']:
+        reason = ('on, strict: no unsandboxed retry' if now['strict']
+                  else 'on; `excludedCommands` lets some commands run outside it'
+                  if now.get('open') == 'excluded'
+                  else 'on; the unsandboxed retry still asks first (close it with --strict)')
+        return {'id': 'host_sandbox', 'tier': 'local', 'status': 'pass', 'reason': reason}
+    return {'id': 'host_sandbox', 'tier': 'local', 'status': 'available',
+            'reason': (now['why'] or 'not enabled') + ': `./manage.sh enable host-sandbox` '
+                      'shows the plan (Claude Code shell commands only)'}
+def _instruction_warns():
+    # Older kit text in AGENTS.md, or a file past its every-turn budget. Advisory:
+    # AGENTS.md is the project's file, so the doctor names the fix and never blocks.
+    try:
+        import agent_instructions
+        return agent_instructions.warnings(ROOT)
+    except Exception:
+        return []
 def _config_tool_warns():
     cfg=ROOT/'.substrate/config'
     if not cfg.exists(): return []
@@ -500,6 +527,7 @@ def _go_live(blocks, warns, as_json=False):
         checks.append({'id': 'evals', 'tier': 'local', 'status': 'pass' if eval_ok else 'fail',
                        'reason': '' if eval_ok else 'fast eval suite failed'})
     checks.append({'id': 'sandbox', 'tier': 'local', 'status': sb_status, 'reason': sb_reason})
+    checks.append(_host_sandbox_row())
     checks.append({'id': 'memory_anchor', 'tier': 'local', 'status': mem_status, 'reason': mem_reason})
     # Release trust anchor (v3.7.13, installer/upgrade Phase 1a): the minisign public key
     # is what makes a release artifact's authenticity VERIFIABLE before an upgrade is
@@ -667,6 +695,7 @@ def main():
     for r in WARN:
         if not (ROOT/r).exists(): warns.append(f'optional/recommended file missing: {r}')
     if (ROOT/'CLAUDE.md').exists() and '@AGENTS.md' not in (_safe_read_text(ROOT/'CLAUDE.md', ROOT, max_bytes=8 << 20) or ''): blocks.append('CLAUDE.md does not import AGENTS.md')
+    warns+=_instruction_warns()
     cfg=_settings()
     if not _hooks_wired(cfg): blocks.append('.claude/settings.json missing lifecycle hooks (PreToolUse/PreCompact/SessionStart/PostToolUse)')
     if a.security or full:

@@ -649,6 +649,7 @@ def _kit_overwrite_set(kit: Path) -> set[str]:
     # Fixed template-rendered / copied destinations (kit-source -> dest).
     for src, dest in (
         ("templates/AGENTS.md", "AGENTS.md"),
+        ("templates/AGENTS.md", ".substrate/AGENTS.md.kit"),
         ("templates/CLAUDE.md", "CLAUDE.md"),
         ("templates/pyproject.toml.template", "pyproject.toml"),
         ("templates/pre-commit-config.yaml.template", ".pre-commit-config.yaml"),

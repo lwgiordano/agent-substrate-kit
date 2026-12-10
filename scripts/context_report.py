@@ -41,6 +41,10 @@ import argparse, hashlib, json, os, sys
 sys.dont_write_bytecode = True
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:  # one number for the doctor and this report
+    from agent_instructions import TOKEN_BUDGET as _AGENTS_MD_BUDGET
+except Exception:  # a partial install without the tool keeps the report working
+    _AGENTS_MD_BUDGET = 1500
 
 def _repo_root():
     """Repo root for containment checks in functions that take no root param."""
@@ -295,7 +299,7 @@ def _print(d: dict) -> None:
 # The knowledge-doc template prescribes "one doc per coherent subsystem"
 # (contract/organization/scope); a doc many times this budget has usually become
 # a changelog, which is what docs/HISTORY.md is for. Env-overridable.
-_BUDGETS = {"always_loaded_prompt": 2500, "AGENTS.md": 1500,
+_BUDGETS = {"always_loaded_prompt": 2500, "AGENTS.md": _AGENTS_MD_BUDGET,
             "skill_index": 1500, "session_current_json": 2000,
             "knowledge_doc": int(os.environ.get("SUBSTRATE_KNOWLEDGE_DOC_TOKENS") or 3000)}
 

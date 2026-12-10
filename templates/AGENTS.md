@@ -1,26 +1,23 @@
 # AGENTS.md — Canonical AI + human project instructions
 
-Read this file before doing any work in this repository.
-Keep this file byte-stable: it sits at the top of the cached prompt
-prefix. Volatile state (session handoffs, todo state) is injected by
-hooks at context tail — never add it here.
+Keep this file short and byte-stable: it loads every turn, at the top of
+the cached prompt prefix. Volatile state (session handoffs, todo state)
+is injected by hooks at context tail: never add it here.
 
 ## Startup protocol (keep it light)
 
-1. Session start injects the `docs/INTENT.md` objectives, the last 5
-   `docs/HISTORY.md` summaries with each entry's Knowledge lesson, the
-   `docs/lessons.jsonl` rules whose triggers match recently changed files,
-   and the newest `docs/REJECTED.md` entries. They are summaries: check one
-   against its file before you rely on it, and read the files directly if
-   none were injected. Do not re-propose a rejected approach without new
-   information (`./manage.sh reject` logs one).
-2. If a session-handoff block was injected at session start, verify it
-   against `git log -5 --oneline` before trusting it. If other agents work
-   this repo, run `./manage.sh bus --digest` (open claims + recent entries)
-   instead of reading all of `AGENT_BUS.md`.
+1. Session start injects objectives, recent `docs/HISTORY.md` summaries,
+   matching `docs/lessons.jsonl` rules and the newest `docs/REJECTED.md`
+   entries. They are summaries: check one against its file before you
+   rely on it, and read the files directly if none were injected. Do not
+   re-propose a rejected approach without new information
+   (`./manage.sh reject` logs one).
+2. Verify an injected session handoff against `git log -5 --oneline`
+   before trusting it. If other agents work this repo, run
+   `./manage.sh bus --digest`.
 3. Read `docs/knowledge/*.md` and `docs/decisions/*.md` ONLY for the
-   area you are about to touch (just-in-time, not wholesale);
-   `./manage.sh recall "<question>"` returns the matching sections.
+   area you are about to touch; `./manage.sh recall "<question>"`
+   returns the matching sections.
 
 ## Source-of-truth order
 
@@ -30,28 +27,17 @@ hooks at context tail — never add it here.
 4. HISTORY entries.
 5. Agent memory or chat context.
 
-## What the hooks already do (don't duplicate this work)
-
-- Every Edit/Write is linted immediately when a linter for the file's
-  language is installed (`lint_on_write.py`); fix reported errors before
-  moving on. Silence can also mean no linter ran.
-- Every TodoWrite is mirrored to `docs/.todo_state.json`.
-- Compaction and session end capture STRUCTURED state to
-  `.substrate/memory/tasks/current.json`; session start restores from that
-  JSON plus sanitized HISTORY summaries, and records the git baseline to
-  `.substrate/memory/session_start.json`. `docs/CURRENT_SESSION.md` is a
-  derived human view only — never re-injected, never trusted as input.
-- Opt-in (SUBSTRATE_COMPLETION_GATE=1): a Stop-hook gate nudges when
-  project files changed with no self-audit recorded after the last
-  change (`./manage.sh memory skill-run self-audit`). Warning-only.
-
-## Docs/code parity contract
-
-For non-trivial work, read both the docs that claim to cover the target
-area and the code itself, and resolve any difference between them before
-building on either (source-of-truth order says which wins).
-If code changes invalidate a knowledge doc, update the doc and bump
+For non-trivial work, read both the docs that cover the target area and
+the code, and resolve any difference before building on either. If a
+code change invalidates a knowledge doc, update the doc and bump
 `last_human_reviewed`.
+
+## Hooks
+
+Hooks lint every write and capture todo and session state; do not redo
+their work. Fix the lint errors a write reports before moving on
+(silence can also mean no linter ran). `docs/CURRENT_SESSION.md` is a
+derived human view: never trust it as input.
 
 ## Definition of done
 
@@ -62,6 +48,11 @@ If code changes invalidate a knowledge doc, update the doc and bump
 5. Security-sensitive changes have a security-auditor pass.
 6. UI changes have a design-auditor pass when this repo has UI.
 7. No BLOCK auditor findings remain unresolved.
+
+Read-only auditor subagents review a finished change without your
+reasoning in their context. Use one when an independent read is worth a
+second pass; check a small change yourself. Each reports
+PASS / WARN / BLOCK with `file:line` evidence.
 
 ## Hard rules
 
@@ -82,11 +73,6 @@ If code changes invalidate a knowledge doc, update the doc and bump
 - Do not run Superpowers and GSD as competing primary workflow
   controllers in the same repo.
 
-## Primary workflow
-
-This repo's selected primary workflow is: `{{WORKFLOW}}`.
-Substrate profile: `{{PROFILE}}` (see `.substrate/config`).
-
 ## Commands
 
 ```bash
@@ -98,50 +84,15 @@ Substrate profile: `{{PROFILE}}` (see `.substrate/config`).
 ./manage.sh release    # package + verify from the built artifact
 ```
 
-## Auditor agents
-
-Read-only auditor subagents review a finished change without your
-reasoning in their context, and their reading stays out of yours:
-
-- security-auditor
-- test-auditor
-- architecture-auditor
-- documentation-auditor
-- design-auditor
-- harness-auditor
-- checklist-auditor (pass it the domain: regex, yaml-parsing,
-  ast-parsing, commit-msg-hooks)
-
-Use one when an independent read is worth a second pass: substantial
-or security-sensitive changes, or a review whose reading you will not
-need afterwards. Check a small change yourself. Each reports
-PASS / WARN / BLOCK with `file:line` evidence.
+Primary workflow: `{{WORKFLOW}}`. Substrate profile: `{{PROFILE}}`
+(see `.substrate/config`).
 
 ## Project-specific instructions
 
-### Project name
+Add what an agent cannot infer from the code: the project's name and
+stack, and build or test commands that differ from the ones above.
 
-TODO
-
-### Stack
-
-TODO
-
-### Build and test commands
-
-```bash
-./manage.sh check
-./manage.sh evals
-./manage.sh release
-```
-
-### Architecture docs
-
-- `docs/ARCHITECTURE.md`
-- `docs/INTENT.md`
-
-### Design system
-
-UI enabled for this install: `{{UI_ENABLED}}`.
-If UI work exists, read `design-system/MASTER.md` first and page
-overrides in `design-system/pages/` second.
+- Architecture: `docs/ARCHITECTURE.md`, `docs/INTENT.md`.
+- UI enabled for this install: `{{UI_ENABLED}}`. If UI work exists, read
+  `design-system/MASTER.md` first and page overrides in
+  `design-system/pages/` second.

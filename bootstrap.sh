@@ -239,6 +239,9 @@ if [ ! -e .substrate/sandbox.json ] || [ "$FORCE" == "yes" ]; then
   } > .substrate/sandbox.json; echo "    +    .substrate/sandbox.json"
 fi
 render "$KIT_DIR/templates/AGENTS.md" AGENTS.md; render "$KIT_DIR/templates/CLAUDE.md" CLAUDE.md
+# The kit's current instruction text, kept beside the project's AGENTS.md (which an upgrade
+# never overwrites) so `./manage.sh instructions` can show and apply what changed.
+render "$KIT_DIR/templates/AGENTS.md" .substrate/AGENTS.md.kit
 if [[ "$LANG_PRIMARY" == "python" ]]; then render "$KIT_DIR/templates/pyproject.toml.template" pyproject.toml
   # An EXISTING pyproject.toml is operator-owned and never clobbered — but then it lacks the
   # kit's `[tool.ruff] extend-exclude`, so a direct `ruff check .` (or an editor integration)

@@ -4,13 +4,19 @@ asserts:
   - bootstrap.sh::_safe_mkdir_p
   - bootstrap.sh::wappend
   - scripts/run_python_gate.sh::_ruff_args
-last_human_reviewed: 2026-11-17
+  - bootstrap.sh::AGENTS.md.kit
+  - scripts/agent_instructions.py::KIT_COPY
+  - scripts/agent_instructions.py::TOKEN_BUDGET
+  - scripts/host_sandbox.py::settings.local.json
+last_human_reviewed: 2026-12-09
 covers:
   - bootstrap.sh
   - manage.sh
   - scripts/_substrate_config.sh
   - scripts/_substrate_root.py
+  - scripts/agent_instructions.py
   - scripts/check_substrate_config.py
+  - scripts/host_sandbox.py
   - scripts/lang_gate.sh
   - scripts/new_validator.py
   - scripts/run_python_gate.sh
@@ -89,6 +95,30 @@ with kit upgrades, and a pip entry at `/` would otherwise propose bumps to
 and which, once merged, makes upgrade refuse the drifted file. Bootstrap writes
 that file only once, so `doctor` warns an install whose pip entry still scans
 `scripts/` and names the line to add.
+
+## Instruction text and the host sandbox
+
+`AGENTS.md` is the project's file and an upgrade never overwrites it, so the
+kit's part of it stays as old as the install. Bootstrap also renders the kit's
+current text to `.substrate/AGENTS.md.kit`. `./manage.sh instructions` compares
+the two above the line `## Project-specific instructions`. `--plan` prints the
+difference. `--write` takes the kit's part, keeps everything from that line
+down, and leaves the replaced file at `.substrate/AGENTS.md.previous`. A line
+the project added above the heading counts as kit text and is dropped; the plan
+shows it as removed. The doctor warns when the kit's part is older than the
+copy, and when the whole file passes the 1,500-token estimate that
+`context-report --budget` also uses. The template's own part stays 500 tokens
+under that estimate.
+
+`./manage.sh enable host-sandbox` builds Claude Code's `sandbox` settings block
+from `.substrate/sandbox.json` (`deny_read`, plus `allowed_domains` when the
+network policy is an allowlist) and merges it into
+`.claude/settings.local.json`. It writes the local file because an upgrade
+replaces `.claude/settings.json` whole. The merge only adds: it never removes
+an entry or reopens a retry. The strict profile, or `--strict`, also sets
+`allowUnsandboxedCommands: false` and `failIfUnavailable: true`. The sandbox
+covers shell commands on the Claude host only, and `go-live` reports it in a
+`host_sandbox` row that never fails.
 
 ## Source and installed layouts
 

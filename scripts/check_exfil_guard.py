@@ -113,7 +113,18 @@ def _claude_strict_sandbox(root: Path) -> bool:
     """True iff Claude's native sandbox is CONFIGURED to contain every Bash command:
     sandbox.enabled=true AND allowUnsandboxedCommands=false (strict mode). Honest
     detection of the host's enforcement CONFIG (the PreToolUse hook cannot read the
-    runtime sandbox state — Claude exposes no sandbox field/env var to hooks)."""
+    runtime sandbox state — Claude exposes no sandbox field/env var to hooks).
+
+    The value that counts is the one Claude Code applies: project local over
+    project shared over user. Earlier, any ONE strict file was accepted, so
+    a strict `.claude/settings.json` under a `settings.local.json` that set
+    `enabled: false` (or reopened the retry) still read as contained. A project
+    settings file that is present but cannot be read as plain JSON proves
+    nothing, so it fails the proof, and so does any `excludedCommands` entry.
+    Not judged: managed settings and a `--settings` flag, which sit above these
+    files, and the keys that loosen the sandbox itself (weaker nested or network
+    isolation). `host_sandbox.effective` holds the same rule
+    for the doctor; tests/test_host_sandbox.py keeps the two in step."""
     # v3.8.47 (round-30 P2, surfaced when loop targets started inheriting their
     # iterable's origin): these were read raw. The two IN-REPO settings files
     # are read with containment against `root`; the user's home settings file
@@ -121,24 +132,48 @@ def _claude_strict_sandbox(root: Path) -> bool:
     # Split rather than passing a conditional root variable — the wrong-root
     # invariant test rightly rejects that shape, and it is the shape that
     # produced four silent regressions in v3.8.43.
-    def _strict(raw):
+    def _block(raw, present):
+        # {} = absent or no sandbox object; None = present but unusable.
         if raw is None:
-            return False
+            return None if present else {}
         try:
-            sb = json.loads(raw).get("sandbox", {})
+            data = json.loads(raw)
         except Exception:
-            return False
-        return (isinstance(sb, dict) and sb.get("enabled") is True
-                and sb.get("allowUnsandboxedCommands") is False)
+            return None
+        if not isinstance(data, dict):
+            return None
+        sb = data.get("sandbox", {})
+        return sb if isinstance(sb, dict) else None
 
-    for p in (root / ".claude" / "settings.json",
-              root / ".claude" / "settings.local.json"):
-        if _strict(_safe_read_text(p, root, max_bytes=8 << 20)):
-            return True
-    home = Path.home() / ".claude" / "settings.json"
-    if _strict(_dc_safe_read_text(home, None, max_bytes=8 << 20)):
-        return True
-    return False
+    blocks = []
+    for p in (root / ".claude" / "settings.local.json",
+              root / ".claude" / "settings.json"):
+        sb = _block(_safe_read_text(p, root, max_bytes=8 << 20), os.path.lexists(p))
+        if sb is None:
+            return False
+        blocks.append(sb)
+    # The user's settings live in CLAUDE_CONFIG_DIR when Claude Code was started
+    # with it, else in ~/.claude. Outside the repository, so no containment root.
+    # A user file that is there but cannot be read as plain JSON may hold the
+    # `false` Claude Code would honour, so it fails the proof as a project file does.
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or (Path.home() / ".claude")) / "settings.json"
+    user = _block(_dc_safe_read_text(home, None, max_bytes=8 << 20), os.path.lexists(home))
+    if user is None:
+        return False
+    blocks.append(user)
+    # `excludedCommands` names commands that run OUTSIDE the sandbox even with the
+    # retry closed, and the lists add up across files: one entry anywhere ends
+    # "every command is contained".
+    if any(sb.get("excludedCommands") for sb in blocks):
+        return False
+
+    def _first(key):
+        return next((sb[key] for sb in blocks if key in sb), None)
+
+    # A `false` in the user's own settings holds over a project's `true`.
+    if user.get("enabled") is False:
+        return False
+    return _first("enabled") is True and _first("allowUnsandboxedCommands") is False
 
 
 def _hook_host() -> str:

@@ -9,8 +9,10 @@ description: Run the full release gate and summarize results without hiding unre
 ./manage.sh release        # runs scripts/release_gate.sh
 ```
 
-Runs the full battery: doctor, manifest, drift, harness, secrets,
-HISTORY SHA, tests, pre-commit all-files.
+Runs every release check in order (doctor, manifest, doc drift, harness
+and hook checks, secrets, HISTORY, the memory chain, tests, the guard
+proof, pre-commit, behavior evals), then records the release pass and
+the memory anchor. The stage list is in `scripts/release_gate.sh`.
 
 ## Reporting contract
 

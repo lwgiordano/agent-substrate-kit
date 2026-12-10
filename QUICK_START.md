@@ -43,8 +43,9 @@ That installs:
 - Startup reads: keystone + last 5 HISTORY entries. Everything else
   just-in-time.
 - Checklists (~26KB) and review prompts (~23KB) cost zero until a
-  subagent reads them — never load them into the main context.
-- Auditors return ≤500-token verdicts; exploration burns subagent
+  subagent reads them — an auditor can do that reading outside the
+  main context.
+- Auditors return a verdict with findings; exploration burns subagent
   context, not yours.
 
 ## First commits (10 minutes)

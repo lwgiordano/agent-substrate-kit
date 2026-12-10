@@ -2654,6 +2654,87 @@
         "tests/test_edit_presence.py::test_a_very_large_stuffed_folder_is_emptied_a_batch_at_a_time"
       ],
       "why": "one edit pays for deleting every file in a folder of any size"
+    },
+    {
+      "id": "session-baseline-kept-on-resume-and-compaction",
+      "file": "scripts/session_handoff.py",
+      "find": "    if not (same_session and _usable_baseline()):\n        _write_session_start()\n",
+      "replace": "    _write_session_start()\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_work_committed_before_a_resume_still_counts_as_this_sessions_work"
+      ],
+      "why": "after a resume or a compaction the completion gate forgets the commits made earlier in the session"
+    },
+    {
+      "id": "session-resume-without-a-baseline-writes-one",
+      "file": "scripts/session_handoff.py",
+      "find": "    if not (same_session and _usable_baseline()):\n",
+      "replace": "    if not same_session:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_resume_with_no_baseline_records_one"
+      ],
+      "why": "a session resumed in a fresh checkout is left with no baseline, so the completion gate has nothing to compare"
+    },
+    {
+      "id": "session-start-payload-need-not-be-an-object",
+      "file": "scripts/session_handoff.py",
+      "find": "    source = hook.get(\"source\") if isinstance(hook, dict) else None\n",
+      "replace": "    source = hook.get(\"source\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_new_session_or_an_unnamed_source_records_a_fresh_baseline"
+      ],
+      "why": "a hook payload that is a JSON list or string crashes session start"
+    },
+    {
+      "id": "lint-unlinted-write-is-not-a-clean-run",
+      "file": "scripts/lint_on_write.py",
+      "find": "    _usage(\"ok\", linter if rc == 0 else \"unlinted\", started)\n",
+      "replace": "    _usage(\"ok\", linter, started)\n",
+      "tests": [
+        "tests/test_harness_usage.py::test_a_write_no_linter_looked_at_is_recorded_as_unlinted",
+        "tests/test_harness_usage.py::test_a_linter_that_failed_with_nothing_to_say_has_not_passed_the_file"
+      ],
+      "why": "a write no linter looked at, or one whose linter failed with nothing to say, is counted in the usage report as a clean run of that linter"
+    },
+    {
+      "id": "lint-linter-that-could-not-run-is-not-a-clean-run",
+      "file": "scripts/lint_on_write.py",
+      "find": "        print(f\"lint-on-write: {cmd[0]} failed to run: {e}\", file=sys.stderr)\n        return NO_LINTER, \"\"\n",
+      "replace": "        print(f\"lint-on-write: {cmd[0]} failed to run: {e}\", file=sys.stderr)\n        return 0, \"\"\n",
+      "tests": [
+        "tests/test_harness_usage.py::test_a_linter_that_times_out_or_crashes_counts_as_no_linter"
+      ],
+      "why": "a linter that timed out or crashed is recorded as having passed the file"
+    },
+    {
+      "id": "session-damaged-baseline-is-replaced-on-resume",
+      "file": "scripts/session_handoff.py",
+      "find": "    return isinstance(head, str) and bool(head.strip())\n",
+      "replace": "    return bool(raw)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_damaged_baseline_does_not_survive_a_resume"
+      ],
+      "why": "a baseline holding {} or no head survives every resume, and the completion gate reads it as no baseline and ignores commits"
+    },
+    {
+      "id": "session-linked-baseline-is-replaced-on-resume",
+      "file": "scripts/session_handoff.py",
+      "find": "    raw = _safe_read_text(SESSION_START, ROOT, max_bytes=4096)\n    try:\n        head = json.loads(raw).get(\"head\") if raw else None\n",
+      "replace": "    try:\n        raw = SESSION_START.read_text(encoding=\"utf-8\")\n        head = json.loads(raw).get(\"head\") if raw else None\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_linked_baseline_is_replaced_on_resume_not_kept"
+      ],
+      "why": "a symlinked or hard-linked baseline pointing at a file with a valid head is kept across every resume"
+    },
+    {
+      "id": "lint-missing-linter-is-not-a-clean-run",
+      "file": "scripts/lint_on_write.py",
+      "find": "        return NO_LINTER, \"\"  # linter not installed -> silent pass\n",
+      "replace": "        return 0, \"\"  # linter not installed -> silent pass\n",
+      "tests": [
+        "tests/test_harness_usage.py::test_a_linter_that_is_not_installed_counts_as_no_linter"
+      ],
+      "why": "a linter that is not installed is recorded as having passed the file"
     }
   ]
 }

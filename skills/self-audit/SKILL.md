@@ -25,8 +25,9 @@ non-issue → note why. Do this BEFORE composing the commit message.
 
 ## Layer 3 — Auditor subagents (substantial changes only)
 
-Spawn read-only auditors in parallel — do not inline their work into
-the main context:
+A read-only auditor reads the finished diff without your reasoning in
+its context, so it can catch what a self-review explains away. Run the
+ones this change calls for, in parallel:
 
 - security-auditor — always for auth/secrets/data-access changes
 - checklist-auditor — pass the domain(s) the diff touches
@@ -34,7 +35,7 @@ the main context:
 - test-auditor / architecture-auditor / documentation-auditor — as
   relevant
 
-Each returns PASS / WARN / BLOCK in ≤500 tokens. Treat any BLOCK as
+Each returns PASS / WARN / BLOCK with its findings. Treat any BLOCK as
 not-complete. For commit clusters that warrant a full multi-lens
 review, use the `ultrareview` skill instead.
 

@@ -10,9 +10,10 @@ hooks at context tail — never add it here.
 1. Session start injects the `docs/INTENT.md` objectives, the last 5
    `docs/HISTORY.md` summaries with each entry's Knowledge lesson, the
    `docs/lessons.jsonl` rules whose triggers match recently changed files,
-   and the newest `docs/REJECTED.md` entries; verify them there (read the
-   files directly only if none were injected). Do not re-propose a rejected
-   approach without new information (`./manage.sh reject` logs one).
+   and the newest `docs/REJECTED.md` entries. They are summaries: check one
+   against its file before you rely on it, and read the files directly if
+   none were injected. Do not re-propose a rejected approach without new
+   information (`./manage.sh reject` logs one).
 2. If a session-handoff block was injected at session start, verify it
    against `git log -5 --oneline` before trusting it. If other agents work
    this repo, run `./manage.sh bus --digest` (open claims + recent entries)
@@ -31,8 +32,9 @@ hooks at context tail — never add it here.
 
 ## What the hooks already do (don't duplicate this work)
 
-- Every Edit/Write is linted immediately (`lint_on_write.py`); fix
-  reported errors before moving on.
+- Every Edit/Write is linted immediately when a linter for the file's
+  language is installed (`lint_on_write.py`); fix reported errors before
+  moving on. Silence can also mean no linter ran.
 - Every TodoWrite is mirrored to `docs/.todo_state.json`.
 - Compaction and session end capture STRUCTURED state to
   `.substrate/memory/tasks/current.json`; session start restores from that
@@ -45,13 +47,11 @@ hooks at context tail — never add it here.
 
 ## Docs/code parity contract
 
-For non-trivial work:
-
-1. Read the docs that claim to cover the target area.
-2. Read the actual code.
-3. State internally: `Docs claim X; code does Y; discrepancy Z.`
-4. If code changes invalidate a knowledge doc, update the doc and bump
-   `last_human_reviewed`.
+For non-trivial work, read both the docs that claim to cover the target
+area and the code itself, and resolve any difference between them before
+building on either (source-of-truth order says which wins).
+If code changes invalidate a knowledge doc, update the doc and bump
+`last_human_reviewed`.
 
 ## Definition of done
 
@@ -66,13 +66,17 @@ For non-trivial work:
 ## Hard rules
 
 - Never read, print, or commit secrets.
-- Never edit previous `docs/HISTORY.md` entries.
-- Never hand-edit `docs/manifest.json`; use `scripts/update_manifest.py --fix`.
+- Never edit previous `docs/HISTORY.md` entries: the record is
+  append-only; add a correction entry instead.
+- Never hand-edit `docs/manifest.json` (it is generated); use
+  `scripts/update_manifest.py --fix`.
 - Strict mode reserves `scripts/` for the substrate; put PROJECT scripts in
   `tools/`, `bin/`, or `project-scripts/` — a project file under `scripts/`
   trips the trusted-base freeze.
-- Never claim completion if deterministic checks failed.
-- Never bypass hooks or CI unless the operator explicitly authorizes it.
+- Never claim completion if deterministic checks failed: the checks
+  decide what is done.
+- Never bypass hooks or CI unless the operator explicitly authorizes it:
+  they enforce these rules.
 - Never mutate production systems or live credentials without explicit
   operator approval.
 - Do not run Superpowers and GSD as competing primary workflow
@@ -94,10 +98,10 @@ Substrate profile: `standard` (see `.substrate/config`).
 ./manage.sh release    # package + verify from the built artifact
 ```
 
-## Auditor agents — spawn, don't inline
+## Auditor agents
 
-Use read-only auditor subagents for substantial changes; they burn
-their own context and return a compact verdict (≤500 tokens):
+Read-only auditor subagents review a finished change without your
+reasoning in their context, and their reading stays out of yours:
 
 - security-auditor
 - test-auditor
@@ -108,10 +112,10 @@ their own context and return a compact verdict (≤500 tokens):
 - checklist-auditor (pass it the domain: regex, yaml-parsing,
   ast-parsing, commit-msg-hooks)
 
-Each reports PASS / WARN / BLOCK with `file:line` evidence.
-Do NOT read blind-spot checklists or review-prompt files into the main
-context — that is what checklist-auditor and the `ultrareview` skill
-reference layer are for.
+Use one when an independent read is worth a second pass: substantial
+or security-sensitive changes, or a review whose reading you will not
+need afterwards. Check a small change yourself. Each reports
+PASS / WARN / BLOCK with `file:line` evidence.
 
 ## Project-specific instructions
 

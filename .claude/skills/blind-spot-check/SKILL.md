@@ -14,15 +14,17 @@ Per-domain catalogs of canonical bug classes (12–15 each) live in
 - `commit-msg-hooks.md` — subject/body parsing, encoding, bypass paths
 - `_template.md` — for adding new domains
 
-## How to run it (token rule: spawn, don't read)
+## How to run it
 
-Do NOT read the checklist files into the main context. Spawn the
-`checklist-auditor` subagent per domain the diff touches:
+For one domain and a small diff, read that checklist and walk every
+class against the diff yourself. When the diff touches several domains,
+or you want a reviewer that has not seen your reasoning, give each
+domain to a `checklist-auditor` subagent:
 
 ```
 Prompt: "Domain: <domain>. Diff: <range or files>. Walk every bug
 class in docs/blind-spot-checklists/<domain>.md against this diff.
-Return PASS/WARN/BLOCK, ≤500 tokens, file:line per finding."
+Return PASS/WARN/BLOCK and each finding with file:line."
 ```
 
 Multiple domains → multiple auditors in one parallel batch.

@@ -40,6 +40,7 @@ Before a risky operation, or when stopping mid-task without a hook trigger:
 ## Staleness rule
 
 `session_handoff.py restore` ignores structured handoffs older than 7 days
-and truncates the handoff body to 4,000 chars (HISTORY summaries have their
-own 1,500-char budget). A truncated or missing handoff means HISTORY + git
-are the better recovery source — trust them over the snapshot tail.
+and cuts the handoff body and each injected block to a fixed size (the
+budgets at the top of `scripts/session_handoff.py`), marking a cut body
+with `[handoff truncated]`. A truncated or missing handoff means HISTORY +
+git are the better recovery source — trust them over the snapshot tail.

@@ -204,6 +204,94 @@ def test_lint_on_write_records_the_linter_not_the_path(tmp_path):
     assert MARKER not in _log(tmp_path).read_text()
 
 
+def test_the_refusal_is_written_for_the_agent_that_reads_it(tmp_path):
+    """The refusal addressed a person: "run it yourself outside the agent, or set
+    the ... env var". Its reader is the agent, which can do neither and may stop
+    to wait for an approval nobody is there to give."""
+    p = _bash(SENSITIVE, tmp_path)
+    assert p.returncode == 2
+    assert p.stderr.startswith("exfil-guard: BLOCKED — " + READ_RULE + ".")
+    assert "The command did not run" in p.stderr
+    assert "Only the operator can override the guard" in p.stderr
+    assert "SUBSTRATE_ALLOW_SECRET_CMD" in p.stderr, "the override is no longer named"
+    assert "a command cannot set it for itself" in p.stderr
+    assert "run it yourself" not in p.stderr
+
+
+def _fake_ruff(tmp_path, name: str, body: str) -> str:
+    """A directory `name` holding a `ruff` that runs `body`, to put on PATH alone."""
+    bin_dir = tmp_path / name
+    bin_dir.mkdir()
+    ruff = bin_dir / "ruff"
+    ruff.write_text("#!/bin/sh\n" + body + "\n")
+    ruff.chmod(0o755)
+    return str(bin_dir)
+
+
+def _write_of(root: Path, filename: str, path: str):
+    """The hook's answer to a write of `filename`, with only `path` on PATH."""
+    target = root / filename
+    target.write_text("x = 1\n")
+    payload = json.dumps({"tool_input": {"file_path": str(target)}})
+    return _hook("lint_on_write.py", payload, root, PATH=path)
+
+
+@pytest.mark.parametrize("filename", ["mod.py", "mod.ts", "mod.go", "notes.txt"])
+def test_a_write_no_linter_looked_at_is_recorded_as_unlinted(tmp_path, filename):
+    """With no linter anywhere the hook passes silently, as it must. It used to
+    record a Python, TypeScript or Go write as a clean run of the linter that was
+    not there, so the usage report counted writes nobody linted as lint passes."""
+    nothing = tmp_path / "nobin"
+    nothing.mkdir()
+    p = _write_of(tmp_path, filename, str(nothing))
+    assert p.returncode == 0 and p.stderr == ""
+    [ev] = _events(tmp_path)
+    assert (ev["hook"], ev["outcome"], ev["rule"]) == ("lint-on-write", "ok", "unlinted")
+
+
+def test_a_linter_that_ran_is_named_whether_or_not_it_found_anything(tmp_path):
+    assert _write_of(tmp_path, "mod.py", _fake_ruff(tmp_path, "clean", "exit 0")).returncode == 0
+    planted = "echo 'mod.py:1:1: E999 planted'; exit 1"
+    p = _write_of(tmp_path, "mod.py", _fake_ruff(tmp_path, "found", planted))
+    assert p.returncode == 2 and "E999 planted" in p.stderr
+    clean, found = _events(tmp_path)
+    assert (clean["outcome"], clean["rule"]) == ("ok", "ruff")
+    assert (found["outcome"], found["rule"]) == ("findings", "ruff")
+    assert "E999" not in _log(tmp_path).read_text()
+
+
+def test_a_linter_that_failed_with_nothing_to_say_has_not_passed_the_file(tmp_path):
+    """A linter that exits non-zero and prints nothing gives the hook no findings
+    to return, so the write passes. It has not been linted, and is not recorded
+    as a clean run."""
+    p = _write_of(tmp_path, "mod.py", _fake_ruff(tmp_path, "broken", "exit 3"))
+    assert p.returncode == 0
+    [ev] = _events(tmp_path)
+    assert (ev["outcome"], ev["rule"]) == ("ok", "unlinted")
+
+
+def test_a_linter_that_times_out_or_crashes_counts_as_no_linter(monkeypatch):
+    """Pins the general `except` in _run: a run that was cut off is not a pass."""
+    low = pytest.importorskip("lint_on_write")
+
+    def cut_off(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="ruff", timeout=low.TIMEOUT)
+
+    monkeypatch.setattr(low.subprocess, "run", cut_off)
+    assert low._run(["ruff", "check"]) == (low.NO_LINTER, "")
+
+
+def test_a_linter_that_is_not_installed_counts_as_no_linter(monkeypatch):
+    """Pins the FileNotFoundError branch in _run."""
+    low = pytest.importorskip("lint_on_write")
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("ruff")
+
+    monkeypatch.setattr(low.subprocess, "run", missing)
+    assert low._run(["ruff", "check"]) == (low.NO_LINTER, "")
+
+
 def test_completion_gate_records_why_it_stayed_silent(tmp_path):
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True, timeout=20)
     p = _hook("completion_gate.py", "{}", tmp_path, SUBSTRATE_COMPLETION_GATE="0")

@@ -10,7 +10,9 @@ the kit part of AGENTS.md for the kit part of that copy.
 
     agent_instructions.py [--plan]   show the change; write nothing (default)
     agent_instructions.py --write    apply it; the old file is kept at
-                                     .substrate/AGENTS.md.previous
+                                     .substrate/AGENTS.md.previous, or at
+                                     .previous.2, .3 ... when an earlier backup
+                                     is already there: none is overwritten
     agent_instructions.py --check    exit 0 current, 1 behind, 2 cannot tell
 
 A line the project added above its own section is part of the kit's text as far
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import os
 import sys
 from pathlib import Path
 
@@ -38,6 +41,7 @@ HEADING = "## Project-specific instructions"
 TARGET = "AGENTS.md"
 KIT_COPY = ".substrate/AGENTS.md.kit"
 PREVIOUS = ".substrate/AGENTS.md.previous"
+MAX_BACKUPS = 20
 MAX_BYTES = 1 << 20
 # AGENTS.md loads every turn. Past this many estimated tokens (bytes / 4) the
 # doctor and `context-report --budget` warn. The kit's own part stays 500 under
@@ -167,7 +171,11 @@ def main(argv: list[str] | None = None) -> int:
               "Apply with: ./manage.sh instructions --write")
         return 0
     try:
-        safe_atomic_write(root / PREVIOUS, mine, root, tmp_prefix=".instr-prev-")
+        kept = _backup_slot(root, mine)
+        if kept is None:
+            raise OSError(f"{MAX_BACKUPS} earlier backups are in the way; remove some of "
+                          f"{PREVIOUS}*")
+        safe_atomic_write(root / kept, mine, root, tmp_prefix=".instr-prev-")
         safe_atomic_write(root / TARGET, merged, root, tmp_prefix=".instr-")
     except OSError as e:
         print(f"instructions: not written ({e})", file=sys.stderr)
@@ -175,8 +183,30 @@ def main(argv: list[str] | None = None) -> int:
     gone, came = _changed(mine, merged)
     print(f"instructions: {TARGET} now carries the kit's current text: "
           f"{gone} lines removed, {came} added "
-          f"(~{_tokens(mine)} -> ~{_tokens(merged)} tokens). Old file: {PREVIOUS}")
+          f"(~{_tokens(mine)} -> ~{_tokens(merged)} tokens). Old file: {kept}")
     return 0
+
+
+def _backup_slot(root: Path, text: str) -> str | None:
+    """Where the outgoing AGENTS.md is kept: PREVIOUS, or PREVIOUS.2, .3 and so on
+    when an earlier backup with other content already has that name. A second
+    update must not destroy the first backup: it can hold the only copy of the
+    lines a project wrote above the heading. A slot that already holds this
+    exact text is used again. A slot that is a link is not a backup: the write
+    replaces the link and never follows it. Anything else that is there and
+    cannot be read as a plain file (a file with a second hard link, one over
+    the size cap, a folder) may still be someone's data, so it is left alone
+    and the next slot is tried. None when every slot is taken."""
+    want = text.encode("utf-8")
+    for n in range(1, MAX_BACKUPS + 1):
+        rel = PREVIOUS if n == 1 else f"{PREVIOUS}.{n}"
+        slot = root / rel
+        held = safe_read_bytes(slot, root, max_bytes=MAX_BYTES)
+        if held == want:
+            return rel
+        if held is None and (os.path.islink(slot) or not os.path.lexists(slot)):
+            return rel
+    return None
 
 
 if __name__ == "__main__":

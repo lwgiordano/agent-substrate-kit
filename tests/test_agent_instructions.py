@@ -94,6 +94,72 @@ def test_a_second_write_changes_nothing_and_keeps_the_first_backup(tmp_path) -> 
     assert _previous(root).read_text(encoding="utf-8") == OLD_KIT + PROJECT
 
 
+def _newer_kit(root: Path, line: str) -> None:
+    """A later upgrade leaves a newer copy of the kit's text."""
+    (root / ".substrate" / "AGENTS.md.kit").write_text(
+        f"# Rules\n\n{line}\n\n" + KIT_PROJECT, encoding="utf-8")
+
+
+def test_a_second_update_keeps_the_first_backup(tmp_path) -> None:
+    """Every update wrote the outgoing file over the one backup, so the second
+    update destroyed the only copy of what the first had replaced: the line the
+    project had written above the heading."""
+    root = _repo(tmp_path)
+    assert _run(root, "--write").returncode == 0
+    _newer_kit(root, "Newer kit line.")
+    r = _run(root, "--write")
+    assert r.returncode == 0 and "AGENTS.md.previous.2" in r.stdout, r.stdout + r.stderr
+    assert _previous(root).read_text(encoding="utf-8") == OLD_KIT + PROJECT
+    second = root / ".substrate" / "AGENTS.md.previous.2"
+    assert second.read_text(encoding="utf-8") == NEW_KIT + PROJECT
+    _newer_kit(root, "Newest kit line.")
+    assert _run(root, "--write").returncode == 0
+    assert _previous(root).read_text(encoding="utf-8") == OLD_KIT + PROJECT
+    assert second.read_text(encoding="utf-8") == NEW_KIT + PROJECT
+    third = root / ".substrate" / "AGENTS.md.previous.3"
+    assert "Newer kit line." in third.read_text(encoding="utf-8")
+
+
+def test_a_backup_that_already_holds_the_same_text_is_used_again(tmp_path) -> None:
+    root = _repo(tmp_path)
+    assert _run(root, "--write").returncode == 0
+    # The project restores its old file, then takes the kit's text again.
+    (root / "AGENTS.md").write_text(OLD_KIT + PROJECT, encoding="utf-8")
+    r = _run(root, "--write")
+    assert r.returncode == 0 and "Old file: .substrate/AGENTS.md.previous\n" in r.stdout, r.stdout
+    assert not (root / ".substrate" / "AGENTS.md.previous.2").exists()
+
+
+def test_a_slot_that_holds_something_unreadable_is_left_alone(tmp_path) -> None:
+    """A file with a second hard link, or a folder, cannot be read as a plain
+    backup, and may still be someone's data: the next slot is used."""
+    root = _repo(tmp_path)
+    _previous(root).write_text("kept under two names\n", encoding="utf-8")
+    os.link(_previous(root), tmp_path / "other-name.md")
+    (root / ".substrate" / "AGENTS.md.previous.2").mkdir()
+    r = _run(root, "--write")
+    assert r.returncode == 0 and "AGENTS.md.previous.3" in r.stdout, r.stdout + r.stderr
+    assert _previous(root).read_text(encoding="utf-8") == "kept under two names\n"
+    assert (root / ".substrate" / "AGENTS.md.previous.2").is_dir()
+    third = root / ".substrate" / "AGENTS.md.previous.3"
+    assert third.read_text(encoding="utf-8") == OLD_KIT + PROJECT
+    assert _agents(root) == NEW_KIT + PROJECT
+
+
+def test_when_every_backup_slot_is_taken_nothing_is_written(tmp_path) -> None:
+    root = _repo(tmp_path)
+    slots = [_previous(root)] + [root / ".substrate" / f"AGENTS.md.previous.{n}"
+                                 for n in range(2, ai.MAX_BACKUPS + 1)]
+    for n, slot in enumerate(slots):
+        slot.write_text(f"an earlier backup, number {n}\n", encoding="utf-8")
+    r = _run(root, "--write")
+    assert r.returncode == 2 and "AGENTS.md.previous" in r.stderr, r.stdout + r.stderr
+    assert _agents(root) == OLD_KIT + PROJECT
+    assert [s.read_text(encoding="utf-8") for s in slots] == [
+        f"an earlier backup, number {n}\n" for n in range(len(slots))]
+    assert not (root / ".substrate" / f"AGENTS.md.previous.{ai.MAX_BACKUPS + 1}").exists()
+
+
 def test_check_says_behind_until_the_text_is_taken(tmp_path) -> None:
     root = _repo(tmp_path)
     behind = _run(root, "--check")

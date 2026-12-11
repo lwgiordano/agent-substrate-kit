@@ -2830,7 +2830,7 @@
     {
       "id": "instructions-keep-replaced-file",
       "file": "scripts/agent_instructions.py",
-      "find": "        safe_atomic_write(root / PREVIOUS, mine, root, tmp_prefix=\".instr-prev-\")\n",
+      "find": "        safe_atomic_write(root / kept, mine, root, tmp_prefix=\".instr-prev-\")\n",
       "replace": "",
       "tests": [
         "tests/test_agent_instructions.py::test_write_keeps_the_file_it_replaced"
@@ -2931,32 +2931,34 @@
     {
       "id": "host-sandbox-refuses-wide-write-path",
       "file": "scripts/host_sandbox.py",
-      "find": "        if bare in (\"\", \"~\") or \"*\" in path:\n",
-      "replace": "        if False:\n",
+      "find": "        if _within(home, place) or (place != project and _within(project, place)):\n",
+      "replace": "        if place == \"/\":\n",
       "tests": [
-        "tests/test_host_sandbox.py::test_a_write_path_that_is_too_wide_or_read_denied_is_refused"
+        "tests/test_host_sandbox.py::test_a_write_path_that_is_too_wide_or_read_denied_is_refused",
+        "tests/test_host_sandbox.py::test_a_write_path_is_judged_by_where_it_leads_not_how_it_is_spelled"
       ],
       "why": "the whole disk or home folder can be made writable from the sandbox"
     },
     {
       "id": "host-sandbox-refuses-read-denied-write-path",
       "file": "scripts/host_sandbox.py",
-      "find": "            if bare == d or bare.startswith(d + \"/\") or d.startswith(bare + \"/\"):\n",
-      "replace": "            if False:\n",
+      "find": "                if _within(place, held) or _within(held, place):\n",
+      "replace": "                if place == held:\n",
       "tests": [
-        "tests/test_host_sandbox.py::test_a_write_path_that_is_too_wide_or_read_denied_is_refused"
+        "tests/test_host_sandbox.py::test_a_write_path_that_is_too_wide_or_read_denied_is_refused",
+        "tests/test_host_sandbox.py::test_a_write_path_is_judged_by_where_it_leads_not_how_it_is_spelled"
       ],
       "why": "a read-denied credential folder can be made writable"
     },
     {
       "id": "host-sandbox-refuses-every-host",
       "file": "scripts/host_sandbox.py",
-      "find": "    if \"*\" in cfg[\"allowed_domains\"]:\n",
+      "find": "    if wild and (\".\" not in name or name.rpartition(\".\")[2].isdigit()):\n",
       "replace": "    if False:\n",
       "tests": [
-        "tests/test_host_sandbox.py::test_a_policy_that_allows_every_host_is_refused"
+        "tests/test_host_sandbox.py::test_a_wildcard_wider_than_one_domain_is_refused"
       ],
-      "why": "a bare wildcard in the policy file opens the network to every host"
+      "why": "a wildcard such as `*.com` reaches the settings file and allows every host under a top-level domain"
     },
     {
       "id": "instructions-refuse-non-utf8",
@@ -2977,6 +2979,228 @@
         "tests/test_agent_instructions.py::test_a_file_with_windows_line_endings_keeps_them"
       ],
       "why": "a file with Windows line endings ends up mixed and reads as behind forever"
+    },
+    {
+      "id": "host-sandbox-write-path-resolved-before-it-is-judged",
+      "file": "scripts/host_sandbox.py",
+      "find": "    return [os.path.realpath(s) for s in starts]\n",
+      "replace": "    return starts\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_write_path_is_judged_by_where_it_leads_not_how_it_is_spelled",
+        "tests/test_host_sandbox.py::test_a_link_to_a_read_denied_folder_is_refused"
+      ],
+      "why": "`~/./.ssh`, `..` and a link to a read-denied folder pass the check as text and are then writable"
+    },
+    {
+      "id": "host-sandbox-refuses-a-write-path-it-cannot-resolve",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if not path or path != path.strip() or any(ch in path for ch in _UNCHECKABLE):\n",
+      "replace": "    if not path or path != path.strip():\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_write_path_is_judged_by_where_it_leads_not_how_it_is_spelled"
+      ],
+      "why": "a path holding a variable or a glob is accepted without anyone knowing where it leads"
+    },
+    {
+      "id": "host-sandbox-refuses-the-claude-settings-folder",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if any(_within(place, own) or _within(own, place) for own in claude):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_write_path_is_judged_by_where_it_leads_not_how_it_is_spelled"
+      ],
+      "why": "sandboxed commands may write the user settings file that decides whether the sandbox is on"
+    },
+    {
+      "id": "host-sandbox-read-denied-glob-judged-by-its-folder",
+      "file": "scripts/host_sandbox.py",
+      "find": "    literal = denied if cut < 0 else denied[:cut].rpartition(\"/\")[0]\n",
+      "replace": "    literal = denied if cut < 0 else \"\"\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_denied_glob_is_judged_by_the_folder_in_front_of_it"
+      ],
+      "why": "a read-denied entry written with a glob is skipped, so a write path inside its folder is accepted"
+    },
+    {
+      "id": "host-sandbox-write-does-not-claim-strict",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if strict and not now[\"strict\"]:\n        what = (\"an `excludedCommands` entry",
+      "replace": "    if False:\n        what = (\"an `excludedCommands` entry",
+      "tests": [
+        "tests/test_host_sandbox.py::test_write_does_not_say_strict_when_an_exclusion_keeps_it_open"
+      ],
+      "why": "`--write --strict` prints (strict) and exits 0 while an exclusion lets commands run outside the sandbox"
+    },
+    {
+      "id": "host-sandbox-write-does-not-claim-on",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if not now[\"enabled\"]:\n        print(f\"host sandbox: {holds}, but the sandbox is still off",
+      "replace": "    if False:\n        print(f\"host sandbox: {holds}, but the sandbox is still off",
+      "tests": [
+        "tests/test_host_sandbox.py::test_write_does_not_say_on_when_the_users_own_settings_switch_it_off"
+      ],
+      "why": "`--write` says the next command runs sandboxed while the user's own settings keep the sandbox off"
+    },
+    {
+      "id": "host-sandbox-write-reads-the-result-back",
+      "file": "scripts/host_sandbox.py",
+      "find": "    return _report(root, strict, wrote)\n",
+      "replace": "    return 0\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_write_does_not_say_strict_when_an_exclusion_keeps_it_open",
+        "tests/test_host_sandbox.py::test_write_does_not_say_on_when_the_users_own_settings_switch_it_off"
+      ],
+      "why": "`--write` reports what was asked for, not what the settings files add up to"
+    },
+    {
+      "id": "instructions-earlier-backup-is-not-overwritten",
+      "file": "scripts/agent_instructions.py",
+      "find": "        if held is None and (os.path.islink(slot) or not os.path.lexists(slot)):\n",
+      "replace": "        if True:\n",
+      "tests": [
+        "tests/test_agent_instructions.py::test_a_second_update_keeps_the_first_backup"
+      ],
+      "why": "a second update writes over the first backup, the only copy of the lines a project wrote above the heading"
+    },
+    {
+      "id": "instructions-full-backup-slots-stop-the-write",
+      "file": "scripts/agent_instructions.py",
+      "find": "        if kept is None:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_agent_instructions.py::test_when_every_backup_slot_is_taken_nothing_is_written"
+      ],
+      "why": "with every backup slot taken the update crashes or goes ahead with no backup"
+    },
+    {
+      "id": "host-sandbox-home-path-keeps-the-home-folder",
+      "file": "scripts/host_sandbox.py",
+      "find": "        starts = [str(home / path[1:].lstrip(\"/\"))]\n",
+      "replace": "        starts = [str(home / path[2:])]\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_write_path_is_judged_by_where_it_leads_not_how_it_is_spelled"
+      ],
+      "why": "`~//.ssh` is judged as `/.ssh`, passes, and the settings file receives a path into a read-denied folder"
+    },
+    {
+      "id": "host-sandbox-refuses-a-write-path-with-a-space-at-an-end",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if not path or path != path.strip() or any(ch in path for ch in _UNCHECKABLE):\n",
+      "replace": "    if not path.strip() or any(ch in path for ch in _UNCHECKABLE):\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_write_path_is_judged_by_where_it_leads_not_how_it_is_spelled"
+      ],
+      "why": "the path that is checked is not the string that reaches the settings file, which a host may trim"
+    },
+    {
+      "id": "host-sandbox-refuses-the-claude-json-file",
+      "file": "scripts/host_sandbox.py",
+      "find": "              os.path.realpath(os.path.join(home, \".claude.json\"))]\n",
+      "replace": "              ]\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_write_path_is_judged_by_where_it_leads_not_how_it_is_spelled"
+      ],
+      "why": "sandboxed commands may write the file that lists the servers Claude Code starts outside the sandbox"
+    },
+    {
+      "id": "host-sandbox-refuses-an-entry-that-is-not-a-host-name",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if len(name) > 253 or not _HOST_NAME.fullmatch(name):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_an_entry_that_is_not_a_host_name_is_refused"
+      ],
+      "why": "an address range such as `0.0.0.0/0`, or a name with a port, a path, a space or a control character, reaches the allowed hosts unread"
+    },
+    {
+      "id": "host-sandbox-says-which-read-denied-entries-were-not-compared",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if skipped:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_denied_entry_that_names_no_one_place_is_said_to_be_skipped"
+      ],
+      "why": "a write path is accepted with no word that a read-denied entry starting with a glob was never compared with it"
+    },
+    {
+      "id": "instructions-unreadable-backup-slot-is-left-alone",
+      "file": "scripts/agent_instructions.py",
+      "find": "        if held is None and (os.path.islink(slot) or not os.path.lexists(slot)):\n",
+      "replace": "        if held is None:\n",
+      "tests": [
+        "tests/test_agent_instructions.py::test_a_slot_that_holds_something_unreadable_is_left_alone"
+      ],
+      "why": "a file with a second hard link, or a folder, in a backup slot is written over as if nothing were there"
+    },
+    {
+      "id": "host-sandbox-dot-dot-after-a-link-follows-the-link",
+      "file": "scripts/host_sandbox.py",
+      "find": "    return [os.path.realpath(s) for s in starts]\n",
+      "replace": "    return [os.path.realpath(os.path.normpath(s)) for s in starts]\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_dot_dot_after_a_link_is_applied_where_the_link_leads"
+      ],
+      "why": "`link/..` is collapsed as text to the folder the link is in, passes, and the system resolves it to the folder above the home folder"
+    },
+    {
+      "id": "host-sandbox-one-slash-is-read-as-the-project-too",
+      "file": "scripts/host_sandbox.py",
+      "find": "            starts += [str(root / rest), str(root / \".claude\" / rest)]\n",
+      "replace": "            starts += [str(root / \".claude\" / rest)]\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_one_slash_is_also_read_as_the_project"
+      ],
+      "why": "`/x` is never judged as a path in the project, the reading Claude Code gives it in a permission rule"
+    },
+    {
+      "id": "host-sandbox-linked-claude-json-is-refused-where-it-leads",
+      "file": "scripts/host_sandbox.py",
+      "find": "              os.path.realpath(os.path.join(home, \".claude.json\"))]\n",
+      "replace": "              os.path.join(home, \".claude.json\")]\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_claude_file_that_is_a_link_is_refused_where_it_leads"
+      ],
+      "why": "with `~/.claude.json` linked into a dotfiles folder, that folder is accepted as writable and holds the list of servers Claude Code starts"
+    },
+    {
+      "id": "host-sandbox-linked-user-settings-are-refused-where-they-lead",
+      "file": "scripts/host_sandbox.py",
+      "find": "              os.path.realpath(settings),\n",
+      "replace": "              os.path.realpath(settings.parent),\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_claude_file_that_is_a_link_is_refused_where_it_leads"
+      ],
+      "why": "with the user settings file linked into a dotfiles folder, that folder is accepted as writable and decides whether the sandbox is on"
+    },
+    {
+      "id": "host-sandbox-a-nul-cannot-be-checked",
+      "file": "scripts/host_sandbox.py",
+      "find": "_UNCHECKABLE = \"*?[]{}$\\x00\"\n",
+      "replace": "_UNCHECKABLE = \"*?[]{}$\"\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_denied_entry_with_a_nul_is_skipped_and_said"
+      ],
+      "why": "a NUL in a read-denied entry ends the run with the system's own error text where a skipped entry should be named"
+    },
+    {
+      "id": "host-sandbox-bad-policy-type-is-refused-not-a-crash",
+      "file": "scripts/host_sandbox.py",
+      "find": "    except TypeError as e:\n",
+      "replace": "    except KeyError as e:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback"
+      ],
+      "why": "a list or an object where the policy expects a name ends the tool with a traceback"
+    },
+    {
+      "id": "host-sandbox-host-name-pattern-is-ascii-only",
+      "file": "scripts/host_sandbox.py",
+      "find": "                        re.ASCII | re.IGNORECASE)\n",
+      "replace": "                        re.IGNORECASE)\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_an_entry_that_is_not_a_host_name_is_refused"
+      ],
+      "why": "without the ASCII flag a letter range also matches U+017F and U+212A, so a look-alike name passes as a host name"
     }
   ]
 }

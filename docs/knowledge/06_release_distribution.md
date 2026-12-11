@@ -1,6 +1,6 @@
 ---
 purpose: Release packaging, signing, manifests, and artifact verification.
-last_human_reviewed: 2026-11-02
+last_human_reviewed: 2026-12-09
 covers:
   - manage.sh
   - package_release.sh

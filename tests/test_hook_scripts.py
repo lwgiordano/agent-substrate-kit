@@ -16444,3 +16444,156 @@ def test_a_git_observation_that_is_cut_off_stops_its_group_then_kills_it(tmp_pat
         _task_evidence.git(tmp_path, "status", limit=1000)
     assert [sig for _pgid, sig in sent] == [signal.SIGSTOP, signal.SIGKILL]
     assert len({pgid for pgid, _sig in sent}) == 1
+
+
+# --- Instruction upkeep: the kit's text in AGENTS.md stays current --------------
+
+def _fresh_install(tmp_path, name="proj"):
+    repo = tmp_path / name
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["bash", str(ROOT / "bootstrap.sh"), "--target", str(repo), "--profile",
+                    "standard", "--lang", "none", "--no-doctor"],
+                   check=True, capture_output=True, text=True, timeout=120)
+    return repo
+
+
+def _manage(repo, *args, home=None):
+    env = dict(os.environ)
+    if home is not None:  # keep the developer's own ~/.claude/settings.json out of it
+        env["HOME"] = str(home)
+    return subprocess.run(["bash", str(repo / "manage.sh"), *args], cwd=str(repo),
+                          capture_output=True, text=True, timeout=180, env=env)
+
+
+def test_an_install_ships_the_kits_instruction_text_beside_agents_md(tmp_path) -> None:
+    repo = _fresh_install(tmp_path)
+    assert (repo / ".substrate" / "AGENTS.md.kit").read_bytes() == (repo / "AGENTS.md").read_bytes()
+    p = _manage(repo, "instructions", "--check")
+    assert p.returncode == 0, p.stdout + p.stderr
+
+
+def test_the_doctor_names_older_kit_text_and_one_command_takes_the_new(tmp_path) -> None:
+    repo = tmp_path
+    if not _bootstrapped(repo):
+        return
+    agents = repo / "AGENTS.md"
+    current = agents.read_text(encoding="utf-8")
+    older = current.replace("## Hard rules\n", "## Hard rules\n\n- A rule an older kit shipped.\n", 1)
+    assert older != current
+    agents.write_text(older + "\nOur stack: Rust.\n", encoding="utf-8")
+    assert "instructions --plan" in _manage(repo, "doctor").stdout
+    w = _manage(repo, "instructions", "--write")
+    assert w.returncode == 0, w.stdout + w.stderr
+    assert agents.read_text(encoding="utf-8") == current + "\nOur stack: Rust.\n"
+    assert "instructions --plan" not in _manage(repo, "doctor").stdout
+
+
+def test_the_doctor_says_when_agents_md_is_over_its_budget(tmp_path) -> None:
+    repo = tmp_path
+    if not _bootstrapped(repo):
+        return
+    quiet = _manage(repo, "doctor").stdout
+    assert "loads every turn" not in quiet, quiet
+    with (repo / "AGENTS.md").open("a", encoding="utf-8") as f:
+        f.write("word " * 3000)
+    loud = _manage(repo, "doctor").stdout
+    assert "AGENTS.md" in loud and "loads every turn" in loud, loud
+
+
+def test_the_kits_own_agents_md_carries_the_template_text() -> None:
+    sys.path.insert(0, str(SCRIPTS))
+    import agent_instructions as ai
+    rendered = ((ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+                .replace("{{WORKFLOW}}", "superpowers").replace("{{PROFILE}}", "standard"))
+    mine = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert ai.split(mine)[0] == ai.split(rendered)[0], (
+        "the kit's own AGENTS.md and templates/AGENTS.md differ above the project section")
+
+
+def test_the_instruction_template_leaves_room_for_the_project() -> None:
+    """The kit's text loads every turn in every install. It stays 500 tokens under
+    the budget the doctor warns at, so a project can describe itself without a warning."""
+    sys.path.insert(0, str(SCRIPTS))
+    import agent_instructions as ai
+    import context_report as cr
+    kit_part = ai.split((ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8"))[0]
+    assert cr._BUDGETS["AGENTS.md"] == ai.TOKEN_BUDGET
+    assert len(kit_part.encode("utf-8")) // 4 <= ai.TOKEN_BUDGET - 500
+
+
+def test_an_upgrade_keeps_agents_md_and_refreshes_the_kit_copy(tmp_path) -> None:
+    if not _bootstrapped(tmp_path):
+        return
+    agents = tmp_path / "AGENTS.md"
+    kit_copy = tmp_path / ".substrate" / "AGENTS.md.kit"
+    current = agents.read_text(encoding="utf-8")
+    older = current.replace(
+        "## Hard rules\n", "## Hard rules\n\n- A rule an older kit shipped.\n", 1)
+    assert older != current
+    agents.write_text(older, encoding="utf-8")
+    kit_copy.unlink()  # an install from before the copy existed
+    p = _manage(tmp_path, "upgrade", "--from", str(ROOT), "--allow-unverified",
+                "--write", "--force")
+    assert p.returncode == 0, (p.returncode, p.stdout[-800:], p.stderr[-800:])
+    assert agents.read_text(encoding="utf-8") == older, "an upgrade rewrote AGENTS.md"
+    assert kit_copy.read_text(encoding="utf-8") == current
+    assert _manage(tmp_path, "instructions", "--check").returncode == 1
+    assert _manage(tmp_path, "instructions", "--write").returncode == 0
+    assert agents.read_text(encoding="utf-8") == current
+
+
+def test_enable_host_sandbox_runs_through_manage_sh(tmp_path) -> None:
+    repo, home = tmp_path / "proj", tmp_path / "home"
+    repo.mkdir()
+    home.mkdir()
+    if not _bootstrapped(repo):
+        return
+    off = _manage(repo, "enable", "host-sandbox", "--check", home=home)
+    assert off.returncode == 1, off.stdout + off.stderr
+    plan = _manage(repo, "enable", "host-sandbox", home=home)
+    assert plan.returncode == 0 and '"enabled": true' in plan.stdout, plan.stdout + plan.stderr
+    assert not (repo / ".claude" / "settings.local.json").exists()
+    # Every flag has to survive the shell's `shift` and "$@".
+    w = _manage(repo, "enable", "host-sandbox", "--write", "--strict",
+                "--allow-write", "~/.cache/uv", home=home)
+    assert w.returncode == 0, w.stdout + w.stderr
+    local = json.loads((repo / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    assert local["sandbox"]["enabled"] is True
+    assert local["sandbox"]["allowUnsandboxedCommands"] is False
+    assert local["sandbox"]["filesystem"]["allowWrite"] == ["~/.cache/uv"]
+    assert _manage(repo, "enable", "host-sandbox", "--check", home=home).returncode == 0
+    # The kit's own settings file is untouched: an upgrade replaces it whole.
+    shared = json.loads((repo / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert "sandbox" not in shared
+
+
+def test_go_live_reports_the_host_sandbox_and_never_fails_on_it(tmp_path, monkeypatch) -> None:
+    sys.path.insert(0, str(SCRIPTS))
+    import substrate_doctor as doc
+    repo, home = tmp_path / "repo", tmp_path / "home"
+    (repo / ".claude").mkdir(parents=True)
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(doc, "ROOT", repo)
+    local = repo / ".claude" / "settings.local.json"
+    row = doc._host_sandbox_row()
+    assert (row["id"], row["status"]) == ("host_sandbox", "available"), row
+    assert "enable host-sandbox" in row["reason"], row
+    local.write_text(json.dumps({"sandbox": {"enabled": True}}), encoding="utf-8")
+    row = doc._host_sandbox_row()
+    assert row["status"] == "pass" and "retry" in row["reason"], row
+    local.write_text(json.dumps(
+        {"sandbox": {"enabled": True, "allowUnsandboxedCommands": False}}), encoding="utf-8")
+    assert "strict" in doc._host_sandbox_row()["reason"]
+    local.write_text("{ not json", encoding="utf-8")
+    row = doc._host_sandbox_row()
+    assert row["status"] == "available" and "settings.local.json" in row["reason"], row
+
+
+def test_the_kits_manage_sh_and_its_template_both_carry_the_two_commands() -> None:
+    for rel in ("manage.sh", "templates/manage.sh.template"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert 'instructions) run_py_system scripts/agent_instructions.py "$@" ;;' in text, rel
+        assert 'host-sandbox) run_py_system scripts/host_sandbox.py "$@" ;;' in text, rel
+        assert "enable host-sandbox [--plan|--write|--check]" in text, rel

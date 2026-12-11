@@ -23,7 +23,7 @@
         "manage.sh",
         "package_release.sh"
       ],
-      "last_human_reviewed": "2026-10-31",
+      "last_human_reviewed": "2026-12-09",
       "path": "docs/knowledge/00_substrate.md",
       "purpose": "Entry point for current substrate contracts and functional knowledge."
     },
@@ -33,7 +33,9 @@
         "manage.sh",
         "scripts/_substrate_config.sh",
         "scripts/_substrate_root.py",
+        "scripts/agent_instructions.py",
         "scripts/check_substrate_config.py",
+        "scripts/host_sandbox.py",
         "scripts/lang_gate.sh",
         "scripts/new_validator.py",
         "scripts/run_python_gate.sh",
@@ -42,7 +44,7 @@
         "scripts/update_manifest.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-11-17",
+      "last_human_reviewed": "2026-12-09",
       "path": "docs/knowledge/01_install_adoption.md",
       "purpose": "Installation and adoption across new and existing repositories."
     },
@@ -60,7 +62,7 @@
         "scripts/verify_release.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-10-31",
+      "last_human_reviewed": "2026-12-09",
       "path": "docs/knowledge/02_upgrade_integrity.md",
       "purpose": "Upgrade provenance, authority floors, transactions, and postconditions."
     },
@@ -125,7 +127,7 @@
         "scripts/prove_guards.py",
         "scripts/substrate_audit.py"
       ],
-      "last_human_reviewed": "2026-11-16",
+      "last_human_reviewed": "2026-12-09",
       "path": "docs/knowledge/05_evals_assurance.md",
       "purpose": "Behavioral evals, the malicious and benign corpus, and assurance limits."
     },
@@ -143,7 +145,7 @@
         "scripts/verify_release.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-11-02",
+      "last_human_reviewed": "2026-12-09",
       "path": "docs/knowledge/06_release_distribution.md",
       "purpose": "Release packaging, signing, manifests, and artifact verification."
     },
@@ -196,7 +198,7 @@
         "scripts/_stale_text.py",
         "scripts/run_security_scanners.py"
       ],
-      "last_human_reviewed": "2026-11-17",
+      "last_human_reviewed": "2026-12-09",
       "path": "docs/knowledge/09_deterministic_validators.md",
       "purpose": "Deterministic validator layers, pinned copies, and append-only gates."
     },

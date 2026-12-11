@@ -2735,6 +2735,248 @@
         "tests/test_harness_usage.py::test_a_linter_that_is_not_installed_counts_as_no_linter"
       ],
       "why": "a linter that is not installed is recorded as having passed the file"
+    },
+    {
+      "id": "sandbox-proof-follows-settings-precedence",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    return _first(\"enabled\") is True and _first(\"allowUnsandboxedCommands\") is False\n",
+      "replace": "    return any(sb.get(\"enabled\") is True and sb.get(\"allowUnsandboxedCommands\") is False\n               for sb in blocks)\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
+      ],
+      "why": "a strict settings file counts as containment under a file that switches the sandbox off"
+    },
+    {
+      "id": "sandbox-proof-user-off-holds",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    if user.get(\"enabled\") is False:\n        return False\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
+      ],
+      "why": "a user-level sandbox off is ignored when a project file says on"
+    },
+    {
+      "id": "sandbox-proof-unreadable-project-settings",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "        if sb is None:\n            return False\n        blocks.append(sb)\n",
+      "replace": "        blocks.append(sb or {})\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
+      ],
+      "why": "a linked or malformed project settings file is skipped and the file under it is trusted"
+    },
+    {
+      "id": "host-sandbox-reader-user-off-holds",
+      "file": "scripts/host_sandbox.py",
+      "find": "    enabled = first(\"enabled\") is True and user.get(\"enabled\") is not False\n",
+      "replace": "    enabled = first(\"enabled\") is True\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
+      ],
+      "why": "the doctor reports the sandbox on while the guard's reader says off"
+    },
+    {
+      "id": "host-sandbox-merge-only-adds",
+      "file": "scripts/host_sandbox.py",
+      "find": "                got.extend(x for x in items if x not in got)\n",
+      "replace": "                have[sub] = list(items)\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_write_adds_to_a_settings_file_and_removes_nothing"
+      ],
+      "why": "enabling the sandbox drops read-deny and write-allow entries the project already had"
+    },
+    {
+      "id": "host-sandbox-leaves-unmergeable-file",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if raw is None and os.path.lexists(target):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_settings_file_it_cannot_merge_into_is_left_alone"
+      ],
+      "why": "a linked local settings file is replaced by a new file"
+    },
+    {
+      "id": "host-sandbox-strict-profile-closes-retry",
+      "file": "scripts/host_sandbox.py",
+      "find": "    strict = a.strict or _is_strict_profile(root)\n",
+      "replace": "    strict = a.strict\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_strict_profile_closes_the_unsandboxed_retry",
+        "tests/test_host_sandbox.py::test_a_strict_profile_is_not_satisfied_by_an_open_sandbox"
+      ],
+      "why": "a strict install gets a sandbox whose unsandboxed retry is open"
+    },
+    {
+      "id": "instructions-keep-project-section",
+      "file": "scripts/agent_instructions.py",
+      "find": "    merged = kit_part + my_parts[1]\n",
+      "replace": "    merged = kit_part + kit_parts[1]\n",
+      "tests": [
+        "tests/test_agent_instructions.py::test_write_takes_the_kit_text_and_keeps_the_project_section_exactly"
+      ],
+      "why": "taking the kit's instruction text overwrites the project's own section"
+    },
+    {
+      "id": "instructions-heading-is-a-whole-line",
+      "file": "scripts/agent_instructions.py",
+      "find": "        if line.rstrip(\"\\r\\n\") == HEADING:\n",
+      "replace": "        if HEADING in line:\n",
+      "tests": [
+        "tests/test_agent_instructions.py::test_the_heading_must_be_a_line_of_its_own"
+      ],
+      "why": "a sentence that mentions the heading is taken for the boundary"
+    },
+    {
+      "id": "instructions-keep-replaced-file",
+      "file": "scripts/agent_instructions.py",
+      "find": "        safe_atomic_write(root / PREVIOUS, mine, root, tmp_prefix=\".instr-prev-\")\n",
+      "replace": "",
+      "tests": [
+        "tests/test_agent_instructions.py::test_write_keeps_the_file_it_replaced"
+      ],
+      "why": "the replaced AGENTS.md is gone after a write"
+    },
+    {
+      "id": "instructions-no-heading-left-alone",
+      "file": "scripts/agent_instructions.py",
+      "find": "    if my_parts is None:\n        return \"no-heading\", mine, None\n",
+      "replace": "    if my_parts is None:\n        my_parts = (\"\", \"\")\n",
+      "tests": [
+        "tests/test_agent_instructions.py::test_a_file_with_no_project_heading_is_left_alone"
+      ],
+      "why": "an AGENTS.md with no project heading is replaced whole by kit text"
+    },
+    {
+      "id": "install-ships-kit-instruction-copy",
+      "file": "bootstrap.sh",
+      "find": "render \"$KIT_DIR/templates/AGENTS.md\" .substrate/AGENTS.md.kit\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_an_install_ships_the_kits_instruction_text_beside_agents_md"
+      ],
+      "why": "an install has no copy of the kit's instruction text to compare against"
+    },
+    {
+      "id": "doctor-reports-instruction-upkeep",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    warns+=_instruction_warns()\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_doctor_names_older_kit_text_and_one_command_takes_the_new",
+        "tests/test_hook_scripts.py::test_the_doctor_says_when_agents_md_is_over_its_budget"
+      ],
+      "why": "older kit text or an oversized AGENTS.md goes unreported"
+    },
+    {
+      "id": "agents-md-budget-number",
+      "file": "scripts/agent_instructions.py",
+      "find": "TOKEN_BUDGET = 1500\n",
+      "replace": "TOKEN_BUDGET = 150000\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_doctor_says_when_agents_md_is_over_its_budget"
+      ],
+      "why": "the every-turn budget for AGENTS.md is raised until it never warns"
+    },
+    {
+      "id": "sandbox-proof-excluded-commands",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    if any(sb.get(\"excludedCommands\") for sb in blocks):\n        return False\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
+      ],
+      "why": "commands excluded from the sandbox still count as contained"
+    },
+    {
+      "id": "sandbox-proof-unreadable-user-settings",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    if user is None:\n        return False\n    blocks.append(user)\n",
+      "replace": "    blocks.append(user or {})\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
+      ],
+      "why": "a linked or malformed user settings file that may switch the sandbox off is ignored"
+    },
+    {
+      "id": "sandbox-proof-user-config-dir",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    home = Path(os.environ.get(\"CLAUDE_CONFIG_DIR\") or (Path.home() / \".claude\")) / \"settings.json\"\n",
+      "replace": "    home = Path.home() / \".claude\" / \"settings.json\"\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_user_settings_are_read_from_the_config_dir_claude_code_was_given"
+      ],
+      "why": "a strict block in ~/.claude is credited when Claude Code loads another config dir"
+    },
+    {
+      "id": "host-sandbox-reader-excluded-commands",
+      "file": "scripts/host_sandbox.py",
+      "find": "    strict = enabled and retry_closed and not excluded\n",
+      "replace": "    strict = enabled and retry_closed\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
+      ],
+      "why": "the doctor calls a sandbox strict while commands are excluded from it"
+    },
+    {
+      "id": "host-sandbox-reader-user-config-dir",
+      "file": "scripts/host_sandbox.py",
+      "find": "    return Path(os.environ.get(\"CLAUDE_CONFIG_DIR\") or (Path.home() / \".claude\")) / \"settings.json\"\n",
+      "replace": "    return Path.home() / \".claude\" / \"settings.json\"\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_user_settings_are_read_from_the_config_dir_claude_code_was_given"
+      ],
+      "why": "the doctor reads user settings from a directory Claude Code does not load"
+    },
+    {
+      "id": "host-sandbox-refuses-wide-write-path",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if bare in (\"\", \"~\") or \"*\" in path:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_write_path_that_is_too_wide_or_read_denied_is_refused"
+      ],
+      "why": "the whole disk or home folder can be made writable from the sandbox"
+    },
+    {
+      "id": "host-sandbox-refuses-read-denied-write-path",
+      "file": "scripts/host_sandbox.py",
+      "find": "            if bare == d or bare.startswith(d + \"/\") or d.startswith(bare + \"/\"):\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_write_path_that_is_too_wide_or_read_denied_is_refused"
+      ],
+      "why": "a read-denied credential folder can be made writable"
+    },
+    {
+      "id": "host-sandbox-refuses-every-host",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if \"*\" in cfg[\"allowed_domains\"]:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_policy_that_allows_every_host_is_refused"
+      ],
+      "why": "a bare wildcard in the policy file opens the network to every host"
+    },
+    {
+      "id": "instructions-refuse-non-utf8",
+      "file": "scripts/agent_instructions.py",
+      "find": "    except UnicodeDecodeError:\n        return False\n",
+      "replace": "    except UnicodeDecodeError:\n        return raw.decode(\"utf-8\", errors=\"replace\")\n",
+      "tests": [
+        "tests/test_agent_instructions.py::test_bytes_that_are_not_utf8_stop_the_write"
+      ],
+      "why": "a write silently alters bytes in the project's own section"
+    },
+    {
+      "id": "instructions-keep-line-endings",
+      "file": "scripts/agent_instructions.py",
+      "find": "        kit_part = kit_part.replace(\"\\r\\n\", \"\\n\").replace(\"\\n\", \"\\r\\n\")\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_agent_instructions.py::test_a_file_with_windows_line_endings_keeps_them"
+      ],
+      "why": "a file with Windows line endings ends up mixed and reads as behind forever"
     }
   ]
 }

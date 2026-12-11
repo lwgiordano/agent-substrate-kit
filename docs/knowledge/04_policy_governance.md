@@ -7,6 +7,7 @@ asserts:
   - scripts/edit_presence.py::def after(hook)
   - scripts/edit_presence.py::SUBSTRATE_EDIT_PRESENCE_MINUTES
   - templates/claude/settings.json.template::edit_presence.py
+  - scripts/check_exfil_guard.py::_first("allowUnsandboxedCommands") is False
 last_human_reviewed: 2026-12-09
 covers:
   - manage.sh
@@ -149,6 +150,10 @@ release tests route through `sandbox_exec.sh` when sandbox mode is enabled.
 When `.substrate/required_sandbox=1`, interactive commands require a host-bound
 containment proof: a routed sandbox marker, a supported Claude strict-sandbox
 configuration for a Claude invocation, or an explicit operator attestation.
+The Claude proof reads the value Claude Code applies, project local over
+project shared over user: a strict file under one that switches the sandbox
+off proves nothing, nor does a settings file that is present but unreadable,
+nor any setup with an `excludedCommands` entry.
 Claude settings do not prove containment for Codex, Copilot, or an unknown host.
 Codex-native host detection remains unavailable; routing and attestation cover
 that case. Missing proof blocks rather than downgrading.

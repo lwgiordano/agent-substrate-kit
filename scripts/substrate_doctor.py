@@ -72,41 +72,63 @@ def _hook_findings(cfg):
     if left: w.append('settings.json permissions.deny does not cover .env (the Read rules leave readable: ' + ', '.join(left) + ')')
     return (b,w)
 def _env_files():
-    """The secret `.env` files at the project root, by name. Lists the folder
-    and reads no file. The example files are left out."""
-    found = []
+    """The project's secret dotenv files, at the root and in folders below it,
+    as sandbox_detect.secret_env_files returns them: `paths` with plain parts,
+    `odd_paths` whose parts are not plain, and `cut_short` when a limit stopped
+    the search. Folders are listed and no file is read. The example files are
+    left out."""
     try:
-        with os.scandir(ROOT) as it:
-            for e in it:
-                n = e.name.lower()
-                if (n == '.env' or n.startswith('.env.')) and n not in ('.env.example', '.env.sample', '.env.template'):
-                    if not e.is_dir():      # a folder of that name is a virtual environment
-                        found.append(e.name)
-    except OSError:
-        return []
-    return sorted(found)
-# A file name is text an agent reads in the doctor's output, and whoever wrote the
-# repository chose it. Only a plain name is printed; any other is counted.
-_PLAIN_ENV_NAME = re.compile(r'\.env(?:\.[A-Za-z0-9_-]{1,32}){0,3}', re.I | re.A)
-def _env_exposure():
-    """One sentence when the project has a `.env` and Claude Code's OS sandbox is
-    off, else ''. The shell guard reads command text, so a command that never
-    names the file (`grep -r WORD .`) still reads it; the sandbox's read-deny
-    list is the control that holds for a shell read."""
-    names = _env_files()
-    if not names: return ''
-    try:
-        import host_sandbox
-        if host_sandbox.effective(ROOT)['enabled']: return ''
+        import sandbox_detect
+        return sandbox_detect.secret_env_files(ROOT)
     except Exception:
-        pass
-    plain = [n for n in names if _PLAIN_ENV_NAME.fullmatch(n)][:3]
-    rest = len(names) - len(plain)
+        return {'paths': [], 'odd_paths': [], 'cut_short': False}
+def _shown_env(paths, more):
+    # A path is text an agent reads in the doctor's output, and whoever wrote the
+    # repository chose it. Only a short plain one is printed; any other is counted.
+    try:
+        import sandbox_detect
+        printable = [p for p in paths if sandbox_detect.printable_env_path(p)]
+    except Exception:
+        printable = []
+    plain = printable[:3]
+    rest = len(paths) - len(plain) + more
     shown = ', '.join('`%s`' % n for n in plain)
     if rest: shown += (' and ' if plain else '') + '%d %s`.env` file%s' % (rest, 'more ' if plain else '', '' if rest == 1 else 's')
-    return ('this project has ' + shown + ' and the host sandbox is not on: a shell command that does not name '
-            'the file can still read it (the shell guard reads command text only). '
-            '`./manage.sh enable host-sandbox` shows the plan (Claude Code shell commands only)')
+    return shown
+def _env_exposure():
+    """One sentence when a shell command can read one of the project's dotenv
+    files, else ''. Three cases: Claude Code's OS sandbox is off; it is on and
+    its read-deny list does not name a file that exists (the list names files
+    one by one, so one created after the list was written is not on it); or
+    the search for the files stopped at a limit, so a file past it is on no
+    list. The shell guard reads command text, so a command that never names the
+    file (`grep -r WORD .`) still reads it; the sandbox's list is the control
+    that holds for a shell read."""
+    found = _env_files()
+    cut = found.get('cut_short')
+    if not found['paths'] and not found['odd_paths'] and not cut: return ''
+    try:
+        import host_sandbox
+        now = host_sandbox.effective(ROOT)
+        cut_note = host_sandbox.CUT_SHORT_NOTE
+    except Exception:
+        host_sandbox = None; now = {'enabled': False}; cut_note = 'the search for dotenv files stopped at its limit'
+    if not now.get('enabled'):
+        if not found['paths'] and not found['odd_paths']: return ''
+        return ('this project has ' + _shown_env(found['paths'], len(found['odd_paths'])) + ' and the host sandbox is not on: a shell command that does not name '
+                'the file can still read it (the shell guard reads command text only). '
+                '`./manage.sh enable host-sandbox` shows the plan (Claude Code shell commands only)')
+    try:
+        missing, odd = host_sandbox.unnamed_env_files(ROOT, now.get('deny_read', []), found)
+    except Exception:
+        missing, odd = found['paths'], len(found['odd_paths'])
+    said = []
+    if missing or odd:
+        said.append('its read-deny list does not name ' + _shown_env(missing, odd) + ': a shell command '
+                    'can still read what the list does not name. `./manage.sh enable host-sandbox --write` adds each file '
+                    'that exists now' + ('; a path with a part that is not plain is not written, so rename that folder or add the path by hand' if odd else ''))
+    if cut: said.append(cut_note)
+    return ('the host sandbox is on and ' + '; '.join(said)) if said else ''
 def _profile():
     # v3.8.57 (round-39): one canonical reader. This was a first-match,
     # splitlines() parser like the two Codex found, disagreeing with the shell
@@ -314,6 +336,12 @@ def _host_sandbox_row():
                   else 'on; `excludedCommands` lets some commands run outside it'
                   if now.get('open') == 'excluded'
                   else 'on; the unsandboxed retry still asks first (close it with --strict)')
+        # On, with a dotenv file its read-deny list does not name: that file is
+        # as readable as with the sandbox off.
+        unnamed = _env_exposure()
+        if unnamed:
+            return {'id': 'host_sandbox', 'tier': 'local', 'status': 'warn',
+                    'reason': reason + '; ' + unnamed}
         return {'id': 'host_sandbox', 'tier': 'local', 'status': 'pass', 'reason': reason}
     # Off is a choice, so the row stays `available`. Off with a `.env` in the
     # project is worth a warning: the file is one unnamed read away.

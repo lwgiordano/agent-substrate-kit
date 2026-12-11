@@ -3,6 +3,8 @@
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
       "Read(!.env.example)",
       "Read(!.env.sample)",
       "Read(!.env.template)",

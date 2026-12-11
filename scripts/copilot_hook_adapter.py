@@ -27,6 +27,13 @@ try:
 except Exception:  # pragma: no cover
     class CommandPolicyUnavailable(RuntimeError):
         pass
+try:  # the policy's own time limit: a verdict that does not come is a refusal
+    from command_policy import deadline as _deadline
+except Exception:  # pragma: no cover - older or stubbed policy module
+    import contextlib as _contextlib
+
+    def _deadline(seconds=None):
+        return _contextlib.nullcontext()
 _GUARD_IMPORT_FAILED = False
 _GUARD_IMPORT_ERROR = ""
 try:
@@ -174,10 +181,14 @@ def main() -> int:
         pass  # never crash the hook on the gate; the tripwire below still applies
     # FAIL CLOSED: an invalid/unreadable profile must DENY, not downgrade.
     try:
-        reason = _looks_dangerous(cmd, _profile())
+        profile = _profile()
+        with _deadline():
+            reason = _looks_dangerous(cmd, profile)
     except CommandPolicyUnavailable as e:
         return _decide("deny", f"substrate command policy unavailable: {e}")
     except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything
+        # A verdict that did not come in time arrives here too (CommandPolicyTimeout).
+        # Only the error's name is passed on: its text could quote the command.
         return _decide("deny", "substrate command policy failed on this command "
                                f"({e.__class__.__name__}), so it was not judged")
     return _decide("deny", f"substrate exfil-guard: {reason}") if reason else _decide("allow")

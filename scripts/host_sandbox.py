@@ -93,7 +93,7 @@ def effective(root: Path, home: Path | None = None) -> dict:
         p = root / rel
         sb = _sandbox_of(safe_read_text(p, root, max_bytes=MAX_BYTES), os.path.lexists(p))
         if sb is None:
-            return {"enabled": False, "strict": False, "open": "",
+            return {"enabled": False, "strict": False, "open": "", "deny_read": [],
                     "why": f"{rel} is present but is not a plain JSON settings file"}
         blocks.append(sb)
     # Outside the repository, so no containment root. Present but unreadable may
@@ -101,7 +101,7 @@ def effective(root: Path, home: Path | None = None) -> dict:
     up = _user_settings(home)
     user = _sandbox_of(safe_read_text(up, None, max_bytes=MAX_BYTES), os.path.lexists(up))
     if user is None:
-        return {"enabled": False, "strict": False, "open": "",
+        return {"enabled": False, "strict": False, "open": "", "deny_read": [],
                 "why": "the user's Claude settings file is present but is not a plain JSON file"}
     blocks.append(user)
 
@@ -115,12 +115,73 @@ def effective(root: Path, home: Path | None = None) -> dict:
     excluded = any(sb.get("excludedCommands") for sb in blocks)
     strict = enabled and retry_closed and not excluded
     open_by = "" if strict or not enabled else ("excluded" if retry_closed else "retry")
-    return {"enabled": enabled, "strict": strict, "why": "", "open": open_by}
+    # The read-deny lists add up across the files too.
+    deny_read = []
+    for sb in blocks:
+        fs = sb.get("filesystem")
+        entries = fs.get("denyRead") if isinstance(fs, dict) else None
+        deny_read += [e for e in entries if isinstance(e, str)] if isinstance(entries, list) else []
+    return {"enabled": enabled, "strict": strict, "why": "", "open": open_by,
+            "deny_read": deny_read}
+
+
+def _entry_names(entry: str, rel: str, places: tuple[str, ...]) -> bool:
+    """Whether one read-deny entry names the project file `rel` beyond doubt:
+    by its own path, or by a folder above it. `places` are the file's absolute
+    paths, for an entry written from the root of the disk.
+
+    An entry with a pattern in it does not count. What a pattern means in this
+    list is Claude Code's to say, and a wrong guess here keeps the doctor quiet
+    about a file a shell can read. Neither does an entry that starts with a
+    single `/`, which can be read from the root of the disk or from the
+    project. `//path` is from the root of the disk and `~/path` from the home
+    folder. An entry that ends in `/` is a folder: it names what is in it,
+    never a file of that name."""
+    if any(ch in entry for ch in "*?[{"):
+        return False
+    folder_only = entry.endswith("/")
+    e = entry[2:] if entry.startswith("./") else entry
+    if e.startswith("//"):
+        e, targets = e[1:], places
+    elif e.startswith("~/"):
+        e, targets = os.path.expanduser(e), places
+    elif e.startswith(("/", "~")):
+        return False
+    else:
+        targets = (rel,)
+    e = e.rstrip("/")
+    if not e:
+        return False
+    return any((t == e and not folder_only) or t.startswith(e + "/") for t in targets)
+
+
+CUT_SHORT_NOTE = ("the search for dotenv files stopped at its limit (50,000 entries, 200 files, "
+                  "or twelve folders down), so a file past it is on no list")
+
+
+def unnamed_env_files(root: Path, deny_read: list, found: dict | None = None) -> tuple[list[str], int]:
+    """The project's secret dotenv files that no entry of a sandbox read-deny
+    list names: the ones with a plain path, and a count of the ones whose path
+    is not plain (never printed). With the sandbox on, a shell command can
+    still read each of them. `found` is a `secret_env_files` result; without
+    it the project is searched."""
+    root = Path(root)
+    if found is None:
+        found = sandbox_detect.secret_env_files(root)
+    entries = [e for e in deny_read if isinstance(e, str)]
+
+    def unnamed(rel: str) -> bool:
+        full = os.path.join(str(root), rel)
+        places = (full, os.path.realpath(full))
+        return not any(_entry_names(e, rel, places) for e in entries)
+
+    return ([rel for rel in found["paths"] if unnamed(rel)],
+            sum(1 for rel in found["odd_paths"] if unnamed(rel)))
 
 
 # --- `Read(...)` deny rules, as Claude Code documents them ---
 
-ENV_EXAMPLE_NAMES = (".env.example", ".env.sample", ".env.template")
+ENV_EXAMPLE_NAMES = sandbox_detect.ENV_EXAMPLE_NAMES
 
 
 _MAX_RULE_STARS = 12
@@ -259,7 +320,8 @@ def env_files_left_readable(deny: list) -> list[str]:
     """The secret `.env` names a deny list does not deny: none when it covers
     `.env` and a suffixed file. A list that only carves (`Read(!.env)`) or
     that carves the secret back out covers nothing, though it mentions it."""
-    return [name for name in (".env", ".env.local", ".env.production")
+    return [name for name in (".env", ".env.local", ".env.production",
+                              "apps/web/.env", "apps/web/.env.local")
             if not read_denied(deny, name)]
 
 
@@ -416,15 +478,17 @@ def _policy(root: Path) -> dict:
 def wanted(root: Path, strict: bool, allow_write: list[str]) -> dict:
     """The block the kit's policy file asks for. Raises ValueError on a bad policy."""
     cfg = _policy(root)
+    # The policy's list, and each secret dotenv file the project holds now.
+    deny_read = sandbox_detect.deny_read_for(Path(root), cfg)
     for path in allow_write:
-        problem = _write_path_problem(path, cfg["deny_read"], Path(root))
+        problem = _write_path_problem(path, deny_read, Path(root))
         if problem:
             raise ValueError(problem)
     for host in cfg["allowed_domains"]:
         problem = _host_problem(host)
         if problem:
             raise ValueError(problem)
-    block: dict = {"enabled": True, "filesystem": {"denyRead": list(cfg["deny_read"])}}
+    block: dict = {"enabled": True, "filesystem": {"denyRead": deny_read}}
     if allow_write:
         block["filesystem"]["allowWrite"] = list(allow_write)
     if cfg["network"] == "allowlist" and cfg["allowed_domains"]:
@@ -464,6 +528,9 @@ What changes for shell commands once this is on:
   - a write outside this folder and the temp folder fails (add a path with --allow-write)
   - the denyRead paths cannot be read, so `gh` and git over ssh need the unsandboxed
     retry, which asks first (under --strict there is no retry)
+  - each secret dotenv file the project holds now (`.env.local`, `apps/web/.env`) is
+    on that list by its path; one created later is not until this is written again,
+    and `./manage.sh doctor --security` says when one is missing
   - a host missing from network.allowedDomains asks first, or is refused in a mode
     that cannot ask
 File tools, connectors and hooks are not sandboxed; the guard still covers those.
@@ -500,6 +567,22 @@ def main(argv: list[str] | None = None) -> int:
                   "./manage.sh enable host-sandbox --plan")
             return 1
         print("host sandbox: on" + (" (strict: no unsandboxed retry)" if now["strict"] else ""))
+        found = sandbox_detect.secret_env_files(root)
+        missing, odd = unnamed_env_files(root, now["deny_read"], found)
+        if missing or odd:
+            # A path is text someone else chose: a plain short one is printed, any other counted.
+            shown = [p for p in missing if sandbox_detect.printable_env_path(p)][:5]
+            more = len(missing) - len(shown)
+            print("host sandbox: note: the read-deny list does not name "
+                  + ", ".join(shown)
+                  + (f"{' and ' if shown else ''}{more} more dotenv file(s)" if more else "")
+                  + (f"{' and ' if missing else ''}{odd} dotenv file(s) whose path this "
+                     "tool does not write" if odd else "")
+                  + ". A shell command can still read them. "
+                  "./manage.sh enable host-sandbox --write adds each one it can write.",
+                  file=sys.stderr)
+        if found["cut_short"]:
+            print(f"host sandbox: note: {CUT_SHORT_NOTE}.", file=sys.stderr)
         return 0
 
     target = root / LOCAL
@@ -522,6 +605,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"host sandbox: cannot merge into {LOCAL} ({e}); nothing was changed",
               file=sys.stderr)
         return 2
+    if sandbox_detect.secret_env_files(root)["cut_short"]:
+        print(f"host sandbox: note: {CUT_SHORT_NOTE}.", file=sys.stderr)
     if skipped:
         print("host sandbox: note: --allow-write could not be compared with these "
               "read-denied entries, which name no one place: "

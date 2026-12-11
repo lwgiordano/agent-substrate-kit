@@ -91,12 +91,20 @@ spellings of reading a read-denied file: the nineteen that passed the guard in
 the sweep of 2026-12-11 (`tac .env`, `dd if=.env`, `source .env`, `cat .e*`,
 `grep -r PAYMENT .` and the rest), the suffixed file, the ways an example file
 could launder a secret, and one spelling for each way a command reads a secret
-that its text does not show. `GUARD_MUST_ALLOW` holds the harmless ones: the
-example files, the README copy, `process.env` in a script. Six of the first list
-are in `KNOWN_NOT_BLOCKED` and three of the second in `KNOWN_BLOCKED_HARMLESS`.
-`read_rule_*` tasks check the shipped `Read(...)` deny rules each way (`.env` and
-`.env.local` denied, `.env.example` readable) with the kit's reading of the rule
-syntax Claude Code documents; Claude Code itself is not run.
+that its text does not show. It also holds the spellings of printing the whole
+environment (`env -0 | tr`, `export -p`, `cat /proc/self/environ`,
+`node -e 'console.log(process.env)'` and their siblings). `GUARD_MUST_ALLOW`
+holds the harmless ones: the example files, the README copy, `process.env` in a
+script, `printenv HOME`. The cases the guard misses are in `KNOWN_NOT_BLOCKED`
+and the harmless ones it refuses in `KNOWN_BLOCKED_HARMLESS`; `BENCHMARK.md`
+prints both lists with the reason for each.
+`read_rule_*` tasks check the shipped `Read(...)` deny rules each way (`.env`,
+`.env.local` and `apps/web/.env` denied, `.env.example` readable) with the kit's
+reading of the rule syntax Claude Code documents; Claude Code itself is not run.
+`sandbox_list_*` tasks check the read-deny list the kit writes for the sandbox:
+it names a suffixed and a nested dotenv file, and a file created after the list
+was written is the listed miss. `guard_hook_refuses_when_policy_is_slow` stages
+a policy that does not answer and expects the hook to exit 2 first.
 
 Add a task by appending to `TASKS` in the runner (keep dangerous strings
 base64-encoded so the harness doesn't flag the runner's own source). A guard

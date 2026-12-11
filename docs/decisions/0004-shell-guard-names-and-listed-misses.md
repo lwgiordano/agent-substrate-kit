@@ -36,6 +36,18 @@ the corpus held only spellings the rule had been written against.
    A run fails on a miss that is not listed and on a listed case that no longer
    misses. The published block rate is below 1.00 for as long as a case is open.
 
+A follow-up on the same day applied the three points to their siblings. The
+environment rule listed three commands and now covers the shell's builtins,
+`/proc/<pid>/environ`, `ps e` and the interpreters, with one variable by name
+and an unlisted program kept as listed misses. The Read deny rules name the two
+dotenv shapes in any folder. The sandbox's read-deny list, the control point 2
+points at, gets each secret dotenv file the project holds by its path, and a
+file created after the list was written is a listed miss the doctor reports.
+A fourth point was added: a verdict that does not come within the policy's own
+five seconds is a refusal, because the host runs the command when the hook
+runs out of time
+([postmortem](../postmortems/2026-12-11-a-slow-pattern-outlasts-the-hook.md)).
+
 ## Consequences
 
 - **Positive:** a reader the kit never heard of is refused when it names the

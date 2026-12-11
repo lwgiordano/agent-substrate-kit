@@ -28,9 +28,16 @@ Exit code 2 blocks the tool call and feeds stderr back to the model.
 Profile tiers (read from .substrate/config SUBSTRATE_PROFILE):
   starter   — a read-denied path named at all, sensitive-path reads/moves,
               recursive secret grep
-  standard  — + env/printenv/set dumps, os.environ reads, git grep
-              secrets, archive-to-public, find -exec over secret paths
+  standard  — + the whole environment (env/printenv with flags, export -p,
+              declare -x, /proc/<pid>/environ, ps e, an inline interpreter
+              that names its environment), git grep secrets,
+              archive-to-public, find -exec over secret paths
   strict    — + network upload of a local file (curl -d @ / -T / upload)
+
+A verdict that does not come is a refusal. The policy runs under an alarm of
+its own (command_policy.deadline, five seconds); when it goes off the hook
+exits 2. A hook that ran into the host's own timeout would be read as a hook
+that broke, and the command would run.
 
 Override for legitimate one-offs: set SUBSTRATE_ALLOW_SECRET_CMD to 1
 (audited — the marker is grep-able).
@@ -68,6 +75,19 @@ try:  # what to do instead, per reason; a policy file without it changes no verd
     from command_policy import ADVICE as _ADVICE  # noqa: E402
 except ImportError:  # pragma: no cover - older or stubbed policy module
     _ADVICE = {}
+try:  # the policy's own time limit: a verdict that does not come is a refusal
+    from command_policy import (  # noqa: E402
+        CommandPolicyTimeout as _PolicyTimeout,
+        deadline as _deadline,
+    )
+except ImportError:  # pragma: no cover - older or stubbed policy module
+    import contextlib as _contextlib
+
+    class _PolicyTimeout(Exception):
+        pass
+
+    def _deadline(seconds=None):
+        return _contextlib.nullcontext()
 from _doc_common import read_lock as _dc_read_lock  # noqa: E402
 from _doc_common import safe_read_text as _dc_safe_read_text  # noqa: E402
 
@@ -272,7 +292,8 @@ def main() -> int:
     if os.environ.get("SUBSTRATE_ALLOW_SECRET_CMD", "") in ("1", "true", "yes"):
         bypassed = None
         try:
-            bypassed = _looks_dangerous(cmd, _profile())
+            with _deadline():
+                bypassed = _looks_dangerous(cmd, _profile())
         except Exception:  # noqa: BLE001 - attribution only; the override stands
             bypassed = None
         _usage(_r, "override", bypassed, started)
@@ -280,10 +301,19 @@ def main() -> int:
     # FAIL CLOSED: an invalid/unreadable profile must BLOCK, not downgrade.
     try:
         profile = _profile()
-        reason = _looks_dangerous(cmd, profile)
+        with _deadline():
+            reason = _looks_dangerous(cmd, profile)
     except CommandPolicyUnavailable as e:
         print(f"exfil-guard: BLOCKED — command policy unavailable: {e}", file=sys.stderr)
         _usage(_r, "deny", "command policy unavailable", started)
+        return 2
+    except _PolicyTimeout as e:
+        # A hook that runs past the host's own limit is read as a hook that
+        # broke, and the command runs. The policy stops first and refuses.
+        print(f"exfil-guard: BLOCKED — the command policy reached {e}, so the command "
+              "was not judged and did not run. A shorter command is judged faster: "
+              "put long text in a file and pass the file.", file=sys.stderr)
+        _usage(_r, "deny", "command policy timed out", started)
         return 2
     except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything
         # Any other error would end the hook with exit 1, which a host reads as

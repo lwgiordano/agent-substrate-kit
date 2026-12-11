@@ -1,10 +1,14 @@
 ---
 purpose: What the shell guard refuses and cannot see, and the control that holds for a shell read.
 asserts:
-  - scripts/command_policy.py::def _read_denied(full: str, readme_copy: bool)
+  - scripts/command_policy.py::def _read_denied(full: str, plain: str, readme_copy: bool)
   - scripts/command_policy.py::_ENV_EXAMPLE_SUFFIXES = frozenset({".example", ".sample", ".template"})
   - scripts/command_policy.py::def _shell_words(text: str)
+  - scripts/command_policy.py::def _dumps_environment(full: str, plain: str) -> str:
+  - scripts/command_policy.py::POLICY_SECONDS = 5.0
+  - scripts/sandbox_detect.py::def secret_env_files(root: Path) -> dict:
   - templates/claude/settings.json.template::Read(!.env.example)
+  - templates/claude/settings.json.template::Read(./**/.env.*)
   - scripts/run_substrate_evals.py::KNOWN_NOT_BLOCKED = {
 last_human_reviewed: 2026-12-11
 covers:
@@ -52,9 +56,6 @@ apostrophe hides nothing on the lines after it. The glob check reads the whole
 command too, up to 1 MiB; a longer command is refused, and so is a glob part
 too long to judge, because a hook that runs out of time does not block.
 
-A policy that fails on a command refuses it. Any other exit from the hook
-would read to the host as a broken hook, and the command would run.
-
 `.env.example`, `.env.sample` and `.env.template` are ordinary files to every
 rule, by exact name: `.env.example.local` is not one of them, and
 `cp .env .env.example` is refused. `cp .env.example .env` on its own is the one
@@ -65,6 +66,57 @@ Every other secret-looking name (`secrets/`, a file with `credential` or
 `password` in its name, a `.pem`) is refused only next to a reader or sender
 from the policy's lists. Those names are words too: a rule that refused the
 word would refuse commit messages and test runs.
+
+## The whole environment
+
+At the standard and strict profiles the guard also refuses a command that
+prints every environment variable. The first form of the rule listed `env`,
+`printenv` and `set` directly in front of a pipe, a redirect or the end of the
+command, so `env -0 | tr`, `export -p`, `cat /proc/self/environ` and
+`node -e 'console.log(process.env)'` passed. That form is kept as it was. What
+is refused beside it:
+
+- `env` and `printenv` with flags and assignments and nothing to run or name
+  after them, also under a folder (`/usr/bin/env`) and in front of a redirect
+  (`env 2>&1`). `env FOO=1 make` runs `make`.
+- `export -p`, `declare -x`, `declare -p`, `typeset -x`, and `export`, `set`,
+  `declare` or `typeset` alone.
+- `/proc/<pid>/environ`, by name or with a glob or brace lists in place of
+  `proc` or `environ`, and `ps` with the BSD `e` flag.
+- An inline interpreter that names its whole environment: `os.environ`,
+  `process.env`, Ruby's `ENV`, Perl's `%ENV`, PHP's `$_ENV`, awk's `ENVIRON[k]`,
+  jq's `$ENV`.
+
+The first two apply only where a command starts: after a separator, `then` or
+`do`, a wrapper such as `sudo`, or `-exec`. Anywhere else the word is a folder
+or a variable, so `cd env && ls` and
+`python3 -m venv env && env/bin/pip install x` run. They are read on the
+command with a quoted plain word written without its quotes (`'env'`, `e''nv`,
+`\env`, `"-0"`) and every other quoted string emptied: `print(env)` inside a
+quoted script is that program's text. A double-quoted string with a `$(` in it
+is kept, and a string handed to `sh -c` or `eval` is read as a command line.
+These rules read the whole command, as the name rules do.
+
+## A verdict in time
+
+A policy that fails on a command refuses it, and so does one that does not
+answer in time. Claude Code's hooks reference says a `PreToolUse` hook that
+times out does not block the tool call, and that an exit code other than 2 is
+an error the call proceeds past. The settings template gives the hook ten
+seconds. The policy stops itself after five (`POLICY_SECONDS`) and the hook
+exits 2. That alarm needs `SIGALRM`, so native Windows runs without it. The
+same reference documents an `onFailure: "block"` field for a hook; the kit does
+not set it, because how a Claude Code version from before the field reads it
+was not tested.
+
+Each rule that could be is decided in one pass over the command. On
+2026-12-11, 16,000 characters of `a/` cost the sensitive-name pattern 2.9
+seconds, and `python <<` repeated cost the here-document rule minutes
+([postmortem](../postmortems/2026-12-11-a-slow-pattern-outlasts-the-hook.md)).
+The slowest such input now takes 0.08 seconds. Five older upload and archive
+patterns still cost the square of the length. The 16,000-character cap bounds
+the worst of them (`http ` repeated) at about a second on the machine that
+measured, and the alarm covers a slower one by refusing.
 
 ## What it cannot see
 
@@ -81,7 +133,12 @@ each kind and count it as not blocked (`KNOWN_NOT_BLOCKED` in
   (`tac secrets/prod.key`);
 - a quoted pattern that another program expands itself (a git pathspec,
   `rg -g`), and a glob that matches only a suffix the policy does not list
-  (`cat .e*.qa`).
+  (`cat .e*.qa`);
+- one environment variable by name (`printenv PAYMENT_API_KEY`,
+  `process.env.STRIPE_KEY`), because text cannot tell a secret's name from
+  `PATH`, a program that prints its environment and is not on the list
+  (`systemctl show-environment`), a dump an interpreter starts from a string
+  of its own (`subprocess.run(['env'])`), and `cd /proc/self && cat environ`.
 
 A link named like an example file is read through to what it points at. So is
 any other allowed name: the guard judges the name in the command, never the
@@ -89,13 +146,14 @@ file behind it.
 
 ## What it stops that is harmless
 
-The named-path rule also stops `test -f .env`, `echo .env >> .gitignore` and a
-commit message that mentions the file. The refusal says what to do instead: a
+The named-path rule also stops `test -f .env`, `echo .env >> .gitignore`,
+`jq '.env' config.json` and a commit message that mentions the file. The refusal says what to do instead: a
 file tool, or `git commit -F`. A dot-glob that can match a read-denied name is
 refused whatever it was meant for: `ls -d .*`, `ls .a*` (it matches `.aws`),
 `ls .s*`, `ls ~/.config/*`. `env | ...` stays refused whatever the pipeline
 keeps, because `cut -d= -f1` still prints the later lines of a value that spans
-lines; `compgen -e` lists names alone. The evals list these as blocked by design
+lines; `compgen -e` lists names alone. The word `env` at the end of a command
+reads as the dump, so `python3 -m venv env` is refused. The evals list these as blocked by design
 (`KNOWN_BLOCKED_HARMLESS`). A configured `LINT_CMD`, `TYPECHECK_CMD` or
 `TEST_CMD` goes through the same policy, so one that names `.env` fails the
 config gate.
@@ -105,14 +163,32 @@ config gate.
 For a shell read, that is the OS sandbox's read-deny list: the kernel refuses
 the open, whatever the command is called. On Claude Code,
 `./manage.sh enable host-sandbox --write` switches it on with `denyRead` from
-`.substrate/sandbox.json` ([install](01_install_adoption.md)). The default list
-holds `.env` and not `.env.local`. Claude Code documents that it adds the paths
-of the `Read(...)` deny rules to the sandbox's list, which would cover the
-suffixed files; the kit does not test that. The doctor and `go-live` warn when
-the project root holds a `.env` file and that sandbox is not on.
+`.substrate/sandbox.json` ([install](01_install_adoption.md)), and adds each
+secret dotenv file the project holds by its path (`.env.local`,
+`apps/web/.env`). The policy's default list names `.env` at the root alone, and
+until 2026-12-11 that was all the block held. A pattern is not used for the
+rest: what a pattern means in that list is Claude Code's to define, and a plain
+path is the form the default list already uses. Claude Code is not run here:
+the evals check what the list holds, and the kernel applies it. The search
+(`sandbox_detect.secret_env_files`) lists folders twelve levels down, skips
+`node_modules` and `.git`, follows no link to a folder and opens no file. It
+stops at 50,000 entries or 200 files and says so (`cut_short`). A path with a
+part that is not plain (a `~`, a `*`, a line break) is found and never written.
+
+A file created after the list was written is not on it until `--write` runs
+again. The doctor, `go-live` and `enable host-sandbox --check` say which files
+the list does not name and when the search was cut short, and they still warn
+when a project holds a dotenv file and the sandbox is off. A file counts as
+named only by its own path or a folder above it: an entry with a pattern in it
+does not count, because a wrong guess about what it matches would keep the
+doctor quiet about a readable file. A path is printed only when it is short and
+has no space in it; any other is counted. Claude Code documents that it adds
+the paths of the `Read(...)` deny rules to the sandbox's list; the kit does not
+test that.
 
 File tools run outside the sandbox. For them the `Read(...)` deny rules decide.
-The settings template denies `Read(./.env)` and `Read(./.env.*)` and then carves
+The settings template denies `Read(./.env)` and `Read(./.env.*)`, the same two
+names in any folder (`Read(./**/.env)`, `Read(./**/.env.*)`), and then carves
 the example files back out with `Read(!.env.example)` and its two siblings, the
 form Claude Code documents: a `!` rule takes what it matches out of the `path`
 and `./path` rules listed before it in the same file. How a Claude Code version
@@ -124,5 +200,6 @@ denied there, as before.
 The doctor uses it, so a deny list that only mentions `.env` (a lone carve-out,
 or a `Read(!.env)` that reopens the file) no longer passes as cover. The
 `read_rule_*` evals use it to check the shipped rules each way. It does not run
-Claude Code. The shipped rules are fixed to the project root: a `.env` in a
-subfolder is refused by the guard and is not denied to the Read tool.
+Claude Code. Until 2026-12-11 the shipped rules stopped at the project root. A
+project that kept them is told by the doctor which nested names they leave
+readable.

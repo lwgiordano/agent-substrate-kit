@@ -31,9 +31,11 @@ Exit: 0 ok | 2 invalid sandbox.json (fail-closed) | 3 requested backend unavaila
 from __future__ import annotations
 
 import fnmatch
+import itertools
 import json
 import os
 import platform
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -82,6 +84,116 @@ _DEFAULTS = {
     "deny_read": ["~/.ssh", "~/.aws", "~/.config/gh", ".env"],
     "env": _DEFAULT_ENV,
 }
+
+
+# --- the project's own dotenv files, named one by one ---
+# The default list names `.env` at the project root and nothing else, so
+# `.env.local` and `apps/web/.env` stayed readable with the sandbox on. A
+# pattern is not used to close that: on Linux the sandbox turns a pattern into
+# the files that exist when a command starts, and what a pattern means there is
+# Claude Code's to define. A plain path is the form the default list already
+# uses, so each secret dotenv file that exists is added by its path.
+# A file created later is not on the list until the list is written again; the
+# doctor says so when it finds one.
+ENV_EXAMPLE_NAMES = (".env.example", ".env.sample", ".env.template")
+# Folders the search does not enter: no working file of the project lives in them.
+_ENV_SKIP_DIRS = frozenset({
+    ".git", "node_modules", "site-packages", "__pycache__", ".tox", ".nox",
+    ".mypy_cache", ".pytest_cache", ".ruff_cache",
+})
+_ENV_MAX_DEPTH = 12           # folders below the project root
+_ENV_MAX_ENTRIES = 50_000     # directory entries looked at
+_ENV_MAX_FOUND = 200
+# A path this tool writes into a settings file: plain parts only, so a folder
+# named `~`, `*` or with a line break in it cannot turn into an entry that
+# means another place.
+_PLAIN_ENV_PATH = re.compile(
+    r"(?:[A-Za-z0-9_.@+][A-Za-z0-9_.@+ -]{0,63}/){0,%d}\.env(?:\.[A-Za-z0-9_-]{1,32}){0,3}"
+    % _ENV_MAX_DEPTH, re.A)
+# A path this tool prints. Whoever wrote the repository chose the folder names,
+# and an agent reads the doctor's output, so what is printed is narrower than
+# what is written: no spaces, and a folder part of at most three short words
+# joined by `.`, `_` or `-` (`apps`, `web-api`, `.docker`). A sentence needs
+# more words than that. Any other path is counted.
+_PRINTABLE_ENV_PATH = re.compile(
+    r"(?:\.?[A-Za-z0-9@+]{1,16}(?:[._-][A-Za-z0-9@+]{1,16}){0,2}/){0,4}"
+    r"\.env(?:\.[A-Za-z0-9]{1,16}){0,2}", re.A)
+
+
+def printable_env_path(rel: str) -> bool:
+    return bool(_PRINTABLE_ENV_PATH.fullmatch(rel))
+
+
+def is_secret_env_name(name: str) -> bool:
+    """`.env` or `.env.<suffix>`, the three example names left out."""
+    low = name.lower()
+    return (low == ".env" or low.startswith(".env.")) and low not in ENV_EXAMPLE_NAMES
+
+
+def secret_env_files(root: Path) -> dict:
+    """The project's secret dotenv files, found by listing folders (no file is
+    opened). Returns `{"paths": [...], "odd_paths": [...], "cut_short": bool}`:
+    project-relative paths with plain parts, the paths that are not plain
+    (found, compared with a list, and never written or printed), and whether a
+    limit stopped the search before every folder was listed: 50,000 entries,
+    200 files, or folders more than twelve levels down. A caller has to say so
+    when it is set, because a file past the limit is on no list. Links to
+    folders are not followed; a link named like a dotenv file counts as one."""
+    root = Path(root)
+    paths: list[str] = []
+    odd_paths: list[str] = []
+    seen = 0
+    cut_short = False
+    # Level by level, so the folders near the root are listed before a limit
+    # can stop the search.
+    level = [""]
+    for depth in range(_ENV_MAX_DEPTH + 1):
+        below: list[str] = []
+        for rel in level:
+            try:
+                with os.scandir(root / rel if rel else root) as it:
+                    # No more entries are read from one folder than the limit has left.
+                    left = max(_ENV_MAX_ENTRIES - seen, 0) + 1
+                    entries = sorted(itertools.islice(it, left), key=lambda e: e.name)
+            except OSError:
+                continue
+            for e in entries:
+                seen += 1
+                if seen > _ENV_MAX_ENTRIES or len(paths) + len(odd_paths) >= _ENV_MAX_FOUND:
+                    cut_short = True
+                    break
+                here = f"{rel}/{e.name}" if rel else e.name
+                try:
+                    is_dir = e.is_dir(follow_symlinks=False)
+                    leads_to_dir = is_dir or e.is_dir()
+                except OSError:
+                    continue
+                # A folder of that name is a virtual environment, not a secret.
+                if is_secret_env_name(e.name) and not leads_to_dir:
+                    if _PLAIN_ENV_PATH.fullmatch(here):
+                        paths.append(here)
+                    else:
+                        odd_paths.append(here)
+                elif is_dir and e.name not in _ENV_SKIP_DIRS:
+                    below.append(here)
+            if cut_short:
+                break
+        if cut_short or not below:
+            break
+        if depth == _ENV_MAX_DEPTH:
+            cut_short = True        # folders below the last level were not entered
+        level = below
+    return {"paths": sorted(paths), "odd_paths": sorted(odd_paths), "cut_short": cut_short}
+
+
+def deny_read_for(root: Path, cfg: dict) -> list[str]:
+    """The policy's `deny_read` list, then each secret dotenv file the project
+    holds that the list does not already name."""
+    out = list(cfg["deny_read"])
+    for rel in secret_env_files(root)["paths"]:
+        if rel not in out and "./" + rel not in out:
+            out.append(rel)
+    return out
 
 
 def _root(argv: list[str]) -> Path:
@@ -213,7 +325,7 @@ def _emit_srt_settings(root: Path, out: Path) -> None:
         "filesystem": {
             "allowWrite": allow_write,
             "denyWrite": [".env"],
-            "denyRead": cfg["deny_read"],
+            "denyRead": deny_read_for(root, cfg),
         },
     }
     out.write_text(json.dumps(settings, indent=2), encoding="utf-8")

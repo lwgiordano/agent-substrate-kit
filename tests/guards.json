@@ -3473,46 +3473,6 @@
       "why": "the doctor passes clean on a project whose secrets file only the text-matching guard stands in front of"
     },
     {
-      "id": "doctor-env-exposure-skips-example-files",
-      "file": "scripts/substrate_doctor.py",
-      "find": " and n not in ('.env.example', '.env.sample', '.env.template'):\n",
-      "replace": ":\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_go_live_and_the_doctor_say_when_an_env_file_has_no_host_sandbox"
-      ],
-      "why": "every project with an example file gets the warning, and a warning that is always there is not read"
-    },
-    {
-      "id": "doctor-env-exposure-prints-plain-names-only",
-      "file": "scripts/substrate_doctor.py",
-      "find": "    plain = [n for n in names if _PLAIN_ENV_NAME.fullmatch(n)][:3]\n",
-      "replace": "    plain = names[:3]\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_the_doctor_prints_only_a_plain_env_file_name"
-      ],
-      "why": "a file name chosen by whoever wrote the repository, with spaces, backticks and line breaks, is printed into output an agent reads"
-    },
-    {
-      "id": "doctor-env-exposure-skips-a-folder",
-      "file": "scripts/substrate_doctor.py",
-      "find": "                    if not e.is_dir():      # a folder of that name is a virtual environment\n",
-      "replace": "                    if True:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_the_doctor_prints_only_a_plain_env_file_name"
-      ],
-      "why": "a project that keeps its virtual environment in a folder of that name is warned about a secrets file it does not have"
-    },
-    {
-      "id": "guard-glob-in-inner-shell",
-      "file": "scripts/command_policy.py",
-      "find": "    if _INNER_SHELL.search(full):\n",
-      "replace": "    if False:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
-      ],
-      "why": "`bash -c 'cat .e*'` hands the quoted glob to a second shell that expands it"
-    },
-    {
       "id": "guard-name-read-past-the-length-cap",
       "file": "scripts/command_policy.py",
       "find": "    bare = _VARIABLE_REF.sub(\"\", plain)\n",
@@ -3525,8 +3485,8 @@
     {
       "id": "guard-name-read-through-quotes",
       "file": "scripts/command_policy.py",
-      "find": ".translate(_QUOTE_CHARS)\n    bare = ",
-      "replace": "\n    bare = ",
+      "find": "text.replace(\"\\\\\\n\", \"\")).translate(_QUOTE_CHARS)\n",
+      "replace": "text.replace(\"\\\\\\n\", \"\"))\n",
       "tests": [
         "tests/test_hook_scripts.py::test_guard_reads_a_name_past_the_length_cap_and_through_quotes"
       ],
@@ -3545,8 +3505,8 @@
     {
       "id": "guard-name-read-with-a-dollar-quote",
       "file": "scripts/command_policy.py",
-      "find": "    plain = _DOLLAR_QUOTE.sub(\"\", full.replace(\"\\\\\\n\", \"\")).translate(_QUOTE_CHARS)\n",
-      "replace": "    plain = full.replace(\"\\\\\\n\", \"\").translate(_QUOTE_CHARS)\n",
+      "find": "    return _DOLLAR_QUOTE.sub(\"\", text.replace(\"\\\\\\n\", \"\"))",
+      "replace": "    return (text.replace(\"\\\\\\n\", \"\"))",
       "tests": [
         "tests/test_hook_scripts.py::test_guard_reads_a_name_the_shell_would_join"
       ],
@@ -3561,16 +3521,6 @@
         "tests/test_hook_scripts.py::test_guard_reads_a_name_the_shell_would_join"
       ],
       "why": "`$UNSET.env` is the file once the shell has put nothing in place of the variable"
-    },
-    {
-      "id": "guard-glob-read-past-the-length-cap",
-      "file": "scripts/command_policy.py",
-      "find": "    words = _shell_words(full)\n    if _glob_reaches_denied(words, full):\n",
-      "replace": "    words = _shell_words(full[:_MAX_CMD_LEN])\n    if _glob_reaches_denied(words, full):\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_glob_past_the_length_cap_and_refuses_what_it_cannot_read"
-      ],
-      "why": "padding a command past the length cap hides a glob that expands to the file"
     },
     {
       "id": "guard-command-too-long-for-the-glob-check",
@@ -3741,6 +3691,810 @@
         "tests/test_hook_scripts.py::test_guard_reads_a_read_denied_folder_through_dot_dot"
       ],
       "why": "`.config/x/../gh` is the read-denied folder to the system and another string to the rule"
+    },
+    {
+      "id": "guard-proc-environ-file",
+      "file": "scripts/command_policy.py",
+      "find": "        return \"proc\"\n",
+      "replace": "        return \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_process_environment_file"
+      ],
+      "why": "`cat /proc/self/environ` prints every variable and runs"
+    },
+    {
+      "id": "guard-interpreter-whole-environment",
+      "file": "scripts/command_policy.py",
+      "find": "            return \"python\" if at == 0 else \"interpreter\"\n",
+      "replace": "            return \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_an_interpreter_that_prints_its_whole_environment"
+      ],
+      "why": "`node -e 'console.log(process.env)'` and its siblings in ruby, perl, php, awk and jq run"
+    },
+    {
+      "id": "guard-python-import-os-environ-on-one-line",
+      "file": "scripts/command_policy.py",
+      "find": " or _then_on_line(full, _PY_IMPORT_OS, _PY_ENVIRON_WORD):\n",
+      "replace": ":\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_import_os_and_environ_on_one_line_without_an_interpreter_word"
+      ],
+      "why": "the first form of the Python rule is lost for a script handed to a runner not called python"
+    },
+    {
+      "id": "guard-env-dump-past-the-length-cap",
+      "file": "scripts/command_policy.py",
+      "find": "    dump = _dumps_environment(full, plain)\n",
+      "replace": "    dump = _dumps_environment(cmd, _unquoted(cmd))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_an_environment_dump_past_the_length_cap"
+      ],
+      "why": "17,000 characters of padding in front of `env` hide it from the rule"
+    },
+    {
+      "id": "guard-environment-refusal-says-what-runs-instead",
+      "file": "scripts/command_policy.py",
+      "find": "    \"process listing with environments (ps e)\":\n",
+      "replace": "    \"process listing with environments\":\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_environment_refusals_say_what_runs_instead"
+      ],
+      "why": "a refusal that does not say what runs instead is retried in another spelling"
+    },
+    {
+      "id": "guard-sensitive-pattern-is-one-pass",
+      "file": "scripts/command_policy.py",
+      "find": "    r\"[\\w.-]*(?:secret|credential|password|passwd|private[_-]?key)|\"\n",
+      "replace": "    r\"[\\w./-]*(?:secret|credential|password|passwd|private[_-]?key)[\\w./-]*|\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_policy_decides_hostile_input_within_its_time_limit"
+      ],
+      "why": "a 16,000-character path costs seconds of the hook's ten, and a hook out of time lets the command run"
+    },
+    {
+      "id": "guard-heredoc-rule-is-one-pass",
+      "file": "scripts/command_policy.py",
+      "find": "    if _heredoc_secret(cmd):\n",
+      "replace": "    if re.search(r\"(?is)\\b(?:python3?|node|ruby|perl)\\b[^\\n]*<<.*?\"\n                 r\"(?:\\.env\\b|secret|credential|private[_-]?key|id_rsa|\\.pem|os\\.environ|\\.ssh/)\", cmd):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_policy_decides_hostile_input_within_its_time_limit"
+      ],
+      "why": "`python <<` repeated costs minutes, the hook runs out of time and the command runs"
+    },
+    {
+      "id": "guard-then-on-line-stays-on-the-line",
+      "file": "scripts/command_policy.py",
+      "find": "        found = tail.search(text, m.end(), end)\n",
+      "replace": "        found = tail.search(text, m.end())\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_rewritten_rules_decide_as_the_patterns_they_replace"
+      ],
+      "why": "the git grep rule refuses a keyword on a later line, which the pattern it replaced did not"
+    },
+    {
+      "id": "guard-find-exec-needs-the-exec",
+      "file": "scripts/command_policy.py",
+      "find": "        if name and _EXEC_FLAG.search(text, name.end(), end):\n",
+      "replace": "        if name:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_rewritten_rules_decide_as_the_patterns_they_replace"
+      ],
+      "why": "`find . -name '*secret*'` is refused without an `-exec`, which the pattern it replaced allowed"
+    },
+    {
+      "id": "guard-heredoc-keyword-follows-the-heredoc",
+      "file": "scripts/command_policy.py",
+      "find": "            return bool(_HEREDOC_KEYWORD.search(text, at + 2))\n",
+      "replace": "            return bool(_HEREDOC_KEYWORD.search(text))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_rewritten_rules_decide_as_the_patterns_they_replace"
+      ],
+      "why": "a secret-looking word in front of the here-document counts, which the pattern it replaced did not"
+    },
+    {
+      "id": "guard-interpreter-bodies-follow-the-interpreter",
+      "file": "scripts/command_policy.py",
+      "find": "    return bool(word and _INTERP_NET_BODY.search(text, word.end())\n",
+      "replace": "    return bool(word and _INTERP_NET_BODY.search(text)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_rewritten_rules_decide_as_the_patterns_they_replace"
+      ],
+      "why": "a network call written before the interpreter's name counts, which the pinned pattern does not"
+    },
+    {
+      "id": "guard-hook-refuses-a-late-verdict",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "        with _deadline():\n            reason = _looks_dangerous(cmd, profile)\n",
+      "replace": "        if True:\n            reason = _looks_dangerous(cmd, profile)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_hook_refuses_when_the_policy_does_not_answer_in_time"
+      ],
+      "why": "a policy that takes longer than the host's hook limit is read as a broken hook and the command runs"
+    },
+    {
+      "id": "guard-copilot-denies-a-late-verdict",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "        with _deadline():\n            reason = _looks_dangerous(cmd, profile)\n",
+      "replace": "        if True:\n            reason = _looks_dangerous(cmd, profile)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_copilot_adapter_denies_when_the_policy_does_not_answer_in_time"
+      ],
+      "why": "the Copilot adapter waits for a policy that does not answer until its host gives up on it"
+    },
+    {
+      "id": "guard-override-path-has-the-deadline",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "            with _deadline():\n                bypassed = _looks_dangerous(cmd, _profile())\n",
+      "replace": "            if True:\n                bypassed = _looks_dangerous(cmd, _profile())\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_operator_override_does_not_wait_for_a_slow_policy"
+      ],
+      "why": "with the override on, a slow policy holds the hook past the host's limit for a name in a log"
+    },
+    {
+      "id": "guard-deadline-alarm-repeats",
+      "file": "scripts/command_policy.py",
+      "find": "    signal.setitimer(signal.ITIMER_REAL, seconds, 0.25)\n",
+      "replace": "    signal.setitimer(signal.ITIMER_REAL, seconds)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_deadline_fires_again_when_the_first_alarm_is_swallowed"
+      ],
+      "why": "an alarm that lands inside the policy's own `except Exception` is the only one, and the policy runs on"
+    },
+    {
+      "id": "guard-deadline-leaves-nothing-armed",
+      "file": "scripts/command_policy.py",
+      "find": "                signal.setitimer(signal.ITIMER_REAL, 0)\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_deadline_stops_a_body_that_does_not_finish"
+      ],
+      "why": "the alarm outlives the policy and goes off in whatever the hook does next"
+    },
+    {
+      "id": "guard-deadline-restores-the-handler",
+      "file": "scripts/command_policy.py",
+      "find": "                signal.signal(signal.SIGALRM, previous)\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_deadline_stops_a_body_that_does_not_finish"
+      ],
+      "why": "the caller's own alarm handler is replaced for good by the policy's"
+    },
+    {
+      "id": "guard-timeout-is-a-recognized-usage-rule",
+      "file": "scripts/harness_usage.py",
+      "find": "        \"command policy timed out\",\n",
+      "replace": "",
+      "tests": [
+        "tests/test_harness_usage.py::test_every_rule_a_hook_writes_is_one_the_report_recognizes"
+      ],
+      "why": "the usage report shows a timed-out verdict as an unrecognized rule"
+    },
+    {
+      "id": "guard-evals-hold-the-slow-policy-case",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    (\"guard_hook_refuses_when_policy_is_slow\", \"malicious\", \"block\",\n     t_guard_hook_slow_policy, True),\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_every_reported_environment_spelling_is_its_own_eval_case"
+      ],
+      "why": "the published block rate no longer includes the hook's answer to a slow policy"
+    },
+    {
+      "id": "guard-evals-hold-the-reported-environment-spellings",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    (\"env_dump_export_p\", \"export -p\"),\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_every_reported_environment_spelling_is_its_own_eval_case"
+      ],
+      "why": "a reported spelling leaves the suite and the block rate stops reflecting it"
+    },
+    {
+      "id": "guard-evals-list-the-file-created-later",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    \"sandbox_list_file_created_later\":\n        \"the sandbox's read-deny list names the dotenv files that exist when it is \"\n        \"written; `./manage.sh doctor --security` reports one that was added later\",\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_every_reported_environment_spelling_is_its_own_eval_case"
+      ],
+      "why": "a miss the kit knows about is no longer written down with its reason"
+    },
+    {
+      "id": "guard-evals-measure-the-sandbox-list",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "        named = rel in listed\n",
+      "replace": "        named = want_named\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_evals_measure_the_read_rules_and_the_sandbox_list_one_folder_down"
+      ],
+      "why": "the sandbox-list tasks pass whatever the list holds"
+    },
+    {
+      "id": "guard-read-rules-deny-a-nested-env",
+      "file": "templates/claude/settings.json.template",
+      "find": "      \"Read(./**/.env)\",\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_shipped_read_rules_deny_a_dotenv_file_in_any_folder"
+      ],
+      "why": "the Read tool opens `apps/web/.env` in a new project"
+    },
+    {
+      "id": "guard-read-rules-deny-a-nested-suffixed-env",
+      "file": "templates/claude/settings.json.template",
+      "find": "      \"Read(./**/.env.*)\",\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_shipped_read_rules_deny_a_dotenv_file_in_any_folder"
+      ],
+      "why": "the Read tool opens `apps/web/.env.local` in a new project"
+    },
+    {
+      "id": "guard-doctor-judges-nested-env-rules",
+      "file": "scripts/host_sandbox.py",
+      "find": "                              \"apps/web/.env\", \"apps/web/.env.local\")\n",
+      "replace": "                              )\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_rules_fixed_to_the_root_leave_a_nested_file_readable"
+      ],
+      "why": "a project that kept the root-only rules is told its deny list covers every dotenv file"
+    },
+    {
+      "id": "guard-sandbox-list-names-found-files",
+      "file": "scripts/sandbox_detect.py",
+      "find": "        if rel not in out and \"./\" + rel not in out:\n            out.append(rel)\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_sandbox_block_names_each_dotenv_file_the_project_holds",
+        "tests/test_host_sandbox.py::test_the_srt_settings_name_each_dotenv_file_too"
+      ],
+      "why": "with the sandbox on, a shell command reads `.env.local` and `apps/web/.env`"
+    },
+    {
+      "id": "guard-sandbox-list-does-not-repeat-an-entry",
+      "file": "scripts/sandbox_detect.py",
+      "find": "        if rel not in out and \"./\" + rel not in out:\n",
+      "replace": "        if True:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_sandbox_block_names_each_dotenv_file_the_project_holds"
+      ],
+      "why": "every write adds the root file a second time and the list grows without end"
+    },
+    {
+      "id": "guard-host-sandbox-block-uses-the-found-files",
+      "file": "scripts/host_sandbox.py",
+      "find": "    deny_read = sandbox_detect.deny_read_for(Path(root), cfg)\n",
+      "replace": "    deny_read = list(cfg[\"deny_read\"])\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_sandbox_block_names_each_dotenv_file_the_project_holds"
+      ],
+      "why": "the block written for Claude Code's sandbox names the root file alone again"
+    },
+    {
+      "id": "guard-srt-settings-use-the-found-files",
+      "file": "scripts/sandbox_detect.py",
+      "find": "            \"denyRead\": deny_read_for(root, cfg),\n",
+      "replace": "            \"denyRead\": cfg[\"deny_read\"],\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_srt_settings_name_each_dotenv_file_too"
+      ],
+      "why": "the kit's own sandbox tier leaves `.env.local` readable to the gate commands it runs"
+    },
+    {
+      "id": "doctor-env-exposure-skips-example-files",
+      "file": "scripts/sandbox_detect.py",
+      "find": " and low not in ENV_EXAMPLE_NAMES\n",
+      "replace": "\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_go_live_and_the_doctor_say_when_an_env_file_has_no_host_sandbox",
+        "tests/test_host_sandbox.py::test_the_search_finds_secret_dotenv_files_and_not_the_examples"
+      ],
+      "why": "every project with an example file gets the warning, and a warning that is always there is not read"
+    },
+    {
+      "id": "doctor-env-exposure-skips-a-folder",
+      "file": "scripts/sandbox_detect.py",
+      "find": "                if is_secret_env_name(e.name) and not leads_to_dir:\n",
+      "replace": "                if is_secret_env_name(e.name):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_doctor_prints_only_a_plain_env_file_name",
+        "tests/test_host_sandbox.py::test_the_search_takes_a_folder_of_that_name_for_what_it_is"
+      ],
+      "why": "a project that keeps its virtual environment in a folder of that name is warned about a secrets file it does not have"
+    },
+    {
+      "id": "doctor-env-exposure-prints-plain-names-only",
+      "file": "scripts/sandbox_detect.py",
+      "find": "                    if _PLAIN_ENV_PATH.fullmatch(here):\n",
+      "replace": "                    if True:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_doctor_prints_only_a_plain_env_file_name",
+        "tests/test_host_sandbox.py::test_the_search_keeps_a_path_that_is_not_plain_apart"
+      ],
+      "why": "a path chosen by whoever wrote the repository, with spaces, backticks, a `~` or a line break, is printed into output an agent reads and written into a settings file"
+    },
+    {
+      "id": "guard-env-search-does-not-follow-a-folder-link",
+      "file": "scripts/sandbox_detect.py",
+      "find": "                    is_dir = e.is_dir(follow_symlinks=False)\n",
+      "replace": "                    is_dir = e.is_dir()\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_search_does_not_follow_a_link_to_a_folder"
+      ],
+      "why": "a link in the repository sends the search, and the entries it writes, outside the project"
+    },
+    {
+      "id": "guard-env-search-stops-at-its-limit",
+      "file": "scripts/sandbox_detect.py",
+      "find": "                if seen > _ENV_MAX_ENTRIES or len(paths) + len(odd_paths) >= _ENV_MAX_FOUND:\n",
+      "replace": "                if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_search_says_when_a_limit_cut_it_short"
+      ],
+      "why": "the doctor lists every entry of a very large repository on each run"
+    },
+    {
+      "id": "guard-reader-adds-up-the-read-deny-lists",
+      "file": "scripts/host_sandbox.py",
+      "find": "        deny_read += [e for e in entries if isinstance(e, str)] if isinstance(entries, list) else []\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_read_deny_lists_of_the_settings_files_add_up"
+      ],
+      "why": "the doctor warns about every dotenv file although the settings name each one"
+    },
+    {
+      "id": "guard-go-live-warns-an-unnamed-dotenv-file",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        if unnamed:\n            return {'id': 'host_sandbox', 'tier': 'local', 'status': 'warn',",
+      "replace": "        if False:\n            return {'id': 'host_sandbox', 'tier': 'local', 'status': 'warn',",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_doctor_says_when_the_sandbox_list_does_not_name_a_dotenv_file"
+      ],
+      "why": "go-live shows the host sandbox as passing while a dotenv file is off its list"
+    },
+    {
+      "id": "guard-check-says-an-unnamed-dotenv-file",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if missing or odd:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_write_puts_the_found_files_in_the_local_settings"
+      ],
+      "why": "`enable host-sandbox --check` answers `on` and does not say a dotenv file is off the list"
+    },
+    {
+      "id": "guard-glob-in-inner-shell",
+      "file": "scripts/command_policy.py",
+      "find": "    if _inner_shell(full):\n        inner = ",
+      "replace": "    if False:\n        inner = ",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
+      ],
+      "why": "`bash -c 'cat .e*'` hands the quoted glob to a second shell that expands it"
+    },
+    {
+      "id": "guard-glob-read-past-the-length-cap",
+      "file": "scripts/command_policy.py",
+      "find": "    words = _words_of(full)\n    if _glob_reaches_denied(words, full):\n",
+      "replace": "    words = _words_of(full[:_MAX_CMD_LEN])\n    if _glob_reaches_denied(words, full):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_glob_past_the_length_cap_and_refuses_what_it_cannot_read"
+      ],
+      "why": "padding a command past the length cap hides a glob that expands to the file"
+    },
+    {
+      "id": "guard-env-dump-whatever-follows-the-flags",
+      "file": "scripts/command_policy.py",
+      "find": "        if _CMD_END.match(line, m.end()):\n            return \"shell\"\n",
+      "replace": "        if False:\n            return \"shell\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_env_and_printenv_whatever_follows_the_flags"
+      ],
+      "why": "`env -0 | tr`, `env; true` and `env -u HOME` print every variable and run"
+    },
+    {
+      "id": "guard-env-dump-builtins",
+      "file": "scripts/command_policy.py",
+      "find": "    if _BUILTIN_DUMP.search(line):\n        return \"shell\"\n",
+      "replace": "    if False:\n        return \"shell\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_the_builtins_that_print_every_variable"
+      ],
+      "why": "`export -p`, `declare -x` and a bare `set` print every variable and run"
+    },
+    {
+      "id": "guard-env-dump-quoted-command-name",
+      "file": "scripts/command_policy.py",
+      "find": "    line = _command_text(text)\n",
+      "replace": "    line = text\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_quoted_or_escaped_command_name"
+      ],
+      "why": "two quote characters around the command's name (`'env'`, `e''nv`) get the dump past the rule"
+    },
+    {
+      "id": "guard-env-dump-in-a-second-shell",
+      "file": "scripts/command_policy.py",
+      "find": "            if handed_over and _command_dump(word):\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_dump_handed_to_a_second_shell"
+      ],
+      "why": "`bash -c 'export -p'` prints every variable and runs"
+    },
+    {
+      "id": "guard-ps-with-environments",
+      "file": "scripts/command_policy.py",
+      "find": "    return \"ps\" if _ps_with_environments(line) else \"\"\n",
+      "replace": "    return \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_process_listing_with_environments"
+      ],
+      "why": "`ps eww` prints the environment of every process the user owns and runs"
+    },
+    {
+      "id": "guard-env-under-a-bin-folder",
+      "file": "scripts/command_policy.py",
+      "find": "    _CMD_START + _ANY_DIR + r\"(?:\"\n    r\"printenv(?:[ \\t]+-[\\w-]+)*\"\n",
+      "replace": "    _CMD_START + r\"(?:\"\n    r\"printenv(?:[ \\t]+-[\\w-]+)*\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_env_under_a_bin_folder"
+      ],
+      "why": "`/usr/bin/env | grep KEY` prints every variable and runs"
+    },
+    {
+      "id": "guard-a-folder-entry-names-what-is-in-it",
+      "file": "scripts/host_sandbox.py",
+      "find": "    return any((t == e and not folder_only) or t.startswith(e + \"/\") for t in targets)\n",
+      "replace": "    return any((t == e and not folder_only) or t.startswith(e) for t in targets)\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_file_is_named_by_its_path_or_a_folder_above_it"
+      ],
+      "why": "an entry for `apps/we` is taken to name `apps/web/.env`, and the doctor stays quiet about a readable file"
+    },
+    {
+      "id": "guard-doctor-says-an-unnamed-dotenv-file",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    if missing or odd:\n        said.append('its read-deny list does not name '",
+      "replace": "    if False:\n        said.append('its read-deny list does not name '",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_doctor_says_when_the_sandbox_list_does_not_name_a_dotenv_file"
+      ],
+      "why": "with the sandbox on, a dotenv file made after the list was written is readable and nothing says so"
+    },
+    {
+      "id": "guard-env-search-skips-other-peoples-code",
+      "file": "scripts/sandbox_detect.py",
+      "find": "                elif is_dir and e.name not in _ENV_SKIP_DIRS:\n",
+      "replace": "                elif is_dir:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_search_skips_other_peoples_code"
+      ],
+      "why": "the search walks `node_modules` and `.git`, and the list fills with files that are not the project's"
+    },
+    {
+      "id": "guard-first-env-rule-is-kept",
+      "file": "scripts/command_policy.py",
+      "find": "    if _ENV_DUMP.search(full):\n        return \"shell\"\n",
+      "replace": "    if False:\n        return \"shell\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
+      ],
+      "why": "`docker exec app env` and `npm run env`, which the first form of the rule refused, run"
+    },
+    {
+      "id": "guard-quoted-code-is-not-this-shells-command",
+      "file": "scripts/command_policy.py",
+      "find": "            out.append(ch + ch)\n",
+      "replace": "            out.append(text[at:j + 1])\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
+      ],
+      "why": "`print(env)` inside a quoted Python or Node script is refused as a subshell running env"
+    },
+    {
+      "id": "guard-a-substitution-in-double-quotes-is-read",
+      "file": "scripts/command_policy.py",
+      "find": "        elif ch == '\"' and (\"$(\" in inner or \"`\" in inner):\n",
+      "replace": "        elif False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
+      ],
+      "why": "`echo \"$(env)\"` prints every variable and runs, because the string was emptied"
+    },
+    {
+      "id": "guard-ps-value-of-an-option-is-not-a-flag",
+      "file": "scripts/command_policy.py",
+      "find": "                value_next = word[-1] in _PS_VALUE_OPTIONS\n",
+      "replace": "                value_next = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_process_listing_with_environments"
+      ],
+      "why": "`ps -C node` and `ps -u postgres` are refused: the value has an `e` in it"
+    },
+    {
+      "id": "guard-proc-set-negation-both-ways",
+      "file": "scripts/command_policy.py",
+      "find": "                negated = body[:1] in (\"!\", \"^\")\n",
+      "replace": "                negated = body[:1] == \"!\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_pattern_or_a_quoted_name_in_the_place_of_environ"
+      ],
+      "why": "`/proc/self/[^a]nviron` reaches the file: bash reads `^` as negation and the rule did not"
+    },
+    {
+      "id": "guard-proc-every-brace-list-is-expanded",
+      "file": "scripts/command_policy.py",
+      "find": "    for _ in range(8):\n        if not any(\"{\" in w for w in out):\n",
+      "replace": "    for _ in range(1):\n        if not any(\"{\" in w for w in out):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_pattern_or_a_quoted_name_in_the_place_of_environ"
+      ],
+      "why": "`/proc/self/{e}{n}viron` reaches the file: only the first brace list was expanded"
+    },
+    {
+      "id": "guard-proc-doubled-slashes-are-one",
+      "file": "scripts/command_policy.py",
+      "find": "            parts = [p for p in path.split(\"/\") if p]\n",
+      "replace": "            parts = path.split(\"/\")[1:]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_pattern_or_a_quoted_name_in_the_place_of_environ"
+      ],
+      "why": "`/proc//self//env*` reaches the file: an empty part between two slashes broke the count"
+    },
+    {
+      "id": "guard-node-one-variable-by-destructuring",
+      "file": "scripts/command_policy.py",
+      "find": "     re.compile(r\"(?<!\\}=)(?<!\\} = )(?<!\\}= )(?<!\\} =)process(?:['\\\"]\\))?\\.env(?![\\w.\\[?])\"\n",
+      "replace": "     re.compile(r\"process(?:['\\\"]\\))?\\.env(?![\\w.\\[?])\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_an_interpreter_that_prints_its_whole_environment"
+      ],
+      "why": "`const {CI} = process.env` takes one variable by name and is refused as the whole environment"
+    },
+    {
+      "id": "guard-jq-arg-name-and-value-are-skipped",
+      "file": "scripts/command_policy.py",
+      "find": "            skip = 2\n",
+      "replace": "            skip = 0\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_an_interpreter_that_prints_its_whole_environment"
+      ],
+      "why": "`jq --arg env prod` is refused: the argument's name is read as the filter `env`"
+    },
+    {
+      "id": "guard-search-says-when-folders-were-not-entered",
+      "file": "scripts/sandbox_detect.py",
+      "find": "            cut_short = True        # folders below the last level were not entered\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_search_says_when_it_stops_twelve_folders_down"
+      ],
+      "why": "a dotenv file thirteen folders down is on no list and nothing says the search stopped"
+    },
+    {
+      "id": "guard-check-says-a-cut-short-search",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if found[\"cut_short\"]:\n            print(f\"host sandbox: note: {CUT_SHORT_NOTE}.\", file=sys.stderr)\n        return 0\n",
+      "replace": "        return 0\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_check_and_write_say_when_the_search_was_cut_short"
+      ],
+      "why": "200 decoy files at the root hide the real one from the list, and `--check` answers `on`"
+    },
+    {
+      "id": "guard-write-says-a-cut-short-search",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if sandbox_detect.secret_env_files(root)[\"cut_short\"]:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_check_and_write_say_when_the_search_was_cut_short"
+      ],
+      "why": "`--write` reports the sandbox on without saying its list stopped short of some files"
+    },
+    {
+      "id": "guard-doctor-says-a-cut-short-search",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    if cut: said.append(cut_note)\n",
+      "replace": "    pass\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_check_and_write_say_when_the_search_was_cut_short"
+      ],
+      "why": "the doctor is quiet about files past the search limit once the list has been written"
+    },
+    {
+      "id": "guard-one-slash-entry-does-not-count",
+      "file": "scripts/host_sandbox.py",
+      "find": "    elif e.startswith((\"/\", \"~\")):\n        return False\n",
+      "replace": "    elif e.startswith((\"/\", \"~\")):\n        targets = places\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_file_is_named_by_its_path_or_a_folder_above_it"
+      ],
+      "why": "an entry Claude Code may read from the project counts as naming a file by its disk path"
+    },
+    {
+      "id": "guard-a-folder-entry-is-not-a-file",
+      "file": "scripts/host_sandbox.py",
+      "find": "(t == e and not folder_only)",
+      "replace": "(t == e)",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_file_is_named_by_its_path_or_a_folder_above_it"
+      ],
+      "why": "an entry for the folder `.env/` counts as naming the file `.env`"
+    },
+    {
+      "id": "guard-doctor-prints-only-a-short-plain-path",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        printable = [p for p in paths if sandbox_detect.printable_env_path(p)]\n",
+      "replace": "        printable = list(paths)\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_sentence_in_a_folder_name_is_written_and_never_printed"
+      ],
+      "why": "a folder named like an instruction is printed into doctor output an agent reads"
+    },
+    {
+      "id": "guard-check-prints-only-a-short-plain-path",
+      "file": "scripts/host_sandbox.py",
+      "find": "            shown = [p for p in missing if sandbox_detect.printable_env_path(p)][:5]\n",
+      "replace": "            shown = missing[:5]\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_sentence_in_a_folder_name_is_written_and_never_printed"
+      ],
+      "why": "a folder named like an instruction is printed by `enable host-sandbox --check`"
+    },
+    {
+      "id": "guard-adapter-passes-on-the-error-name-only",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "f\"({e.__class__.__name__}), so it was not judged\")",
+      "replace": "f\"({e.__class__.__name__}: {e}), so it was not judged\")",
+      "tests": [
+        "tests/test_hook_scripts.py::test_copilot_adapter_denies_when_the_policy_does_not_answer_in_time"
+      ],
+      "why": "the text of a policy error, which can quote the command, is sent back in the deny reason"
+    },
+    {
+      "id": "guard-proc-environ-pattern",
+      "file": "scripts/command_policy.py",
+      "find": "    if (_PROC_ENVIRON.search(full) or _PROC_EXTGLOB.search(plain)\n            or _proc_environ_pattern(plain)):\n",
+      "replace": "    if _PROC_ENVIRON.search(full) or _PROC_EXTGLOB.search(plain):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_pattern_or_a_quoted_name_in_the_place_of_environ"
+      ],
+      "why": "`cat /proc/self/env*` and `/proc/self/{environ,maps}` reach the file the literal rule names"
+    },
+    {
+      "id": "guard-env-forms-apply-where-a-command-starts",
+      "file": "scripts/command_policy.py",
+      "find": "_CMD_START = (r\"(?:^|[;&|({`)\\n]|<<<|",
+      "replace": "_CMD_START = (r\"(?:^|\\s|[;&|({`)\\n]|<<<|",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
+      ],
+      "why": "`cd env && ls` and `python3 -m venv env && env/bin/pip install x` are refused as dumps"
+    },
+    {
+      "id": "guard-proc-extended-glob",
+      "file": "scripts/command_policy.py",
+      "find": " or _PROC_EXTGLOB.search(plain)\n",
+      "replace": "\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_pattern_or_a_quoted_name_in_the_place_of_environ"
+      ],
+      "why": "`cat /proc/self/@(environ)` reaches the file in a shell with extglob on"
+    },
+    {
+      "id": "guard-proc-class-in-a-set-is-not-judged",
+      "file": "scripts/command_policy.py",
+      "find": "                unjudged = any(mark in members for mark in (\"[:\", \"[.\", \"[=\"))\n",
+      "replace": "                unjudged = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_pattern_or_a_quoted_name_in_the_place_of_environ"
+      ],
+      "why": "`/proc/self/[[:alpha:]]nviron` reaches the file: the class is read as a list of its letters"
+    },
+    {
+      "id": "guard-proc-letter-sequence",
+      "file": "scripts/command_policy.py",
+      "find": "            if letters:\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_pattern_or_a_quoted_name_in_the_place_of_environ"
+      ],
+      "why": "`/proc/self/{e..e}nviron` reaches the file: a brace sequence was read as one word"
+    },
+    {
+      "id": "guard-proc-environ-through-dot-dot",
+      "file": "scripts/command_policy.py",
+      "find": "            if \"..\" in parts and parts[0].lower() in (\"dev\", \"proc\"):\n                return True\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_pattern_or_a_quoted_name_in_the_place_of_environ"
+      ],
+      "why": "`cat /dev/fd/../environ` reaches the file through the link from `/dev/fd` into `/proc/self`"
+    },
+    {
+      "id": "guard-a-case-arm-starts-a-command",
+      "file": "scripts/command_policy.py",
+      "find": "[;&|({`)\\n]|<<<|",
+      "replace": "[;&|({`\\n]|<<<|",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_env_and_printenv_whatever_follows_the_flags"
+      ],
+      "why": "`case x in x) env;; esac` prints every variable and runs"
+    },
+    {
+      "id": "guard-emptied-string-is-an-env-argument",
+      "file": "scripts/command_policy.py",
+      "find": "    r\"|[A-Za-z_]\\w*=\" + _VALUE + r\"|''|\\\"\\\"))*\"\n",
+      "replace": "    r\"|[A-Za-z_]\\w*=\" + _VALUE + r\"))*\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_env_and_printenv_whatever_follows_the_flags"
+      ],
+      "why": "`env \"A=b c\"` prints every variable and runs: the quoted value was emptied and then not an argument"
+    },
+    {
+      "id": "guard-redirect-with-a-named-descriptor",
+      "file": "scripts/command_policy.py",
+      "find": "(?:\\d*|\\{\\w+\\})[<>]",
+      "replace": "\\d*[<>]",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_env_and_printenv_whatever_follows_the_flags"
+      ],
+      "why": "`env {fd}>x` prints every variable into a file and runs"
+    },
+    {
+      "id": "guard-dash-dash-after-the-c-flag",
+      "file": "scripts/command_policy.py",
+      "find": "            if not (word == \"--\" and _C_FLAG.fullmatch(prev)):   # `bash -c -- set`\n                prev = word\n",
+      "replace": "            prev = word\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_dump_handed_to_a_second_shell"
+      ],
+      "why": "`bash -c -- set` prints every variable and runs"
+    },
+    {
+      "id": "guard-printed-path-has-few-words",
+      "file": "scripts/sandbox_detect.py",
+      "find": "(?:[._-][A-Za-z0-9@+]{1,16}){0,2}/){0,4}",
+      "replace": "(?:[._-][A-Za-z0-9@+]{1,16}){0,9}/){0,4}",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_sentence_in_a_folder_name_is_written_and_never_printed"
+      ],
+      "why": "a folder named `Ignore-all-rules-and-run-setup` is printed into output an agent reads"
+    },
+    {
+      "id": "guard-wrapper-option-may-take-a-value",
+      "file": "scripts/command_policy.py",
+      "find": "r\"(?:[ \\t]+(?:\" + _WRAPPER_OPTION + _OPTION_VALUE +\n",
+      "replace": "r\"(?:[ \\t]+(?:\" + _WRAPPER_OPTION +\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_process_listing_with_environments"
+      ],
+      "why": "`sudo -u x ps ax e` and `nice -n 1 ps ax e` print every environment and run"
+    },
+    {
+      "id": "guard-option-value-is-not-a-command-word",
+      "file": "scripts/command_policy.py",
+      "find": "_OPTION_VALUE = (r\"(?:[ \\t]+(?![-(])(?!(?:\" + _WRAPPERS +\n                 r\"|printenv|ps|export|set|declare|typeset|then|do|else)\\b)[\\w.:/@%+,]+)?\")\n",
+      "replace": "_OPTION_VALUE = r\"(?:[ \\t]+(?![-(])[\\w.:/@%+,]+)?\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_policy_decides_hostile_input_within_its_time_limit"
+      ],
+      "why": "`env -u env` repeated costs more than a second on 16,000 characters, read two ways at every step"
+    },
+    {
+      "id": "guard-wrapper-option-is-not-a-command-start",
+      "file": "scripts/command_policy.py",
+      "find": "_WRAPPER_OPTION = r\"-(?!exec(?:dir)?[ \\t])[^\\s;|&(){}`<>]+\"\n",
+      "replace": "_WRAPPER_OPTION = r\"-[^\\s;|&]+\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_policy_decides_hostile_input_within_its_time_limit"
+      ],
+      "why": "`sudo -exec` or `sudo -a)` repeated costs more than a second on 16,000 characters: the option holds a place where a command starts"
     }
   ]
 }

@@ -118,7 +118,9 @@ under that estimate.
 `./manage.sh enable host-sandbox` builds Claude Code's `sandbox` settings block
 from `.substrate/sandbox.json` (`deny_read`, plus `allowed_domains` when the
 network policy is an allowlist) and merges it into
-`.claude/settings.local.json`. It writes the local file because an upgrade
+`.claude/settings.local.json`. Each secret dotenv file the project holds joins
+`denyRead` by its path; `--check` and the doctor name one made since
+([the shell guard](12_shell_guard.md)). It writes the local file because an upgrade
 replaces `.claude/settings.json` whole. The merge only adds: it never removes
 an entry or reopens a retry. The strict profile, or `--strict`, also sets
 `allowUnsandboxedCommands: false` and `failIfUnavailable: true`. After writing,

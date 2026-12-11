@@ -10,10 +10,15 @@ a dangerous verdict into the blocking exit 2. Keeping detection out of the
 adapter means editing the adapter cannot silently change config validation
 (the v3.2.15 finding).
 
-A TRIPWIRE, NOT A SANDBOX. It catches obvious accidental and naive
-exfiltration; a determined attacker can mutate command shape to evade
-regex detection. For real containment, run the agent in a sandboxed
-environment with no secret access.
+A TRIPWIRE, NOT A SANDBOX. It reads the command's text. A path the kit
+denies reading by exact name (`.env`, `.env.<suffix>`, `~/.ssh`, `~/.aws`,
+`~/.config/gh`) is refused when the text names it, whatever the verb, and so
+is a glob that can match `.env`. It does not see a reader that never names
+the file (`grep -r WORD .`) or a name the shell builds when the command runs
+(a variable, brace expansion, a decoded string). The control that holds for
+a shell read is the OS sandbox's read-deny list: `./manage.sh enable
+host-sandbox` on Claude Code. `./manage.sh evals` lists each spelling that
+still passes.
 
 Wired as a PreToolUse (matcher: Bash) hook for Claude (.claude/
 settings.json) and Codex (.codex/hooks.json); for Copilot the
@@ -21,7 +26,8 @@ copilot_hook_adapter translates the verdict into a permissionDecision.
 Exit code 2 blocks the tool call and feeds stderr back to the model.
 
 Profile tiers (read from .substrate/config SUBSTRATE_PROFILE):
-  starter   — sensitive-path reads/moves + recursive secret grep
+  starter   — a read-denied path named at all, sensitive-path reads/moves,
+              recursive secret grep
   standard  — + env/printenv/set dumps, os.environ reads, git grep
               secrets, archive-to-public, find -exec over secret paths
   strict    — + network upload of a local file (curl -d @ / -T / upload)
@@ -58,6 +64,10 @@ from command_policy import (  # noqa: E402
     looks_dangerous_command as _looks_dangerous,
     profile as _profile,
 )
+try:  # what to do instead, per reason; a policy file without it changes no verdict
+    from command_policy import ADVICE as _ADVICE  # noqa: E402
+except ImportError:  # pragma: no cover - older or stubbed policy module
+    _ADVICE = {}
 from _doc_common import read_lock as _dc_read_lock  # noqa: E402
 from _doc_common import safe_read_text as _dc_safe_read_text  # noqa: E402
 
@@ -275,12 +285,23 @@ def main() -> int:
         print(f"exfil-guard: BLOCKED — command policy unavailable: {e}", file=sys.stderr)
         _usage(_r, "deny", "command policy unavailable", started)
         return 2
+    except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything
+        # Any other error would end the hook with exit 1, which a host reads as
+        # "the hook broke, run the command". A command the policy could not
+        # judge is refused instead.
+        print("exfil-guard: BLOCKED — the command policy failed on this command "
+              f"({e.__class__.__name__}), so it was not judged.", file=sys.stderr)
+        _usage(_r, "deny", "command policy unavailable", started)
+        return 2
     if reason:
+        advice = _ADVICE.get(reason)
         print(
             "exfil-guard: BLOCKED — " + reason + ".\n"
             "The command did not run. This guard matches command text against patterns "
             "that read or send secrets, so it can also stop a harmless command. If the "
-            "work does not need the secret, do it without the part named above. Only the "
+            "work does not need the secret, do it without the part named above. "
+            + (advice + " " if advice else "") +
+            "Only the "
             "operator can override the guard (SUBSTRATE_ALLOW_SECRET_CMD set to 1 in the "
             "session's environment, audited); a command cannot set it for itself.",
             file=sys.stderr,

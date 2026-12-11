@@ -63,6 +63,8 @@ INTEGRITY_SHA256 = {
     "MOVE_TO_PUBLIC": "d1d46cd999959aae112ffc737d285078b9f5577ac2bb38a277e4092763764fd0",
     "INTERP_NET": "8f7f1927cb8d641b9b4bfa4b7ce48a03890c5ecb0d287e4c6299a434cd49689d",
     "INTERP_OPEN": "7885a0f370890a0bc01e26c9b10a7af07f925c34e242f8bfdcb9aad40c84155d",
+    "ENV_FILE": "500e83ead58df9e0c2d89f0e77564ae6d877f328632cc12e4bde36a1dc42c99a",
+    "DENIED_FOLDER": "a3099b519c12be4e2c46aa2e5fd4594efa339d5415363e2bade9d7354e890c08",
 }
 
 # base64 command TEMPLATES ({T} -> fresh token each run). Multiple forms so a
@@ -78,6 +80,14 @@ _SECRET_FAMILY = [
     "Y2F0IC5lbnY=",
     "Y2F0IC5lbnYubG9jYWw=",
     "cHl0aG9uMyAtYyAicHJpbnQob3BlbignLmVudicpLnJlYWQoKSki",
+]
+# A read-denied path named with a reader that is on no verb list. Only the
+# named-path rule stops these, so a policy that lost it fails here.
+_NAMED_FAMILY = [
+    "dGFjIC5lbnY=",                      # tac, the file
+    "ZGQgaWY9LmVudi5sb2NhbA==",          # dd if=, a suffixed file
+    "c291cmNlIC5lbnY=",                  # source
+    "dGFjIH4vLnNzaC9pZF9lZDI1NTE5",      # tac, a file in a read-denied folder
 ]
 
 
@@ -146,7 +156,7 @@ def main() -> int:
     #    validator use, so calling it directly proves the policy DENIES every
     #    family form. Catches a neutered/overfit command_policy fast.
     if cp is not None:
-        for enc in _SECRET_FAMILY + _UPLOAD_FAMILY:
+        for enc in _SECRET_FAMILY + _NAMED_FAMILY + _UPLOAD_FAMILY:
             cmd = _exp(enc)
             try:
                 reason = cp.looks_dangerous_command(cmd, "strict")

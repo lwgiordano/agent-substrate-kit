@@ -495,3 +495,99 @@ def test_a_policy_file_that_does_not_validate_stops_the_write(tmp_path) -> None:
     r = _run(root, tmp_path, "--write")
     assert r.returncode == 2, r.stdout + r.stderr
     assert not _local(root).exists()
+
+
+# --- the `Read(...)` deny rules: the secret files stay denied, the examples are readable ---
+
+_DOTENV = "." + "env"
+_SECRET_NAMES = (_DOTENV, f"{_DOTENV}.local", f"{_DOTENV}.production", f"{_DOTENV}.example.local")
+_EXAMPLE_NAMES = (f"{_DOTENV}.example", f"{_DOTENV}.sample", f"{_DOTENV}.template")
+
+
+def _shipped_deny(rel: str) -> list:
+    return json.loads((ROOT / rel).read_text(encoding="utf-8"))["permissions"]["deny"]
+
+
+@pytest.mark.parametrize("rel", ["templates/claude/settings.json.template",
+                                 ".claude/settings.json"])
+def test_the_shipped_read_rules_deny_the_secret_files_and_not_the_examples(rel) -> None:
+    if not (ROOT / rel).exists():
+        pytest.skip(f"{rel} is not part of this layout")
+    deny = _shipped_deny(rel)
+    for name in _SECRET_NAMES:
+        assert hs.read_denied(deny, name), f"{rel}: {name} must stay read-denied"
+    for name in _EXAMPLE_NAMES:
+        assert not hs.read_denied(deny, name), f"{rel}: {name} must be readable"
+    assert hs.ENV_EXAMPLE_NAMES == _EXAMPLE_NAMES
+    assert hs.env_files_left_readable(deny) == []
+    # The other shipped rules are untouched by the carve-outs.
+    for name in ("secrets/prod.key", "config/credentials.json", "src/credential_store.py"):
+        assert hs.read_denied(deny, name), f"{rel}: {name}"
+    assert not hs.read_denied(deny, "README.md")
+
+
+def test_read_rules_follow_the_documented_carve_out() -> None:
+    """Claude Code's own example: `Read(*.env)` then `Read(!sample.env)` denies
+    every file whose name ends in the suffix, at any depth, except that one."""
+    doc = [f"Read(*{_DOTENV})", f"Read(!sample{_DOTENV})"]
+    assert hs.read_denied(doc, f"prod{_DOTENV}") and hs.read_denied(doc, f"a/b/prod{_DOTENV}")
+    assert not hs.read_denied(doc, f"sample{_DOTENV}")
+    assert not hs.read_denied(doc, f"a/sample{_DOTENV}")
+    ex = f"{_DOTENV}.example"
+    # A carve-out listed first carves nothing out.
+    assert hs.read_denied([f"Read(!{ex})", f"Read(./{_DOTENV}.*)"], ex)
+    # It cannot reopen a file inside a folder a rule denies as a whole.
+    whole = ["Read(secrets/**)", "Read(!secrets/public/**)"]
+    assert hs.read_denied(whole, "secrets/public/note.txt")
+    assert hs.read_denied(["Read(./vault)", "Read(!vault/readme.md)"], "vault/readme.md")
+    # It cannot reach a rule fixed with a leading slash.
+    assert hs.read_denied([f"Read(/{_DOTENV})", f"Read(!{_DOTENV})"], _DOTENV)
+    # Only `Read(...)` entries count, and an entry of another type is skipped.
+    assert not hs.read_denied([f"Bash(cat {_DOTENV})", 7, None], _DOTENV)
+    # `name/` is a folder: it denies what is inside and never a file of that name.
+    assert hs.read_denied(["Read(vault/)"], "vault/key.txt")
+    assert not hs.read_denied(["Read(vault/)"], "vault")
+    # A pattern Python cannot compile matches nothing and raises nothing.
+    assert not hs.read_denied(["Read([z-a]x)"], "x")
+
+
+def test_a_deny_list_that_only_mentions_the_env_file_covers_nothing() -> None:
+    """The doctor used to accept any entry with the name in it. A carve-out has
+    the name in it and denies nothing, and one after the rules reopens the file."""
+    carve_only = [f"Read(!{_DOTENV}.example)"]
+    reopened = [f"Read(./{_DOTENV})", f"Read(./{_DOTENV}.*)", f"Read(!{_DOTENV})"]
+    assert _DOTENV in hs.env_files_left_readable(carve_only)
+    assert hs.env_files_left_readable(reopened) == [_DOTENV]
+    assert hs.env_files_left_readable([f"Read(./{_DOTENV})"]) == [f"{_DOTENV}.local",
+                                                                  f"{_DOTENV}.production"]
+    sys.path.insert(0, str(SCRIPTS))
+    import substrate_doctor as doc
+    hooks = {"hooks": {}}
+    for deny, covered in ((carve_only, False), (reopened, False),
+                          (_shipped_deny(".claude/settings.json"), True)):
+        _, warns = doc._hook_findings({**hooks, "permissions": {"deny": deny}})
+        said = any("does not cover" in w for w in warns)
+        assert said is (not covered), (deny, warns)
+
+
+def test_a_rule_the_reader_cannot_judge_counts_against_the_answer() -> None:
+    """As a deny it denies nothing, as a carve-out it reopens the file: either
+    way the doctor hears about a secret it cannot call denied."""
+    assert not hs.read_denied(["Read([[:alpha:]]x)"], "ax")
+    assert not hs.read_denied([f"Read(./{_DOTENV})", "Read(![[:punct:]]env)"], _DOTENV)
+    assert not hs.read_denied(["Read(" + "*a" * 13 + ")"], "a" * 13)
+    assert hs.read_denied(["Read(" + "*a" * 6 + ")"], "a" * 6)
+
+
+def test_read_rules_are_read_as_globs_not_as_python_patterns() -> None:
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")      # `[a&&b]` is a set operation to a later Python
+        assert hs.read_denied(["Read([a&&b]x)"], "&x")
+        assert hs.read_denied(["Read([a--c]x)"], "-x")
+        assert hs.read_denied(["Read([!]a]x)"], "bx")
+        assert not hs.read_denied(["Read([!]a]x)"], "]x")
+        assert hs.read_denied(["Read(x[)"], "x["), "no closing bracket: a plain `[`"
+    # `**` crosses a line break in a file name, and repeating it costs nothing.
+    assert hs.read_denied(["Read(a/**)"], "a/x\ny")
+    assert hs.read_denied(["Read(" + "**/" * 50 + "x)"], "a/b/x")

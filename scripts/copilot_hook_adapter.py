@@ -177,6 +177,9 @@ def main() -> int:
         reason = _looks_dangerous(cmd, _profile())
     except CommandPolicyUnavailable as e:
         return _decide("deny", f"substrate command policy unavailable: {e}")
+    except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything
+        return _decide("deny", "substrate command policy failed on this command "
+                               f"({e.__class__.__name__}), so it was not judged")
     return _decide("deny", f"substrate exfil-guard: {reason}") if reason else _decide("allow")
 
 

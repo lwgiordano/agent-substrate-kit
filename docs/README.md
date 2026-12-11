@@ -18,8 +18,9 @@ Project documentation index.
   [agent context](knowledge/07_agent_context_governance.md),
   [memory anchor](knowledge/08_memory_anchor.md),
   [validators](knowledge/09_deterministic_validators.md),
-  [lessons and recall](knowledge/10_lessons_recall.md), or
-  [receipts and projects](knowledge/11_receipts_projects.md).
+  [lessons and recall](knowledge/10_lessons_recall.md),
+  [receipts and projects](knowledge/11_receipts_projects.md), or
+  [the shell guard](knowledge/12_shell_guard.md).
 - [`decisions/0001-substrate-knowledge-boundaries.md`](decisions/0001-substrate-knowledge-boundaries.md)
   — why the source uses a stable entry point plus source-only functional docs.
 - [`HISTORY.md`](HISTORY.md) and [`../CHANGES_V3.md`](../CHANGES_V3.md) — v3.8+

@@ -8,6 +8,8 @@ asserts:
   - scripts/agent_instructions.py::KIT_COPY
   - scripts/agent_instructions.py::TOKEN_BUDGET
   - scripts/host_sandbox.py::settings.local.json
+  - scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:
+  - scripts/substrate_doctor.py::def _env_exposure():
 last_human_reviewed: 2026-12-11
 covers:
   - bootstrap.sh
@@ -136,7 +138,15 @@ An `allowed_domains` entry must be a host name: letters, digits, hyphens and
 dots, with no port, path, space or address range. A wildcard is accepted only
 as one `*.` in front of a full domain; there is no public-suffix list, so
 `*.co.uk` passes. The sandbox covers shell commands on the Claude host only, and `go-live`
-reports it in a `host_sandbox` row that never fails.
+reports it in a `host_sandbox` row that never fails. When the project root holds
+a `.env` file (the example files do not count) and the sandbox is not on, that
+row is a warning and the doctor's security checks say the same: the shell guard
+reads command text, so the file is one unnamed read away
+([the shell guard](12_shell_guard.md)). The doctor lists the folder, reads no
+file and prints only a plain file name; a folder called `.env` is not counted. `host_sandbox.read_denied` judges a `permissions.deny` list by the
+`Read(...)` rule syntax Claude Code documents, the `!` carve-out included, and
+the doctor uses it to tell a list that denies `.env` from one that only
+mentions it.
 
 ## Source and installed layouts
 
@@ -145,10 +155,10 @@ locations under `.substrate/`. Code that can run in either layout resolves both
 locations explicitly and treats an absent required asset as an error rather than
 silently skipping work.
 
-The source kit holds twelve functional knowledge documents. A consumer install
+The source kit holds thirteen functional knowledge documents. A consumer install
 gets one generated `docs/knowledge/00_substrate.md` with a live inventory of its
 installed scripts. Upgrade preserves consumer-authored sibling knowledge docs
-and does not add the eleven source-only documents to the owned overwrite set.
+and does not add the twelve source-only documents to the owned overwrite set.
 The generated `00_substrate.md` and installed `_template.md` are provenance-owned;
 additional project knowledge siblings remain governed context but stay outside
 the upgrade drift baseline.

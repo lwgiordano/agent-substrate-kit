@@ -14,6 +14,11 @@
       "path": "docs/decisions/0003-harness-usage-observability.md",
       "status": "Accepted",
       "title": "0003: Record what the hooks decide, and let people judge it"
+    },
+    {
+      "path": "docs/decisions/0004-shell-guard-names-and-listed-misses.md",
+      "status": "Proposed (the operator set the direction on 2026-12-11; accepted when the pull request that carries it merges)",
+      "title": "0004: The shell guard refuses a read-denied name, and the evals list what it misses"
     }
   ],
   "knowledge_docs": [
@@ -23,7 +28,7 @@
         "manage.sh",
         "package_release.sh"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/00_substrate.md",
       "purpose": "Entry point for current substrate contracts and functional knowledge."
     },
@@ -106,7 +111,7 @@
         "scripts/setup_branch_protection.sh",
         "scripts/substrate_profile.py"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/04_policy_governance.md",
       "purpose": "Command policy, hooks, sandboxing, and local or remote governance."
     },
@@ -127,7 +132,7 @@
         "scripts/prove_guards.py",
         "scripts/substrate_audit.py"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/05_evals_assurance.md",
       "purpose": "Behavioral evals, the malicious and benign corpus, and assurance limits."
     },
@@ -198,7 +203,7 @@
         "scripts/_stale_text.py",
         "scripts/run_security_scanners.py"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/09_deterministic_validators.md",
       "purpose": "Deterministic validator layers, pinned copies, and append-only gates."
     },
@@ -226,6 +231,15 @@
       "last_human_reviewed": "2026-11-15",
       "path": "docs/knowledge/11_receipts_projects.md",
       "purpose": "Work receipts and read-only multi-project status."
+    },
+    {
+      "covers": [
+        "scripts/check_exfil_guard.py",
+        "scripts/command_policy.py"
+      ],
+      "last_human_reviewed": "2026-12-11",
+      "path": "docs/knowledge/12_shell_guard.md",
+      "purpose": "What the shell guard refuses and cannot see, and the control that holds for a shell read."
     }
   ]
 }

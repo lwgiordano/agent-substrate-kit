@@ -10,7 +10,7 @@ Readiness levels (default runs quick+security+subprocess checks):
                  that files exist.
 """
 from __future__ import annotations
-import argparse, json, re, shutil, subprocess, sys
+import argparse, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 # Use the shared root resolver (env override / git toplevel / ancestor) like
 # every other validator+hook, so `doctor` is correct when launched from a
@@ -61,8 +61,52 @@ def _hook_findings(cfg):
     missing_timeout=[h.get('command','?') for ms in hooks.values() for m in ms for h in m.get('hooks',[]) if 'timeout' not in h]
     if missing_timeout: w.append(f'{len(missing_timeout)} hook(s) missing explicit timeout')
     deny=cfg.get('permissions',{}).get('deny',[])
-    if not any('.env' in d for d in deny): w.append('settings.json permissions.deny does not cover .env')
+    if not isinstance(deny, list): deny=[]
+    # Judged by what the rules deny, not by a mention: `Read(!.env.example)` names
+    # `.env` and denies nothing, and a `Read(!.env)` after the rules reopens the file.
+    try:
+        import host_sandbox
+        left = host_sandbox.env_files_left_readable(deny)
+    except Exception:
+        left = [] if any(isinstance(d, str) and '.env' in d and not d.startswith('Read(!') for d in deny) else ['.env']
+    if left: w.append('settings.json permissions.deny does not cover .env (the Read rules leave readable: ' + ', '.join(left) + ')')
     return (b,w)
+def _env_files():
+    """The secret `.env` files at the project root, by name. Lists the folder
+    and reads no file. The example files are left out."""
+    found = []
+    try:
+        with os.scandir(ROOT) as it:
+            for e in it:
+                n = e.name.lower()
+                if (n == '.env' or n.startswith('.env.')) and n not in ('.env.example', '.env.sample', '.env.template'):
+                    if not e.is_dir():      # a folder of that name is a virtual environment
+                        found.append(e.name)
+    except OSError:
+        return []
+    return sorted(found)
+# A file name is text an agent reads in the doctor's output, and whoever wrote the
+# repository chose it. Only a plain name is printed; any other is counted.
+_PLAIN_ENV_NAME = re.compile(r'\.env(?:\.[A-Za-z0-9_-]{1,32}){0,3}', re.I | re.A)
+def _env_exposure():
+    """One sentence when the project has a `.env` and Claude Code's OS sandbox is
+    off, else ''. The shell guard reads command text, so a command that never
+    names the file (`grep -r WORD .`) still reads it; the sandbox's read-deny
+    list is the control that holds for a shell read."""
+    names = _env_files()
+    if not names: return ''
+    try:
+        import host_sandbox
+        if host_sandbox.effective(ROOT)['enabled']: return ''
+    except Exception:
+        pass
+    plain = [n for n in names if _PLAIN_ENV_NAME.fullmatch(n)][:3]
+    rest = len(names) - len(plain)
+    shown = ', '.join('`%s`' % n for n in plain)
+    if rest: shown += (' and ' if plain else '') + '%d %s`.env` file%s' % (rest, 'more ' if plain else '', '' if rest == 1 else 's')
+    return ('this project has ' + shown + ' and the host sandbox is not on: a shell command that does not name '
+            'the file can still read it (the shell guard reads command text only). '
+            '`./manage.sh enable host-sandbox` shows the plan (Claude Code shell commands only)')
 def _profile():
     # v3.8.57 (round-39): one canonical reader. This was a first-match,
     # splitlines() parser like the two Codex found, disagreeing with the shell
@@ -271,6 +315,12 @@ def _host_sandbox_row():
                   if now.get('open') == 'excluded'
                   else 'on; the unsandboxed retry still asks first (close it with --strict)')
         return {'id': 'host_sandbox', 'tier': 'local', 'status': 'pass', 'reason': reason}
+    # Off is a choice, so the row stays `available`. Off with a `.env` in the
+    # project is worth a warning: the file is one unnamed read away.
+    exposed = _env_exposure()
+    if exposed:
+        return {'id': 'host_sandbox', 'tier': 'local', 'status': 'warn',
+                'reason': (now['why'] or 'not enabled') + '; ' + exposed}
     return {'id': 'host_sandbox', 'tier': 'local', 'status': 'available',
             'reason': (now['why'] or 'not enabled') + ': `./manage.sh enable host-sandbox` '
                       'shows the plan (Claude Code shell commands only)'}
@@ -700,6 +750,8 @@ def main():
     if not _hooks_wired(cfg): blocks.append('.claude/settings.json missing lifecycle hooks (PreToolUse/PreCompact/SessionStart/PostToolUse)')
     if a.security or full:
         hb,hw=_hook_findings(cfg); blocks+=hb; warns+=hw
+        ex=_env_exposure()
+        if ex: warns.append(ex)
         co=_codeowners_warn()
         # CODEOWNERS coverage is REMOTE governance (a GitHub feature), so v3.6.0
         # gates it on the remote tier — NOT the strict profile. A strict-LOCAL repo

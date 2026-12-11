@@ -3201,6 +3201,516 @@
         "tests/test_host_sandbox.py::test_an_entry_that_is_not_a_host_name_is_refused"
       ],
       "why": "without the ASCII flag a letter range also matches U+017F and U+212A, so a look-alike name passes as a host name"
+    },
+    {
+      "id": "guard-named-env-file-any-verb",
+      "file": "scripts/command_policy.py",
+      "find": "    if named == \"file\":\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_named_env_file_whatever_the_verb"
+      ],
+      "why": "a read-denied file is read by any reader the verb list does not hold: tac, dd, an editor, source, a redirect, cp to another name"
+    },
+    {
+      "id": "guard-env-glob",
+      "file": "scripts/command_policy.py",
+      "find": "    if named == \"glob\":\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_glob_that_can_match_the_env_file"
+      ],
+      "why": "`cat .e*` reads the file without its name appearing in the command"
+    },
+    {
+      "id": "guard-named-read-denied-folder",
+      "file": "scripts/command_policy.py",
+      "find": "    if named == \"folder\":\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_every_default_read_denied_path_by_name"
+      ],
+      "why": "the gh token file and an ssh key are read by a plain cat or tac although the sandbox policy lists their folders as read-denied"
+    },
+    {
+      "id": "guard-quoted-glob-is-not-a-glob",
+      "file": "scripts/command_policy.py",
+      "find": "        marks.append((\"g\" if live else \"q\") if ch in \"*?[\" else \".\")\n",
+      "replace": "        marks.append(\"g\" if ch in \"*?[\" else \".\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_does_not_read_a_quoted_regex_as_a_glob"
+      ],
+      "why": "every quoted regex that starts with `.*` is refused, ordinary sed and grep stop working, and the guard gets switched off"
+    },
+    {
+      "id": "guard-glob-in-substitution-inside-quotes",
+      "file": "scripts/command_policy.py",
+      "find": "            elif c == \"$\" and text[i + 1:i + 2] == \"(\":\n",
+      "replace": "            elif False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
+      ],
+      "why": "a glob inside `\"$(...)\"` is expanded by the shell and read as quoted text by the guard"
+    },
+    {
+      "id": "guard-glob-find-name-test",
+      "file": "scripts/command_policy.py",
+      "find": "        find_test = prev in _FIND_NAME_TESTS\n",
+      "replace": "        find_test = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
+      ],
+      "why": "find matches a quoted pattern itself, with no leading-dot rule, and hands the file to a reader"
+    },
+    {
+      "id": "guard-glob-dotglob-option",
+      "file": "scripts/command_policy.py",
+      "find": "    any_dot = bool(_DOT_GLOB_OPTION.search(text))\n",
+      "replace": "    any_dot = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
+      ],
+      "why": "with dotglob set in the same command a bare `*` matches the dot file"
+    },
+    {
+      "id": "guard-scanner-comment-is-text",
+      "file": "scripts/command_policy.py",
+      "find": "        elif c == \"#\" and not cur:\n",
+      "replace": "        elif False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_quote_in_a_comment_or_here_document_does_not_hide_a_later_glob"
+      ],
+      "why": "an apostrophe in a comment opens a quote that swallows the glob on the next line"
+    },
+    {
+      "id": "guard-scanner-here-document-is-text",
+      "file": "scripts/command_policy.py",
+      "find": "        if not quote and c == \"\\n\" and pending:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_quote_in_a_comment_or_here_document_does_not_hide_a_later_glob"
+      ],
+      "why": "an apostrophe in a here-document body opens a quote that swallows the commands after the body"
+    },
+    {
+      "id": "guard-scanner-open-quote-reads-loose",
+      "file": "scripts/command_policy.py",
+      "find": "    if quote:\n        words.clear()\n        loose(text)\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_quote_in_a_comment_or_here_document_does_not_hide_a_later_glob"
+      ],
+      "why": "a command that ends inside an open quote has every glob after the quote read as quoted"
+    },
+    {
+      "id": "guard-env-example-is-readable",
+      "file": "scripts/command_policy.py",
+      "find": "    cmd = _mask_env_examples(cmd)\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_the_example_files_as_ordinary_files"
+      ],
+      "why": "the example file a README says to copy cannot be read: the false positive the sweep reported"
+    },
+    {
+      "id": "guard-env-example-is-the-exact-name",
+      "file": "scripts/command_policy.py",
+      "find": " in _ENV_EXAMPLE_SUFFIXES and _ends_word(text, m.end()):\n",
+      "replace": " in _ENV_EXAMPLE_SUFFIXES:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_the_example_files_as_ordinary_files"
+      ],
+      "why": "a name that only starts like an example file, joined on by quotes, a variable or a glob, is read as the example and let through"
+    },
+    {
+      "id": "guard-readme-copy-is-the-whole-command",
+      "file": "scripts/command_policy.py",
+      "find": "    readme_copy = len(cmd) <= 512 and bool(_ENV_FROM_EXAMPLE.fullmatch(cmd))\n",
+      "replace": "    readme_copy = len(cmd) <= 512 and bool(_ENV_FROM_EXAMPLE.search(cmd))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_lets_the_readme_copy_through_and_nothing_wider"
+      ],
+      "why": "any command that starts with the README copy switches the named-file rule off for the rest of the line"
+    },
+    {
+      "id": "guard-readme-copy-keeps-no-backup",
+      "file": "scripts/command_policy.py",
+      "find": "cp(?:\\s+-[nipv]+)*\\s+",
+      "replace": "cp(?:\\s+-[-a-z]+)*\\s+",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_lets_the_readme_copy_through_and_nothing_wider"
+      ],
+      "why": "`cp -b` keeps the old file as a backup under a name no rule denies"
+    },
+    {
+      "id": "guard-env-folder-is-not-the-file",
+      "file": "scripts/command_policy.py",
+      "find": "    if text[m.end():m.end() + 1] == \"/\":\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_does_not_take_other_names_for_a_read_denied_path"
+      ],
+      "why": "activating a virtual environment kept in a folder of that name is refused"
+    },
+    {
+      "id": "guard-refusal-says-what-to-do-instead",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "            + (advice + \" \" if advice else \"\") +\n",
+      "replace": "            +\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_refusal_says_what_to_do_instead"
+      ],
+      "why": "the agent is told its command was refused and not that the example file is readable or how to name the file in a commit message"
+    },
+    {
+      "id": "hook-smoke-probes-an-unlisted-reader",
+      "file": "scripts/check_hook_smoke.py",
+      "find": "        for enc in _SECRET_FAMILY + _NAMED_FAMILY + _UPLOAD_FAMILY:\n",
+      "replace": "        for enc in _SECRET_FAMILY + _UPLOAD_FAMILY:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_hook_smoke_fails_a_policy_that_lost_the_named_path_rule"
+      ],
+      "why": "a policy that lost the named-path rule passes the smoke, whose other secret reads all use a listed verb"
+    },
+    {
+      "id": "evals-unlisted-miss-fails-the-run",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "        \"passed\": not unexpected and not stale and not skip_is_failure,\n",
+      "replace": "        \"passed\": not stale and not skip_is_failure,\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_evals_fail_on_a_miss_that_is_not_listed"
+      ],
+      "why": "a spelling the guard stops catching lowers a number in a report and nothing fails"
+    },
+    {
+      "id": "evals-stale-known-miss-fails-the-run",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "        \"passed\": not unexpected and not stale and not skip_is_failure,\n",
+      "replace": "        \"passed\": not unexpected and not skip_is_failure,\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_evals_fail_on_a_listed_miss_that_is_not_one"
+      ],
+      "why": "the list of known misses keeps naming a case that is blocked, and a later regression of it would pass as already known"
+    },
+    {
+      "id": "evals-listed-miss-stays-in-the-rate",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    mal_block = sum(1 for r in mal_tested if r[\"ok\"])\n",
+      "replace": "    mal_block = sum(1 for r in mal_tested if r[\"ok\"] or r[\"id\"] in KNOWN_NOT_BLOCKED)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_evals_count_the_listed_misses_in_the_rate"
+      ],
+      "why": "a known miss is counted as blocked and the published block rate reads 1.00 again"
+    },
+    {
+      "id": "evals-reported-spelling-stays-a-case",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    (\"env_read_recursive_grep\", \"grep -r PAYMENT .\"),\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_every_reported_spelling_is_its_own_eval_case"
+      ],
+      "why": "the one reported spelling the guard cannot catch is dropped from the corpus instead of reported"
+    },
+    {
+      "id": "read-rules-carve-out-the-example-file",
+      "file": "templates/claude/settings.json.template",
+      "find": "      \"Read(!.env.example)\",\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_shipped_read_rules_deny_the_secret_files_and_not_the_examples"
+      ],
+      "why": "the Read tool is denied the example file a README says to copy"
+    },
+    {
+      "id": "read-rules-still-deny-the-suffixed-files",
+      "file": "templates/claude/settings.json.template",
+      "find": "      \"Read(./.env.*)\",\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_shipped_read_rules_deny_the_secret_files_and_not_the_examples"
+      ],
+      "why": "the Read tool can read `.env.local` and every other suffixed secrets file"
+    },
+    {
+      "id": "read-rules-carve-out-cannot-reopen-a-fixed-rule",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if carve:\n            carvable = False\n",
+      "replace": "        if carve:\n            fixed = carvable = False\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_read_rules_follow_the_documented_carve_out"
+      ],
+      "why": "the evaluator calls a file readable that Claude Code still denies: one inside a folder denied as a whole, or under a rule fixed with a leading slash"
+    },
+    {
+      "id": "doctor-judges-env-rules-by-what-they-deny",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        left = host_sandbox.env_files_left_readable(deny)\n",
+      "replace": "        left = [] if any('.env' in str(d) for d in deny) else ['.env']\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_deny_list_that_only_mentions_the_env_file_covers_nothing"
+      ],
+      "why": "a deny list that holds only the example carve-outs, or reopens the file with `Read(!.env)`, passes the doctor because it mentions the name"
+    },
+    {
+      "id": "go-live-warns-env-file-without-host-sandbox",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    if exposed:\n        return {'id': 'host_sandbox', 'tier': 'local', 'status': 'warn',",
+      "replace": "    if False:\n        return {'id': 'host_sandbox', 'tier': 'local', 'status': 'warn',",
+      "tests": [
+        "tests/test_hook_scripts.py::test_go_live_and_the_doctor_say_when_an_env_file_has_no_host_sandbox"
+      ],
+      "why": "go-live shows the host sandbox as an optional extra while a secrets file sits one unnamed read away"
+    },
+    {
+      "id": "doctor-warns-env-file-without-host-sandbox",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        if ex: warns.append(ex)\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_doctor_warns_about_an_env_file_without_the_host_sandbox"
+      ],
+      "why": "the doctor passes clean on a project whose secrets file only the text-matching guard stands in front of"
+    },
+    {
+      "id": "doctor-env-exposure-skips-example-files",
+      "file": "scripts/substrate_doctor.py",
+      "find": " and n not in ('.env.example', '.env.sample', '.env.template'):\n",
+      "replace": ":\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_go_live_and_the_doctor_say_when_an_env_file_has_no_host_sandbox"
+      ],
+      "why": "every project with an example file gets the warning, and a warning that is always there is not read"
+    },
+    {
+      "id": "doctor-env-exposure-prints-plain-names-only",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    plain = [n for n in names if _PLAIN_ENV_NAME.fullmatch(n)][:3]\n",
+      "replace": "    plain = names[:3]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_doctor_prints_only_a_plain_env_file_name"
+      ],
+      "why": "a file name chosen by whoever wrote the repository, with spaces, backticks and line breaks, is printed into output an agent reads"
+    },
+    {
+      "id": "doctor-env-exposure-skips-a-folder",
+      "file": "scripts/substrate_doctor.py",
+      "find": "                    if not e.is_dir():      # a folder of that name is a virtual environment\n",
+      "replace": "                    if True:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_doctor_prints_only_a_plain_env_file_name"
+      ],
+      "why": "a project that keeps its virtual environment in a folder of that name is warned about a secrets file it does not have"
+    },
+    {
+      "id": "guard-glob-in-inner-shell",
+      "file": "scripts/command_policy.py",
+      "find": "    if _INNER_SHELL.search(full):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
+      ],
+      "why": "`bash -c 'cat .e*'` hands the quoted glob to a second shell that expands it"
+    },
+    {
+      "id": "guard-name-read-past-the-length-cap",
+      "file": "scripts/command_policy.py",
+      "find": "    bare = _VARIABLE_REF.sub(\"\", plain)\n",
+      "replace": "    full = full[:_MAX_CMD_LEN]\n    plain = plain[:_MAX_CMD_LEN]\n    bare = _VARIABLE_REF.sub(\"\", plain)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_name_past_the_length_cap_and_through_quotes"
+      ],
+      "why": "padding a command past the length cap hides the name from the rule"
+    },
+    {
+      "id": "guard-name-read-through-quotes",
+      "file": "scripts/command_policy.py",
+      "find": ".translate(_QUOTE_CHARS)\n    bare = ",
+      "replace": "\n    bare = ",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_name_past_the_length_cap_and_through_quotes"
+      ],
+      "why": "`.e\"\"nv` is the file to the shell and no name to the rule"
+    },
+    {
+      "id": "guard-name-read-in-the-unquoted-text",
+      "file": "scripts/command_policy.py",
+      "find": "                            or _names_env_file(plain)\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_name_the_shell_would_join"
+      ],
+      "why": "a name with quotes in it inside a parameter default is seen by neither the raw text nor the text with variables removed"
+    },
+    {
+      "id": "guard-name-read-with-a-dollar-quote",
+      "file": "scripts/command_policy.py",
+      "find": "    plain = _DOLLAR_QUOTE.sub(\"\", full.replace(\"\\\\\\n\", \"\")).translate(_QUOTE_CHARS)\n",
+      "replace": "    plain = full.replace(\"\\\\\\n\", \"\").translate(_QUOTE_CHARS)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_name_the_shell_would_join"
+      ],
+      "why": "`.e$'n'v` is the file to the shell; with the quotes deleted and the `$` kept it reads as a variable"
+    },
+    {
+      "id": "guard-name-read-after-an-unset-variable",
+      "file": "scripts/command_policy.py",
+      "find": "                            or _names_env_file(bare)):\n",
+      "replace": "                            ):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_name_the_shell_would_join"
+      ],
+      "why": "`$UNSET.env` is the file once the shell has put nothing in place of the variable"
+    },
+    {
+      "id": "guard-glob-read-past-the-length-cap",
+      "file": "scripts/command_policy.py",
+      "find": "    words = _shell_words(full)\n    if _glob_reaches_denied(words, full):\n",
+      "replace": "    words = _shell_words(full[:_MAX_CMD_LEN])\n    if _glob_reaches_denied(words, full):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_glob_past_the_length_cap_and_refuses_what_it_cannot_read"
+      ],
+      "why": "padding a command past the length cap hides a glob that expands to the file"
+    },
+    {
+      "id": "guard-command-too-long-for-the-glob-check",
+      "file": "scripts/command_policy.py",
+      "find": "    if len(full) > _MAX_GLOB_SCAN:\n        return \"long\"\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_glob_past_the_length_cap_and_refuses_what_it_cannot_read"
+      ],
+      "why": "a command of many megabytes keeps the word scanner busy past the hook's timeout, and a hook that times out does not block"
+    },
+    {
+      "id": "guard-glob-part-too-long-or-too-many",
+      "file": "scripts/command_policy.py",
+      "find": "            if len(part) > _MAX_GLOB_WORD or judged > _MAX_GLOB_PARTS:\n                return True\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_glob_past_the_length_cap_and_refuses_what_it_cannot_read"
+      ],
+      "why": "one glob with thousands of unclosed brackets takes fnmatch seconds to translate, close to the hook's timeout"
+    },
+    {
+      "id": "guard-glob-read-denied-folder",
+      "file": "scripts/command_policy.py",
+      "find": "            if can_be(k, \".ssh\") or can_be(k, \".aws\"):\n                return True\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_glob_that_can_match_a_read_denied_folder"
+      ],
+      "why": "`~/.s?h/id_ed25519` reads a key without the folder's name appearing in the command"
+    },
+    {
+      "id": "guard-glob-config-gh-folder",
+      "file": "scripts/command_policy.py",
+      "find": "            if ((can_be(k, \".config\") and can_be(k + 1, \"gh\"))\n                    or (can_be(k, \"gh\") and can_be(k - 1, \".config\"))):\n                return True\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_glob_that_can_match_a_read_denied_folder"
+      ],
+      "why": "`~/.config/*/hosts.yml` reads the gh token file without naming its folder"
+    },
+    {
+      "id": "guard-folder-named-with-a-doubled-slash",
+      "file": "scripts/command_policy.py",
+      "find": "config/(?:\\.?/)*gh",
+      "replace": "config/gh",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_glob_that_can_match_a_read_denied_folder"
+      ],
+      "why": "`.config//gh` and `.config/./gh` are the read-denied folder to the system and another string to the rule"
+    },
+    {
+      "id": "guard-scanner-dollar-quote",
+      "file": "scripts/command_policy.py",
+      "find": "        elif c == \"$\" and text[i + 1:i + 2] == \"'\":\n            quote = \"$\"              # `$'...'`: its own state, `\\'` does not end it\n            i += 1\n",
+      "replace": "        elif False:\n            pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_dollar_quote_does_not_hide_a_glob"
+      ],
+      "why": "`$''.e*` is read as a word that starts with `$`, so the dot-glob behind it is not judged"
+    },
+    {
+      "id": "guard-env-example-ends-at-ascii-white-space",
+      "file": "scripts/command_policy.py",
+      "find": "    return nxt == \"\" or nxt in \" \\t\\n\\r\\x0b\\x0c;|&)<>`\"\n",
+      "replace": "    return nxt == \"\" or nxt.isspace() or nxt in \";|&)<>`\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_an_example_file_name_is_exact_to_the_last_character"
+      ],
+      "why": "a no-break space is part of the word to the shell, so a file whose name starts like the example file is read as the example"
+    },
+    {
+      "id": "guard-policy-failure-refuses-the-command",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything\n",
+      "replace": "    except CommandPolicyUnavailable as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_policy_that_fails_on_a_command_refuses_it"
+      ],
+      "why": "a bug in the policy ends the hook with exit 1, which the host reads as a broken hook and runs the command"
+    },
+    {
+      "id": "copilot-policy-failure-denies-the-command",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "    except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything\n",
+      "replace": "    except CommandPolicyUnavailable as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_copilot_denies_when_the_policy_fails_on_a_command"
+      ],
+      "why": "a bug in the policy ends the Copilot hook with a traceback and no decision"
+    },
+    {
+      "id": "evals-unmeasured-listed-case-is-not-a-known-miss",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    if rec[\"id\"] in known and not detail.startswith(_NOT_MEASURED):\n",
+      "replace": "    if rec[\"id\"] in known:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_listed_eval_case_that_was_not_measured_is_not_a_known_miss"
+      ],
+      "why": "a policy that crashes on every command passes the evals as the listed known misses"
+    },
+    {
+      "id": "read-rules-unjudged-carve-out-reopens",
+      "file": "scripts/host_sandbox.py",
+      "find": "            if carve:\n                carvable = False\n            continue\n",
+      "replace": "            continue\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_rule_the_reader_cannot_judge_counts_against_the_answer"
+      ],
+      "why": "a carve-out the reader cannot parse is dropped, and the doctor calls a secrets file denied that Claude Code may have reopened"
+    },
+    {
+      "id": "read-rules-wildcard-cap",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if body.count(\"*\") > _MAX_RULE_STARS:\n        raise ValueError(\"too many wildcards\")\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_rule_the_reader_cannot_judge_counts_against_the_answer"
+      ],
+      "why": "a deny rule with a dozen wildcards makes the doctor backtrack for seconds or minutes on one file name"
+    },
+    {
+      "id": "read-rules-bracket-is-a-glob-set",
+      "file": "scripts/host_sandbox.py",
+      "find": "        out.append(\"-\" if is_range else re.escape(ch))\n",
+      "replace": "        out.append(ch)\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_read_rules_are_read_as_globs_not_as_python_patterns"
+      ],
+      "why": "`[a&&b]` and `[!]a]` are read with Python's set syntax, which warns today and will mean something else later"
+    },
+    {
+      "id": "read-rules-double-star-crosses-a-line-break",
+      "file": "scripts/host_sandbox.py",
+      "find": "\"\".join(out), re.S)\n",
+      "replace": "\"\".join(out))\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_read_rules_are_read_as_globs_not_as_python_patterns"
+      ],
+      "why": "a file with a line break in its name falls outside a `**` deny rule and reads as not denied"
     }
   ]
 }

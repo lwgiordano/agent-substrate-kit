@@ -118,6 +118,151 @@ def effective(root: Path, home: Path | None = None) -> dict:
     return {"enabled": enabled, "strict": strict, "why": "", "open": open_by}
 
 
+# --- `Read(...)` deny rules, as Claude Code documents them ---
+
+ENV_EXAMPLE_NAMES = (".env.example", ".env.sample", ".env.template")
+
+
+_MAX_RULE_STARS = 12
+
+
+def _set_regex(inner: str) -> str:
+    """The inside of a glob bracket expression as a Python character set.
+    ValueError for one this reader does not understand (a POSIX class, or
+    nothing between the brackets)."""
+    negated = inner[:1] in ("!", "^")
+    body = inner[1:] if negated else inner
+    if not body or "[:" in body or "[." in body or "[=" in body:
+        raise ValueError("bracket expression")
+    out = []
+    for k, ch in enumerate(body):
+        # A `-` between two members is a range. Anywhere else, and next to
+        # another `-`, it is itself: Python reads `--` in a set as an operator.
+        is_range = (ch == "-" and 0 < k < len(body) - 1
+                    and body[k - 1] != "-" and body[k + 1] != "-")
+        out.append("-" if is_range else re.escape(ch))
+    return "[" + ("^" if negated else "") + "".join(out) + "]"
+
+
+def _rule_regex(pattern: str) -> re.Pattern | None:
+    """One rule pattern as a regex over a project-relative path, by the
+    gitignore rules: `*` and `?` stay inside one path part, `**` crosses
+    folders, a pattern with no `/` in it matches at any depth, and one with a
+    `/` (a leading `./` counts) is fixed to the project root. A trailing `/`
+    is dropped here; the caller matches such a pattern against folders only.
+    Case is compared as written.
+
+    None for an empty pattern, which matches nothing. ValueError for one that
+    cannot be judged here: a bracket expression Python cannot read, or more
+    `*` than a real rule has (each one multiplies the matching work)."""
+    body = (pattern[2:] if pattern.startswith("./") else pattern.lstrip("/")).rstrip("/")
+    body = re.sub(r"(?:\*\*/)+", "**/", body)        # `**/**/` says no more than `**/`
+    body = re.sub(r"\*{3,}", "**", body)
+    if not body:
+        return None
+    if body.count("*") > _MAX_RULE_STARS:
+        raise ValueError("too many wildcards")
+    anchored = pattern.startswith(("./", "/")) or "/" in body
+    out, i = [], 0
+    while i < len(body):
+        ch = body[i]
+        if body.startswith("**/", i):
+            out.append("(?:[^/]+/)*")
+            i += 3
+        elif body.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif ch == "*":
+            out.append("[^/]*")
+            i += 1
+        elif ch == "?":
+            out.append("[^/]")
+            i += 1
+        elif ch == "[":
+            # The first member may be `]` itself, after an optional `!` or `^`.
+            first = i + 1 + (body[i + 1:i + 2] in ("!", "^"))
+            close = body.find("]", first + 1)
+            if close < 0:
+                out.append(re.escape(ch))            # no closing bracket: a plain `[`
+                i += 1
+            else:
+                out.append(_set_regex(body[i + 1:close]))
+                i = close + 1
+        else:
+            out.append(re.escape(ch))
+            i += 1
+    try:
+        # DOTALL: a `**` crosses a line break in a file name like anything else.
+        return re.compile(("" if anchored else "(?:[^/]+/)*") + "".join(out), re.S)
+    except re.error as e:        # such as the range `[z-a]`
+        raise ValueError(str(e)) from e
+
+
+def read_denied(deny: list, rel: str) -> bool:
+    """Whether the `Read(...)` rules of one settings file's `permissions.deny`
+    list deny reading the project-relative file `rel`, by the rules Claude Code
+    documents: a rule that matches denies, and a later `Read(!pattern)` carves
+    what it matches back out of the `path` and `./path` rules before it. A
+    carve-out cannot reach a rule that starts with `/`, `//` or `~/`, and it
+    cannot reopen a file inside a folder that a rule denies as a whole.
+
+    This is the kit's reading of that documentation, kept in one place for the
+    doctor and the evals. It does not run Claude Code. Limits: a rule that
+    starts with `//` or `~/` names a place outside the project and is not
+    judged; `?` and `[...]` follow gitignore, which the documentation does not
+    spell out; case is compared as written; rules from other settings files
+    are not merged in. A rule this reader cannot judge (a POSIX class, a dozen
+    wildcards) counts against the answer: as a deny it denies nothing, as a
+    carve-out it reopens the file."""
+    rel = rel[2:] if rel.startswith("./") else rel
+    parts = rel.split("/")
+    folders = ["/".join(parts[:k]) for k in range(1, len(parts))]
+    fixed = carvable = False
+    for entry in deny:
+        if not isinstance(entry, str) or not (entry.startswith("Read(") and entry.endswith(")")):
+            continue
+        pattern = entry[5:-1]
+        carve = pattern.startswith("!")
+        if carve:
+            # Read relative to the project whatever prefix follows the `!`.
+            pattern = pattern[1:]
+            for prefix in ("//", "~/", "/"):
+                if pattern.startswith(prefix):
+                    pattern = "./" + pattern[len(prefix):]
+                    break
+        elif pattern.startswith(("//", "~/")):
+            continue
+        try:
+            rx = _rule_regex(pattern)
+        except ValueError:
+            # A rule that cannot be judged is read the careful way round: a deny
+            # as denying nothing, a carve-out as carving this file out.
+            if carve:
+                carvable = False
+            continue
+        if rx is None:
+            continue
+        in_folder = any(rx.fullmatch(f) for f in folders)
+        # `name/` matches a folder, and so what is in it, never a file of that name.
+        if not (in_folder or (rx.fullmatch(rel) and not pattern.endswith("/"))):
+            continue
+        if carve:
+            carvable = False
+        elif in_folder or pattern.endswith("/**") or pattern.startswith("/"):
+            fixed = True
+        else:
+            carvable = True
+    return fixed or carvable
+
+
+def env_files_left_readable(deny: list) -> list[str]:
+    """The secret `.env` names a deny list does not deny: none when it covers
+    `.env` and a suffixed file. A list that only carves (`Read(!.env)`) or
+    that carves the secret back out covers nothing, though it mentions it."""
+    return [name for name in (".env", ".env.local", ".env.production")
+            if not read_denied(deny, name)]
+
+
 _UNCHECKABLE = "*?[]{}$\x00"
 
 

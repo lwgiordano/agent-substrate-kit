@@ -404,8 +404,12 @@ def main() -> int:
         import subprocess
         r = subprocess.run([sys.executable, "-I", str(sbx_det), "--root", str(ROOT), "--json"],
                            capture_output=True, text=True, timeout=15)
-        if r.returncode == 2:  # invalid sandbox.json (bad enum / shape / not JSON)
-            print(f"check-substrate-config: invalid sandbox policy — {r.stderr.strip()}", file=sys.stderr)
+        # 0 = a backend resolved, 3 = none available. Anything else is a policy
+        # the detector refused (2) or could not read at all (a crash): both
+        # are an invalid policy, and a crash used to pass this check.
+        if r.returncode not in (0, 3):
+            why = (r.stderr.strip().splitlines() or ["the detector failed"])[-1]
+            print(f"check-substrate-config: invalid sandbox policy — {why}", file=sys.stderr)
             return 2
         if req_sb == "1" and r.returncode == 3:  # containment required but no backend present
             print("check-substrate-config: SUBSTRATE_SANDBOX required but no sandbox backend is "

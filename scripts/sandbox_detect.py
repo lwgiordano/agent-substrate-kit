@@ -108,6 +108,12 @@ def _load_config(root: Path) -> dict:
         if k not in _DEFAULTS:
             raise ValueError(f"sandbox.json: unknown key {k!r}")
         cfg[k] = v
+    # A name is a string before it is looked up: a list or an object here is
+    # unhashable, and the set test below would raise TypeError, which no caller
+    # reads as an invalid policy.
+    for key in ("backend", "network", "write_scope"):
+        if not isinstance(cfg[key], str):
+            raise ValueError(f"sandbox.json: {key} must be a string")
     if cfg["backend"] not in _BACKENDS:
         raise ValueError(f"sandbox.json: invalid backend {cfg['backend']!r} (allowed: {sorted(_BACKENDS)})")
     if cfg["network"] not in _NETWORK:
@@ -122,7 +128,7 @@ def _load_config(root: Path) -> dict:
     if cfg["env"] is not None and env is None:
         raise ValueError("sandbox.json: env must be an object")
     cfg["env"] = {**_DEFAULT_ENV, **(env or {})}
-    if cfg["env"]["mode"] not in {"allowlist", "inherit"}:
+    if not isinstance(cfg["env"]["mode"], str) or cfg["env"]["mode"] not in {"allowlist", "inherit"}:
         raise ValueError("sandbox.json: env.mode must be 'allowlist' or 'inherit'")
     for k2 in ("allow", "deny_patterns"):
         if not isinstance(cfg["env"][k2], list) or not all(isinstance(x, str) for x in cfg["env"][k2]):
@@ -233,6 +239,10 @@ def main(argv: list[str]) -> int:
         res = _resolution(root)
     except ValueError as e:
         print(f"sandbox-detect: BLOCK — {e}", file=sys.stderr)
+        return 2
+    except Exception as e:  # noqa: BLE001 - a policy that cannot be read is a refusal, never a traceback
+        print(f"sandbox-detect: BLOCK — the sandbox policy could not be read ({type(e).__name__}: {e})",
+              file=sys.stderr)
         return 2
     if "--backend" in argv:
         print(res["backend"])

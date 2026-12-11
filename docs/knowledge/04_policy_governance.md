@@ -8,7 +8,7 @@ asserts:
   - scripts/edit_presence.py::SUBSTRATE_EDIT_PRESENCE_MINUTES
   - templates/claude/settings.json.template::edit_presence.py
   - scripts/check_exfil_guard.py::_first("allowUnsandboxedCommands") is False
-last_human_reviewed: 2026-12-09
+last_human_reviewed: 2026-12-11
 covers:
   - manage.sh
   - scripts/_substrate_config.sh
@@ -55,7 +55,7 @@ standard-then-strict read as base-tier, prefix matching let
 `SUBSTRATE_PROFILE_OLD=` answer, substring matching read "not strict yet" as
 strict, and `str.splitlines()` broke on VT/FF/GS where `while IFS= read -r` does
 not, so an assignment hidden after a control character inside a shell COMMENT won.
-Four separate readers carried some version of this. Whoever splits the text
+Whoever splits the text
 decides the semantics, so the canonical parser takes RAW config text, never
 pre-split lines. The WRITERS mirror the same rule from the other side: they
 rewrite every assignment, because rewriting only the first leaves a later
@@ -73,16 +73,21 @@ the validator saw as one harmless word could run in the shell as a download
 piped into a shell.
 
 `command_policy.looks_dangerous_command` is the shared policy seam for configured
-and interactive shell checks. The policy blocks destructive filesystem forms,
-credential or environment disclosure, dangerous Git history changes, upload or
-exfiltration patterns, and command constructions the strict profile cannot prove
-safe. Structural integrity checks pin the policy's regex and AST shape so a
-compile-clean allow-all replacement does not pass.
+and interactive shell checks. It blocks credential or environment disclosure,
+upload or exfiltration patterns, and constructions the strict profile cannot
+prove safe. Integrity checks pin its regexes and source, so an allow-all
+replacement fails.
+
+Secret files (dotenv, `.envrc`, SSH private keys, keystores, `.netrc`, AWS
+credentials) are refused when a command reads, loads, archives, stages,
+copies or runs one, names one by wildcard, or searches its directory with a
+recursive `grep` or an unrestricted `rg`/`ag` (`-uu`); a search too large to
+look at is refused. `.env.example`, a copy's destination and `--exclude`
+pass. `.pem` is not matched; the host sandbox's read-deny list is.
 
 Claude, Codex, and Copilot adapters normalize their host payloads into the same
 decision. Malformed or missing shell payloads fail closed when containment is
-required. Hook smoke tests exercise denial behavior rather than checking only
-that a script parses. A runner that times out stops its process group before
+required. Hook smoke tests exercise denial, not only parsing. A runner that times out stops its process group before
 it kills it, as the [receipt](11_receipts_projects.md) timeout does: on macOS a
 group signal lands member by member, and a stopped parent cannot act between
 a child's kill and its own. A scan of `scripts/` fails on any group kill that
@@ -112,8 +117,8 @@ context size and truncation, and lessons never injected once five session
 starts are in the window. It re-checks every field it reads and shows only rule
 names a hook writes (the policy's reasons, read from `command_policy.py`, plus
 the hooks' fixed names); any other reads as unrecognized, so no free text from
-the log reaches an agent reading the report. It measures and changes nothing; a
-prune is a reviewed change.
+the log reaches an agent reading the report. It changes nothing; a prune is a
+reviewed change.
 
 ## Edit presence
 

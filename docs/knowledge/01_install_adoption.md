@@ -123,7 +123,10 @@ an entry or reopens a retry. The strict profile, or `--strict`, also sets
 `--write` reads the settings back as `--check` does and exits 1 when the block
 is in the file and the sandbox is still off (the user's own settings say so)
 or not strict where strict was asked for (an `excludedCommands` entry is kept
-by the merge). `--allow-write` judges a path by where it leads: `~` is
+by the merge). Both also exit 1 when this machine lacks the sandbox tool
+(bubblewrap, or Seatbelt on macOS), and list entries already in a settings
+file that the checks below would refuse; under strict those fail too.
+`--allow-write` judges a path by where it leads: `~` is
 expanded, links are followed before `..` is applied, and a leading `/` is read
 as the disk root, the project and the settings folder in turn. It refuses the
 disk root, the home folder and anything above it, anything above the project,

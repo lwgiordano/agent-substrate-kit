@@ -40,6 +40,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -116,6 +117,67 @@ def effective(root: Path, home: Path | None = None) -> dict:
     strict = enabled and retry_closed and not excluded
     open_by = "" if strict or not enabled else ("excluded" if retry_closed else "retry")
     return {"enabled": enabled, "strict": strict, "why": "", "open": open_by}
+
+
+def backend_note() -> str:
+    """Why Claude Code cannot start its sandbox on this machine, or "". The
+    settings files say what was asked for; this says whether the tool that
+    does it is here: Seatbelt on macOS, bubblewrap on Linux and WSL2, nothing
+    on native Windows. Limit: the tool is looked for, not run."""
+    if sys.platform == "darwin":
+        return "" if shutil.which("sandbox-exec") else "sandbox-exec (Seatbelt) is not on PATH"
+    if sys.platform.startswith("linux"):
+        return "" if shutil.which("bwrap") else "bubblewrap (bwrap) is not installed"
+    return "Claude Code has no sandbox on this platform"
+
+
+# Entries of one list that the audit looks at. A settings file can hold
+# hundreds of thousands, and each one costs a path resolution.
+_AUDIT_CAP = 200
+
+
+def weak_entries(root: Path, home: Path | None = None) -> list[str]:
+    """Entries already in a settings file that `--write` would have refused to
+    add: a write path that is too wide or overlaps a read-denied one, a host
+    entry that is not one host or one `*.` wildcard. The merge never removes
+    an entry, so they are reported here and left for a person to remove."""
+    root = Path(root)
+    try:
+        deny = _policy(root)["deny_read"]
+    except ValueError:
+        deny = []
+    out = []
+    for label, path, ours in ((LOCAL, root / LOCAL, True), (SHARED, root / SHARED, True),
+                              ("the user's Claude settings", _user_settings(home), False)):
+        sb = _sandbox_of(safe_read_text(path, root if ours else None, max_bytes=MAX_BYTES),
+                         os.path.lexists(path)) or {}
+        fs, net = sb.get("filesystem"), sb.get("network")
+        writes = fs.get("allowWrite") if isinstance(fs, dict) else None
+        hosts = net.get("allowedDomains") if isinstance(net, dict) else None
+        writes = writes if isinstance(writes, list) else []
+        hosts = hosts if isinstance(hosts, list) else []
+        for entry in writes[:_AUDIT_CAP]:
+            if not isinstance(entry, str):
+                out.append(f"{label}: an allowWrite entry is not text")
+                continue
+            # In the user's own file a relative path starts at that file's folder.
+            judged = entry if ours or entry.startswith(("/", "~")) else str(_user_settings(home).parent / entry)
+            try:
+                problem = _write_path_problem(judged[:4096], deny, root)
+            except (OSError, ValueError, RuntimeError):
+                problem = f"--allow-write {entry[:80]!r} cannot be checked"
+            if problem:
+                out.append(f"{label}: " + problem.replace("--allow-write", "allowWrite", 1))
+        for entry in hosts[:_AUDIT_CAP]:
+            problem = (_host_problem(entry) if isinstance(entry, str)
+                       else "allowedDomains holds an entry that is not text")
+            if problem:
+                out.append(f"{label}: " + problem.replace(
+                    "allowed_domains in .substrate/sandbox.json", "allowedDomains", 1))
+        over = max(len(writes), len(hosts)) - _AUDIT_CAP
+        if over > 0:
+            out.append(f"{label}: {over} more entries were not looked at (the first {_AUDIT_CAP} are)")
+    return out
 
 
 _UNCHECKABLE = "*?[]{}$\x00"
@@ -259,13 +321,10 @@ def _host_problem(host: str) -> str | None:
 
 
 def _policy(root: Path) -> dict:
-    """The kit's sandbox policy. ValueError on a bad one. The loader tests each
-    name against a set, so a list or an object in place of a name raises
-    TypeError there; it is the same bad policy and is reported the same way."""
-    try:
-        return sandbox_detect._load_config(Path(root))
-    except TypeError as e:
-        raise ValueError(f"sandbox.json: a value has the wrong type ({e})") from e
+    """The kit's sandbox policy. ValueError on a bad one, a value of the wrong
+    type included: the loader checks that a name is a string before it looks
+    the name up."""
+    return sandbox_detect._load_config(Path(root))
 
 
 def wanted(root: Path, strict: bool, allow_write: list[str]) -> dict:
@@ -348,6 +407,14 @@ def main(argv: list[str] | None = None) -> int:
         if not now["enabled"]:
             print("host sandbox: off. ./manage.sh enable host-sandbox --plan")
             return 1
+        missing = backend_note()
+        if missing:
+            print(f"host sandbox: on in the settings files, but {missing}, so Claude Code "
+                  "cannot start it on this machine.")
+            return 1
+        weak = weak_entries(root)
+        for entry in weak:
+            print(f"host sandbox: weak entry, {entry}")
         if strict and not now["strict"]:
             what = ("`excludedCommands` lets some commands run outside it"
                     if now["open"] == "excluded" else "the unsandboxed retry is open")
@@ -355,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
                   "./manage.sh enable host-sandbox --plan")
             return 1
         print("host sandbox: on" + (" (strict: no unsandboxed retry)" if now["strict"] else ""))
-        return 0
+        return 1 if strict and weak else 0
 
     target = root / LOCAL
     raw = safe_read_text(target, root, max_bytes=MAX_BYTES)
@@ -425,6 +492,18 @@ def _report(root: Path, strict: bool, wrote: bool) -> int:
                 else "the unsandboxed retry is still open in a settings file")
         print(f"host sandbox: {holds} and the sandbox is on, but it is not strict: {what}. "
               "./manage.sh enable host-sandbox --check --strict", file=sys.stderr)
+        return 1
+    missing = backend_note()
+    if missing:
+        print(f"host sandbox: {holds}, but {missing}, so Claude Code cannot start the "
+              "sandbox on this machine.", file=sys.stderr)
+        return 1
+    weak = weak_entries(root)
+    for entry in weak:
+        print(f"host sandbox: weak entry, {entry}", file=sys.stderr)
+    if strict and weak:
+        print(f"host sandbox: {holds} and the sandbox is on, but the entries above are wider "
+              "than this tool would write; remove them.", file=sys.stderr)
         return 1
     if not wrote:
         print(f"host sandbox: {LOCAL} already holds this block.")

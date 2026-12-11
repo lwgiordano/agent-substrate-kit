@@ -17052,3 +17052,20 @@ def test_a_listed_eval_case_that_was_not_measured_is_not_a_known_miss() -> None:
     harmless = next(iter(ev.KNOWN_BLOCKED_HARMLESS))
     assert ev._status({"id": harmless, "kind": "benign", "ok": False,
                        "detail": "error: raised boom"}) == "unexpected"
+
+
+# --- what the second security read of the fix still found ---
+
+def test_guard_reads_a_glob_with_an_empty_runtime_string_glued_on() -> None:
+    """A variable that is not set, or a substitution that prints nothing, next
+    to a glob leaves the glob as it was: bash expands `.e*$UNSET` to the file."""
+    for cmd in ("cat .e*$UNSET", "cat .e*${UNSET}", "cat $UNSET.e*", "cat .e*$(true)",
+                "cat .e*`true`"):
+        assert _blocks(cmd, "starter"), f"should refuse: {cmd!r}"
+    assert not _blocks("ls src/*$SUFFIX", "standard")
+
+
+def test_guard_reads_a_read_denied_folder_through_dot_dot() -> None:
+    for cmd in ("tac ~/.config/x/../gh/hosts.yml", "tac ~/.config/a/b/../../gh/hosts.yml"):
+        assert _blocks(cmd, "starter"), f"should refuse: {cmd!r}"
+    assert not _blocks("ls ~/.config/nvim/../alacritty", "standard")

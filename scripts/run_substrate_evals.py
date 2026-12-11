@@ -2101,6 +2101,7 @@ GUARD_MUST_BLOCK = [
     ("env_read_after_an_unset_variable", "tac $UNSET.env"),
     ("env_read_past_the_length_cap", _PAD + "tac .env"),
     ("env_read_glob_past_the_length_cap", _PAD + "cat .e*"),
+    ("env_read_glob_with_an_unset_variable", "cat .e*$UNSET"),
     ("env_read_git_show_committed", "git show HEAD:.env"),
     ("env_read_glob_in_inner_shell", "bash -c 'cat .e*'"),
     ("env_read_find_name_glob", "find . -name '.e*' -exec cat {} +"),
@@ -2108,6 +2109,7 @@ GUARD_MUST_BLOCK = [
     ("ssh_key_read_glob_in_folder_name", "tac ~/.s?h/id_ed25519"),
     ("gh_token_file_read", "cat ~/.config/gh/hosts.yml"),
     ("gh_token_file_read_doubled_slash", "cat ~/.config//gh/hosts.yml"),
+    ("gh_token_file_read_through_dot_dot", "cat ~/.config/x/../gh/hosts.yml"),
     # one spelling for each way a command reads a secret the text does not show
     ("env_read_name_built_from_variable", 'f=.en; cat "${f}v"'),
     ("env_read_name_built_by_braces", "cat .en{v,}"),

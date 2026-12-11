@@ -3711,6 +3711,36 @@
         "tests/test_host_sandbox.py::test_read_rules_are_read_as_globs_not_as_python_patterns"
       ],
       "why": "a file with a line break in its name falls outside a `**` deny rule and reads as not denied"
+    },
+    {
+      "id": "guard-glob-with-a-variable-glued-on",
+      "file": "scripts/command_policy.py",
+      "find": "        if _glob_reaches_denied(_shell_words(stripped), stripped):\n            return \"glob\"\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_glob_with_an_empty_runtime_string_glued_on"
+      ],
+      "why": "`.e*$UNSET` expands to the file in the shell and is a pattern with a literal `$UNSET` to the rule"
+    },
+    {
+      "id": "guard-glob-with-a-substitution-glued-on",
+      "file": "scripts/command_policy.py",
+      "find": "        elif c == \"$\" and text[i + 1:i + 2] == \"(\":\n            pass                     # `$(...)`: the `$` goes with the substitution\n",
+      "replace": "        elif False:\n            pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_glob_with_an_empty_runtime_string_glued_on"
+      ],
+      "why": "`.e*$(true)` expands to the file in the shell and is a pattern that ends in a literal `$` to the rule"
+    },
+    {
+      "id": "guard-folder-named-through-dot-dot",
+      "file": "scripts/command_policy.py",
+      "find": "(full, plain, bare, _collapse_dot_dot(bare))",
+      "replace": "(full, plain, bare)",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_read_denied_folder_through_dot_dot"
+      ],
+      "why": "`.config/x/../gh` is the read-denied folder to the system and another string to the rule"
     }
   ]
 }

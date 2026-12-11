@@ -175,6 +175,8 @@ _DENIED_FOLDER = re.compile(
 # `$UNSET.env` is `.env` once the shell has put nothing in place of the
 # variable, so the names are also looked for with variable references removed.
 _VARIABLE_REF = re.compile(r"\$\{[^}\n]{0,200}\}|\$\w+")
+# One `/name/..` step in a path (`.config/x/../gh` is `.config/gh`).
+_DOT_DOT_STEP = re.compile(r"/[^/\s]+/\.\.(?=/)")
 # A glob is judged against `.env` and the suffixes projects use. Limit: a
 # suffix that is not listed here is reached only by a pattern that also matches
 # one that is.
@@ -552,6 +554,8 @@ def _shell_words(text: str) -> list[tuple[str, str]]:
             i += 1
         elif c == "$" and text[i + 1:i + 2] == '"':
             pass                     # `$"..."`: the `$` belongs to the quote
+        elif c == "$" and text[i + 1:i + 2] == "(":
+            pass                     # `$(...)`: the `$` goes with the substitution
         elif c == "#" and not cur:
             eol = text.find("\n", i)
             eol = n if eol < 0 else eol
@@ -651,6 +655,18 @@ def _glob_reaches_denied(words: list[tuple[str, str]], text: str) -> bool:
     return False
 
 
+def _collapse_dot_dot(text: str) -> str:
+    """The text with each `name/..` step taken out, a few levels deep, so that
+    `.config/x/../gh` reads as the folder it is. Where `x` is a link the system
+    may land elsewhere; for a refusal the plain reading is the careful one."""
+    for _ in range(8):
+        shorter = _DOT_DOT_STEP.sub("", text)
+        if shorter == text:
+            break
+        text = shorter
+    return text
+
+
 def _read_denied(full: str, readme_copy: bool) -> str:
     """"file", "folder" or "glob" when the command names a path the kit denies
     reading, or holds a glob that can reach one; "long" when it is too long for
@@ -672,13 +688,18 @@ def _read_denied(full: str, readme_copy: bool) -> str:
                             or _names_env_file(plain)
                             or _names_env_file(bare)):
         return "file"
-    if any(_DENIED_FOLDER.search(t) for t in (full, plain, bare)):
+    if any(_DENIED_FOLDER.search(t) for t in (full, plain, bare, _collapse_dot_dot(bare))):
         return "folder"
     if len(full) > _MAX_GLOB_SCAN:
         return "long"
     words = _shell_words(full)
     if _glob_reaches_denied(words, full):
         return "glob"
+    if "$" in full:
+        # `.e*$UNSET` is `.e*` once the shell has put nothing in place of the variable.
+        stripped = _VARIABLE_REF.sub("", full)
+        if _glob_reaches_denied(_shell_words(stripped), stripped):
+            return "glob"
     if _INNER_SHELL.search(full):
         inner = " ".join(w for w, _ in words)
         if _glob_reaches_denied(_shell_words(inner), inner):

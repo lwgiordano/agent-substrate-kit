@@ -38,7 +38,8 @@ other rules. It reads the text three ways: as written, with every quote
 character and backslash deleted (`.e""nv`, `.e$'n'v`), and with variable
 references removed as well (`$UNSET.env`), because the shell joins each of
 those into the name before the reader runs. A folder is the same folder with a
-doubled slash or a `./` in it (`.config//gh`).
+doubled slash, a `./` or a `name/..` step in it (`.config//gh`,
+`.config/x/../gh`).
 
 A glob that can match one of those names is refused too (`cat .e*`, `ls .*`,
 `~/.s?h/id`, `~/.config/*/hosts.yml`), judged as the shell would expand it. A
@@ -90,7 +91,9 @@ file behind it.
 
 The named-path rule also stops `test -f .env`, `echo .env >> .gitignore` and a
 commit message that mentions the file. The refusal says what to do instead: a
-file tool, or `git commit -F`. `env | ...` stays refused whatever the pipeline
+file tool, or `git commit -F`. A dot-glob that can match a read-denied name is
+refused whatever it was meant for: `ls -d .*`, `ls .a*` (it matches `.aws`),
+`ls .s*`, `ls ~/.config/*`. `env | ...` stays refused whatever the pipeline
 keeps, because `cut -d= -f1` still prints the later lines of a value that spans
 lines; `compgen -e` lists names alone. The evals list these as blocked by design
 (`KNOWN_BLOCKED_HARMLESS`). A configured `LINT_CMD`, `TYPECHECK_CMD` or

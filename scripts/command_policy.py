@@ -388,6 +388,8 @@ def _secret_file_under(top: str, excludes: list, includes: list, budget: list) -
     cover; False when none does. `budget` is the number of files and
     directories the whole command may still look at, shared by every operand.
     None when it ran out first: what was not looked at is not known to be safe."""
+    if budget[0] < 0:
+        return None  # spent by an earlier search: not one more directory is listed
     depth0 = top.rstrip(os.sep).count(os.sep)
     for dirpath, dirnames, filenames in os.walk(top):
         budget[0] -= 1 + len(filenames)
@@ -403,39 +405,92 @@ def _secret_file_under(top: str, excludes: list, includes: list, budget: list) -
     return False
 
 
+def _listing(path: str, seen: dict) -> tuple:
+    """(entries, complete) for a directory: up to _LIST_CAP pairs of (name, is
+    a directory), and whether that was all of them. Listed once per command.
+    A directory that cannot be listed is empty, and an entry that cannot be
+    told apart is not a directory."""
+    if ("ls", path) not in seen:
+        entries, complete = [], True
+        try:
+            with os.scandir(path) as found:
+                for entry in found:
+                    if len(entries) >= _LIST_CAP:
+                        complete = False
+                        break
+                    try:
+                        is_dir = entry.is_dir()
+                    except OSError:
+                        is_dir = False
+                    entries.append((entry.name, is_dir))
+        except (OSError, ValueError):
+            entries, complete = [], True
+        seen[("ls", path)] = (entries, complete)
+    return seen[("ls", path)]
+
+
+def _wildcard_paths(named: str, cwd: str, seen: dict) -> list:
+    """What a wildcard operand matches, one path component at a time, as
+    (real path, is a directory) pairs; the files it matches are told by one
+    pair. `*/src` is the `src` of each directory there, not the directory the
+    command runs in.
+
+    The work is bounded for a whole command: 16 wildcard operands and 64
+    directory listings, and 64 directories matched by one component. Past a
+    bound, the directory in front of the first wildcard stands for every
+    match: it holds them all."""
+    parts = named.split("/")
+    first = next(n for n, part in enumerate(parts) if any(ch in part for ch in "*?["))
+    front = "/".join(parts[:first]) or ("/" if named.startswith("/") else ".")
+    front = os.path.realpath(os.path.join(cwd, front))
+    whole = [(front, True)] if os.path.isdir(front) else []
+    seen["wildcards"] = seen.get("wildcards", 0) + 1
+    if seen["wildcards"] > 16:
+        return whole
+    paths, rest = [front], [part for part in parts[first:] if part]
+    for n, part in enumerate(rest):
+        last, step, a_file = n == len(rest) - 1, [], False
+        if not any(ch in part for ch in "*?["):
+            step = [os.path.join(path, part) for path in paths]
+        elif len(part) > 256:
+            return whole
+        else:
+            for path in paths:
+                seen["listings"] = seen.get("listings", 0) + 1
+                if seen["listings"] > 64:
+                    return whole
+                entries, complete = _listing(path, seen)
+                if not complete:
+                    return whole
+                for name, is_dir in entries:
+                    if name.startswith(".") and not part.startswith("."):
+                        continue  # a shell wildcard does not match a leading dot
+                    if (is_dir or last) and fnmatch.fnmatchcase(name, part):
+                        if is_dir:
+                            step.append(os.path.join(path, name))
+                        else:
+                            a_file = True
+        if len(step) > 64:
+            return whole
+        paths = step
+    out = [(real, os.path.isdir(real)) for real in map(os.path.realpath, paths) if os.path.exists(real)]
+    return out + [(front, False)] if a_file else out
+
+
 def _operand_paths(op: str, cwd: str, seen: dict) -> list:
     """What an operand names that is there, as (real path, is a directory):
-    the path itself, or what its wildcard matches in the directory that holds
-    it. A wildcard further up the path is not expanded; the directory in front
-    of it is taken, which holds every match. Nothing here raises."""
+    the path itself, or what its wildcard matches. Nothing here raises."""
     if ("op", op) in seen:
         return seen[("op", op)]
     out = []
     try:
         named = os.path.expanduser(op)
-        base, pat = os.path.split(named)
-        if not any(ch in named for ch in "*?["):
+        if any(ch in named for ch in "*?["):
+            out = _wildcard_paths(named, cwd, seen)
+        else:
             real = os.path.realpath(os.path.join(cwd, named))
             if os.path.exists(real):
                 out.append((real, os.path.isdir(real)))
-        elif not pat or any(ch in base for ch in "*?["):
-            head = named
-            while any(ch in head for ch in "*?["):
-                head = os.path.dirname(head.rstrip("/"))
-            real = os.path.realpath(os.path.join(cwd, head))
-            if os.path.isdir(real):
-                out.append((real, True))
-        else:
-            with os.scandir(os.path.join(cwd, base)) as entries:
-                for n, entry in enumerate(entries):
-                    if n >= _LIST_CAP or len(pat) > 256:
-                        # Too many to match one by one: the directory holds them all.
-                        out = [(os.path.realpath(os.path.join(cwd, base)), True)]
-                        break
-                    if entry.name.startswith(".") and not pat.startswith("."):
-                        continue  # a shell wildcard does not match a leading dot
-                    if fnmatch.fnmatchcase(entry.name, pat):
-                        out.append((os.path.realpath(entry.path), entry.is_dir()))
     except (OSError, ValueError):
         out = []
     seen[("op", op)] = out

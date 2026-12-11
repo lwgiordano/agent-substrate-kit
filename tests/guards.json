@@ -3847,16 +3847,6 @@
       "why": "in `grep -r K > out.txt` the file the output goes to is read as the place to search"
     },
     {
-      "id": "policy-search-wildcard-operand-is-matched",
-      "file": "scripts/command_policy.py",
-      "find": "                    if fnmatch.fnmatchcase(entry.name, pat):\n                        out.append((os.path.realpath(entry.path), entry.is_dir()))\n",
-      "replace": "                    if False:\n                        out.append((os.path.realpath(entry.path), entry.is_dir()))\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
-      ],
-      "why": "`grep -rn K n*` names the directory that holds the .env by a wildcard and passes"
-    },
-    {
       "id": "policy-rg-unknown-option-falls-back-to-the-directory",
       "file": "scripts/command_policy.py",
       "find": "    if not found and or_cwd:\n",
@@ -3927,16 +3917,6 @@
       "why": "a 16 KB --exclude pattern takes over two seconds to compile"
     },
     {
-      "id": "policy-long-wildcard-operand-is-not-compiled",
-      "file": "scripts/command_policy.py",
-      "find": "                    if n >= _LIST_CAP or len(pat) > 256:\n",
-      "replace": "                    if n >= _LIST_CAP:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_a_pattern_longer_than_a_file_name_is_not_compiled"
-      ],
-      "why": "a 16 KB wildcard operand takes over two seconds to compile"
-    },
-    {
       "id": "policy-secret-file-past-the-length-cap",
       "file": "scripts/command_policy.py",
       "find": "        if _SECRET_FILE.search(cmd, _MAX_CMD_LEN - 64):\n",
@@ -3945,6 +3925,66 @@
         "tests/test_hook_scripts.py::test_a_secret_file_named_past_the_length_cap_is_refused"
       ],
       "why": "16,000 characters of padding in front of `cat .env` put the read past what the guard judges, and it passes"
+    },
+    {
+      "id": "policy-search-wildcard-operand-is-matched",
+      "file": "scripts/command_policy.py",
+      "find": "                    if (is_dir or last) and fnmatch.fnmatchcase(name, part):\n",
+      "replace": "                    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "`grep -rn K n*` names the directory that holds the .env by a wildcard and passes"
+    },
+    {
+      "id": "policy-long-wildcard-operand-is-not-compiled",
+      "file": "scripts/command_policy.py",
+      "find": "        elif len(part) > 256:\n            return whole\n",
+      "replace": "        elif False:\n            return whole\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_pattern_longer_than_a_file_name_is_not_compiled"
+      ],
+      "why": "a 16 KB wildcard operand takes over two seconds to compile"
+    },
+    {
+      "id": "policy-wildcard-in-a-middle-component-is-matched-there",
+      "file": "scripts/command_policy.py",
+      "find": "            step = [os.path.join(path, part) for path in paths]\n",
+      "replace": "            return whole\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_wildcard_in_a_middle_component_is_matched_there"
+      ],
+      "why": "`grep -rn foo */src` is refused in every project with a dotenv file at its root, which `*/src` cannot reach"
+    },
+    {
+      "id": "policy-wildcard-operands-are-bounded",
+      "file": "scripts/command_policy.py",
+      "find": "    if seen[\"wildcards\"] > 16:\n        return whole\n",
+      "replace": "    if False:\n        return whole\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_wildcard_operands_are_matched_within_bounds"
+      ],
+      "why": "3,900 wildcard operands in a directory of 5,000 files take ten seconds to judge, the hook's whole allowance"
+    },
+    {
+      "id": "policy-wildcard-listings-are-bounded",
+      "file": "scripts/command_policy.py",
+      "find": "                if seen[\"listings\"] > 64:\n                    return whole\n",
+      "replace": "                if False:\n                    return whole\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_wildcard_operands_are_matched_within_bounds"
+      ],
+      "why": "a few operands with a wildcard in two components list hundreds of directories"
+    },
+    {
+      "id": "policy-spent-budget-lists-nothing-more",
+      "file": "scripts/command_policy.py",
+      "find": "    if budget[0] < 0:\n        return None  # spent by an earlier search: not one more directory is listed\n",
+      "replace": "    if False:\n        return None\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_spent_budget_lists_no_more_directories"
+      ],
+      "why": "900 searches after the budget is spent each list a large directory in full: 16 seconds for one command"
     }
   ]
 }

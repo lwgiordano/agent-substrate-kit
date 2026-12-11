@@ -17134,6 +17134,91 @@ def test_padding_with_one_kind_of_word_does_not_hide_another(tmp_path) -> None:
         assert _verdict(cmd, root), cmd[:20]
 
 
+def test_a_wildcard_in_a_middle_component_is_matched_there(tmp_path) -> None:
+    """`*/src` is the `src` of each directory there. Taking the directory in
+    front of the wildcard instead refused every such search in a project with
+    a dotenv file at its root, which `*/src` cannot reach."""
+    root = _dotenv_project(tmp_path)
+    for path in ("app/src", "pkg/a/src", "pkg/b/src"):
+        (root / path).mkdir(parents=True)
+    (root / "pkg" / "a" / "src" / "x.ts").touch()
+    why = "recursive grep over a directory that holds a secret file (use git grep or rg, or add --exclude)"
+    for cmd in ("grep -rn foo */src", "grep -rn foo pkg/*/src", "grep -rn foo ./pkg/*/src",
+                "grep -rn foo pkg/*/src/*.ts", "grep -rn foo p*/*/src", "rg -uu foo pkg/*/src",
+                "grep -rn foo */no-such-dir"):
+        assert _verdict(cmd, root) is None, cmd
+    for cmd in ("grep -rn foo */deep", "grep -rn foo n*/d*", "grep -rn foo ./*/deep/"):
+        assert _verdict(cmd, root) == why, cmd
+    (root / "pkg" / "b" / "src" / ".env").write_text("K=v\n", encoding="utf-8")
+    assert _verdict("grep -rn foo pkg/*/src", root) == why
+    assert _verdict("grep -rn foo pkg/a*/src", root) is None
+
+
+def test_wildcard_operands_are_matched_within_bounds(tmp_path, monkeypatch) -> None:
+    """Each wildcard operand lists a directory and matches every name in it.
+    3,900 of them in a directory of 5,000 files took ten seconds, the hook's
+    whole allowance. Sixteen are matched and 64 listings made for a command;
+    past that the directory in front of the wildcard stands for its matches."""
+    cp = sys.modules[_guard._looks_dangerous.__module__]
+    root = tmp_path / "w"
+    for n in range(20):
+        (root / f"d{n:02d}" / "s").mkdir(parents=True)
+    listings = [0]
+    real = cp._listing
+
+    def counting(path, seen):
+        listings[0] += 1
+        return real(path, seen)
+
+    monkeypatch.setattr(cp, "_listing", counting)
+    assert _verdict("grep -rn K " + " ".join(f"d{n:03d}*" for n in range(200)), root) is None
+    assert listings[0] == 16, listings[0]
+    listings[0] = 0
+    two_levels = ["d*/s*", "d?*/s*", "d*?/s*", "d??/s*", "d[01]*/s*", "?*/s*", "*/s*", "d*/?"]
+    assert _verdict("grep -rn K " + " ".join(two_levels), root) is None  # 21 listings each, unbounded
+    assert listings[0] == 64, listings[0]
+    # Past the bound the directory in front is searched, so nothing passes unseen.
+    (root / "d19" / ".env").write_text("K=v\n", encoding="utf-8")
+    assert _verdict("grep -rn K " + " ".join(f"x{n}*" for n in range(40)), root)
+
+
+def test_an_entry_whose_type_cannot_be_read_does_not_hide_the_others(monkeypatch) -> None:
+    """One entry that raises when asked whether it is a directory (a link
+    loop) used to end the listing, and with it every match of the wildcard."""
+    cp = sys.modules[_guard._looks_dangerous.__module__]
+
+    class Entry:
+        def __init__(self, name, broken=False):
+            self.name, self.broken = name, broken
+
+        def is_dir(self):
+            if self.broken:
+                raise OSError("too many levels of symbolic links")
+            return True
+
+    class Scan(list):
+        def __enter__(self):
+            return iter(self)
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(cp.os, "scandir", lambda path: Scan([Entry("loop", broken=True), Entry("nested")]))
+    assert cp._listing("/anywhere", {}) == ([("loop", False), ("nested", True)], True)
+
+
+def test_a_spent_budget_lists_no_more_directories(tmp_path, monkeypatch) -> None:
+    """Once the look at the files has run out, every further search of the
+    command used to list its directory in full before saying so."""
+    cp = sys.modules[_guard._looks_dangerous.__module__]
+
+    def listed(*args, **kwargs):
+        raise AssertionError("a directory was listed after the budget was spent")
+
+    monkeypatch.setattr(cp.os, "walk", listed)
+    assert cp._secret_file_under(str(tmp_path), [], [], [-1]) is None
+
+
 def test_a_secret_file_named_past_the_length_cap_is_refused() -> None:
     """Outside strict a command is judged on its first 16,000 characters. A
     read of a dotenv file placed after that much padding passed unjudged."""

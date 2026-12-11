@@ -4,7 +4,7 @@ severity: high
 caught_by: operator
 related_commits:
   - 556bc98 (a read-denied path is refused by name; every spelling is an eval case)
-  - WORKING (three gaps from the second security read)
+  - 7b70c48 (three gaps from the second security read)
 gates_added:
   - tests/test_hook_scripts.py::test_guard_refuses_a_named_env_file_whatever_the_verb
   - tests/test_hook_scripts.py::test_guard_refuses_a_glob_that_can_match_the_env_file

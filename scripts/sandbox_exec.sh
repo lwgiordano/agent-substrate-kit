@@ -43,8 +43,15 @@ _resolve_backend() { "$_PY" -I "$_ROOT/scripts/sandbox_detect.py" --root "$_ROOT
 # vars + the sandbox marker. mode=inherit → no scrub, just mark.
 _build_env() {
   _ENVP=()
-  local names n v
-  names="$("$_PY" -I "$_ROOT/scripts/sandbox_detect.py" --root "$_ROOT" --emit-env-names 2>/dev/null || echo "__INHERIT__")"
+  local names n v rc=0
+  # FAIL CLOSED: only the detector's own answer may mean "inherit". A detector
+  # that fails here used to fall back to it, which ran the command with the
+  # whole environment, tokens included, when the policy asked for a scrub.
+  names="$("$_PY" -I "$_ROOT/scripts/sandbox_detect.py" --root "$_ROOT" --emit-env-names 2>/dev/null)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "sandbox-exec: refusing to run — the environment policy could not be read (rc=$rc)" >&2
+    exit 3
+  fi
   if [ "$names" = "__INHERIT__" ]; then
     _ENVP=(env "SUBSTRATE_SANDBOXED=1")
   else

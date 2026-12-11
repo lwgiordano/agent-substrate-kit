@@ -260,16 +260,31 @@ def _host_sandbox_row():
     # own: it contains the agent's shell on the Claude host only, where the `sandbox`
     # row above is the kit's tier for its own gate commands. Never a fail: it is a
     # per-machine choice, and native Windows has no sandbox to switch on.
+    missing, weak = '', []
     try:
         import host_sandbox
         now = host_sandbox.effective(ROOT)
     except Exception:
         now = {'enabled': False, 'strict': False, 'why': 'host_sandbox.py could not be loaded'}
     if now['enabled']:
+        # Its own try: a failure in the audit must not be reported as the
+        # sandbox being off or the module being absent.
+        try:
+            missing, weak = host_sandbox.backend_note(), host_sandbox.weak_entries(ROOT)
+        except Exception:
+            weak = ['the entries in the settings files could not be audited']
+    if now['enabled'] and missing:
+        # The settings ask for it; this machine cannot start it. Not a pass.
+        return {'id': 'host_sandbox', 'tier': 'local', 'status': 'available',
+                'reason': f'on in the settings files, but {missing}: Claude Code cannot start it here'}
+    if now['enabled']:
         reason = ('on, strict: no unsandboxed retry' if now['strict']
                   else 'on; `excludedCommands` lets some commands run outside it'
                   if now.get('open') == 'excluded'
                   else 'on; the unsandboxed retry still asks first (close it with --strict)')
+        if weak:
+            reason += (f'; {len(weak)} entr{"y" if len(weak) == 1 else "ies"} wider than the kit would '
+                       'write (`./manage.sh enable host-sandbox --check` lists them)')
         return {'id': 'host_sandbox', 'tier': 'local', 'status': 'pass', 'reason': reason}
     return {'id': 'host_sandbox', 'tier': 'local', 'status': 'available',
             'reason': (now['why'] or 'not enabled') + ': `./manage.sh enable host-sandbox` '

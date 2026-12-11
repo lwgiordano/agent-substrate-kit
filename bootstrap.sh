@@ -472,4 +472,24 @@ if [ "$RUN_DOCTOR" == "yes" ]; then
   if [ "$INSTALL_TOOLS" == "yes" ]; then DOCTOR_MODE=""; else DOCTOR_MODE="--quick"; fi
   python3 "$KIT_DIR/scripts/substrate_doctor.py" $DOCTOR_MODE || python "$KIT_DIR/scripts/substrate_doctor.py" $DOCTOR_MODE
 fi
-echo; echo "==> Agent Substrate Kit v3 installed (profile=$PROFILE, lang=$LANG_PRIMARY)."; echo "Next: ./manage.sh setup && ./manage.sh doctor --operational && ./manage.sh check"; echo "Then edit AGENTS.md project-specific section and make your first commit."
+echo; echo "==> Agent Substrate Kit v3 installed (profile=$PROFILE, lang=$LANG_PRIMARY)."; echo "Next: ./manage.sh setup && ./manage.sh doctor --operational && ./manage.sh check"
+# A project that already has code has no knowledge doc for it yet, and the docs
+# check refuses a commit until it does. Say so: the closing line used to send
+# the user straight to a first commit that the check then refused. Read-only,
+# and silent if the check cannot run here.
+# The KIT's copy of the check is run, on this project: a file of that name
+# that was here before the install is the project's own and is not executed.
+_gap="$( (SUBSTRATE_PROJECT_DIR="$PWD" CLAUDE_PROJECT_DIR="" python3 "$KIT_DIR/scripts/check_doc_drift.py" --json 2>/dev/null \
+  || SUBSTRATE_PROJECT_DIR="$PWD" CLAUDE_PROJECT_DIR="" python "$KIT_DIR/scripts/check_doc_drift.py" --json 2>/dev/null) | (python3 -c 'import json,sys
+g = json.load(sys.stdin).get("coverage_gap", [])
+first = "".join(ch for ch in str(g[0]) if ch.isprintable() and ch != " ")[:120] if g else ""
+print(len(g), first)' 2>/dev/null || true) )"
+_gap_n="${_gap%% *}"; _gap_first="${_gap#* }"
+case "$_gap_n" in ''|*[!0-9]*) _gap_n=0 ;; esac
+if [ "$_gap_n" -gt 0 ]; then
+  echo "Then edit AGENTS.md project-specific section."
+  echo "Before your first commit: $_gap_n source file(s) have no knowledge doc yet (first: $_gap_first)."
+  echo "  ./manage.sh check names them; a commit is refused until each is listed under covers: in a doc in docs/knowledge/."
+else
+  echo "Then edit AGENTS.md project-specific section and make your first commit."
+fi

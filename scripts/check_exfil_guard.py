@@ -209,6 +209,16 @@ def _usage(root: Path, outcome: str, rule: str | None, started: float) -> None:
         pass
 
 
+def _command_cwd(hook: dict) -> str:
+    """The directory the command would run in: the host's `cwd` when it names
+    one, else this process's. The policy uses it to see which files a wildcard
+    or a recursive search would reach."""
+    cwd = hook.get("cwd")
+    if isinstance(cwd, str) and cwd and os.path.isdir(cwd):
+        return cwd
+    return os.getcwd()
+
+
 def main() -> int:
     started = time.monotonic()
     # Compute the containment requirement BEFORE parsing, so a malformed Bash
@@ -262,7 +272,7 @@ def main() -> int:
     if os.environ.get("SUBSTRATE_ALLOW_SECRET_CMD", "") in ("1", "true", "yes"):
         bypassed = None
         try:
-            bypassed = _looks_dangerous(cmd, _profile())
+            bypassed = _looks_dangerous(cmd, _profile(), _command_cwd(hook))
         except Exception:  # noqa: BLE001 - attribution only; the override stands
             bypassed = None
         _usage(_r, "override", bypassed, started)
@@ -270,10 +280,17 @@ def main() -> int:
     # FAIL CLOSED: an invalid/unreadable profile must BLOCK, not downgrade.
     try:
         profile = _profile()
-        reason = _looks_dangerous(cmd, profile)
+        reason = _looks_dangerous(cmd, profile, _command_cwd(hook))
     except CommandPolicyUnavailable as e:
         print(f"exfil-guard: BLOCKED — command policy unavailable: {e}", file=sys.stderr)
         _usage(_r, "deny", "command policy unavailable", started)
+        return 2
+    except Exception as e:  # noqa: BLE001 - a policy that failed has not judged the command
+        # FAIL CLOSED. An exception would leave this hook with exit 1, which the
+        # host does not read as a refusal: the command would run unjudged.
+        print("exfil-guard: BLOCKED — the command policy failed on this command "
+              f"({type(e).__name__}); it was not judged, so it did not run.", file=sys.stderr)
+        _usage(_r, "deny", "command policy failed", started)
         return 2
     if reason:
         print(

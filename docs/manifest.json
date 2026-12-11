@@ -23,7 +23,7 @@
         "manage.sh",
         "package_release.sh"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/00_substrate.md",
       "purpose": "Entry point for current substrate contracts and functional knowledge."
     },
@@ -62,7 +62,7 @@
         "scripts/verify_release.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/02_upgrade_integrity.md",
       "purpose": "Upgrade provenance, authority floors, transactions, and postconditions."
     },
@@ -106,7 +106,7 @@
         "scripts/setup_branch_protection.sh",
         "scripts/substrate_profile.py"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/04_policy_governance.md",
       "purpose": "Command policy, hooks, sandboxing, and local or remote governance."
     },
@@ -127,7 +127,7 @@
         "scripts/prove_guards.py",
         "scripts/substrate_audit.py"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/05_evals_assurance.md",
       "purpose": "Behavioral evals, the malicious and benign corpus, and assurance limits."
     },
@@ -198,7 +198,7 @@
         "scripts/_stale_text.py",
         "scripts/run_security_scanners.py"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/09_deterministic_validators.md",
       "purpose": "Deterministic validator layers, pinned copies, and append-only gates."
     },

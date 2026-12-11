@@ -10227,6 +10227,60 @@ def test_sandbox_detect_fails_closed_on_invalid_policy(tmp_path) -> None:
     assert p2.returncode == 2, "invalid network enum must fail closed"
 
 
+@pytest.mark.parametrize("policy, said", [
+    ({"network": {}}, "invalid network {}"),
+    ({"backend": []}, "invalid backend []"),
+    ({"write_scope": []}, "invalid write_scope []"),
+    ({"env": {"mode": []}}, "env.mode must be 'allowlist' or 'inherit'"),
+    ({"network": 5}, "invalid network 5"),
+], ids=lambda v: json.dumps(v) if isinstance(v, dict) else "")
+def test_sandbox_detect_refuses_a_value_of_the_wrong_type(tmp_path, policy, said) -> None:
+    """A list or an object where the policy expects a name is unhashable, so the
+    lookup in the set of allowed names raised TypeError. main() turns ValueError
+    into exit 2 and nothing else: the detector ended with a traceback and exit 1,
+    which is not the answer its callers read as an invalid policy. A number in
+    the same place was always refused; it is here so both keep the same answer."""
+    det = SCRIPTS / "sandbox_detect.py"
+    if not det.exists():
+        return
+    (tmp_path / ".substrate").mkdir()
+    (tmp_path / ".substrate" / "sandbox.json").write_text(json.dumps(policy), encoding="utf-8")
+    out = tmp_path / "srt-settings.json"
+    for mode in (["--backend"], ["--json"], ["--emit-env-names"], ["--emit-srt-settings", str(out)], []):
+        p = subprocess.run([sys.executable, "-I", str(det), "--root", str(tmp_path), *mode],
+                           capture_output=True, text=True, timeout=20)
+        assert p.returncode == 2, f"{mode}: rc={p.returncode}\n{p.stdout}{p.stderr}"
+        assert "sandbox-detect: BLOCK" in p.stderr and said in p.stderr, f"{mode}: {p.stderr}"
+        assert "Traceback" not in p.stderr, f"{mode}: {p.stderr}"
+        assert p.stdout == "", f"{mode}: a refused policy printed an answer: {p.stdout!r}"
+    assert not out.exists(), "no settings file is written from a refused policy"
+
+
+def test_sandbox_detect_answers_whatever_a_policy_key_holds(tmp_path, capsys) -> None:
+    """Every key the policy knows, holding each kind of JSON value, in every mode.
+    The keys are read from the loader, so one added later is swept too. An answer
+    is exit 0, 2 or 3. An exception is the fault the test above names: main()
+    lets it out as a traceback and exit 1."""
+    if not (SCRIPTS / "sandbox_detect.py").exists():
+        return
+    import sandbox_detect
+    values = [[], {}, [[]], [{}], {"a": []}, 5, 1.5, None, True, "x", "", ["x"], [1]]
+    shapes: list = [{key: v} for key in sandbox_detect._DEFAULTS for v in values]
+    shapes += [{"env": {key: v}} for key in sandbox_detect._DEFAULT_ENV for v in values]
+    shapes += [[], {}, 5, None, "x"]
+    (tmp_path / ".substrate").mkdir()
+    out = tmp_path / "srt-settings.json"
+    for shape in shapes:
+        (tmp_path / ".substrate" / "sandbox.json").write_text(json.dumps(shape), encoding="utf-8")
+        for mode in (["--backend"], ["--json"], ["--emit-env-names"], ["--emit-srt-settings", str(out)], []):
+            try:
+                rc = sandbox_detect.main(["sandbox_detect.py", "--root", str(tmp_path), *mode])
+            except Exception as exc:
+                pytest.fail(f"{json.dumps(shape)} with {mode}: {type(exc).__name__}: {exc}")
+            assert rc in (0, 2, 3), (shape, mode, rc)
+    capsys.readouterr()
+
+
 def test_sandbox_detect_capability_honesty(tmp_path) -> None:
     """Requesting allowlist egress on a backend that can't do it must WARN, not
     silently pretend — go-live must never overclaim containment."""

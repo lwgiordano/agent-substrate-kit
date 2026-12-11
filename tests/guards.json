@@ -3184,13 +3184,76 @@
     },
     {
       "id": "host-sandbox-bad-policy-type-is-refused-not-a-crash",
-      "file": "scripts/host_sandbox.py",
-      "find": "    except TypeError as e:\n",
-      "replace": "    except KeyError as e:\n",
+      "edits": [
+        {
+          "file": "scripts/sandbox_detect.py",
+          "find": "    if not isinstance(cfg[\"backend\"], str) or cfg[\"backend\"] not in _BACKENDS:\n",
+          "replace": "    if cfg[\"backend\"] not in _BACKENDS:\n"
+        },
+        {
+          "file": "scripts/sandbox_detect.py",
+          "find": "    if not isinstance(cfg[\"network\"], str) or cfg[\"network\"] not in _NETWORK:\n",
+          "replace": "    if cfg[\"network\"] not in _NETWORK:\n"
+        },
+        {
+          "file": "scripts/sandbox_detect.py",
+          "find": "    if not isinstance(cfg[\"write_scope\"], str) or cfg[\"write_scope\"] not in _WRITE_SCOPE:\n",
+          "replace": "    if cfg[\"write_scope\"] not in _WRITE_SCOPE:\n"
+        },
+        {
+          "file": "scripts/sandbox_detect.py",
+          "find": "    if not isinstance(cfg[\"env\"][\"mode\"], str) or cfg[\"env\"][\"mode\"] not in {\"allowlist\", \"inherit\"}:\n",
+          "replace": "    if cfg[\"env\"][\"mode\"] not in {\"allowlist\", \"inherit\"}:\n"
+        }
+      ],
       "tests": [
         "tests/test_host_sandbox.py::test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback"
       ],
-      "why": "a list or an object where the policy expects a name ends the tool with a traceback"
+      "why": "a list or an object where the policy expects a name ends the tool with a traceback. host_sandbox.py converts no exception of the loader's, so what refuses these is the loader's four type checks (scripts/sandbox_detect.py), reverted together as the fault was; each also has its own guard"
+    },
+    {
+      "id": "sandbox-detect-backend-of-the-wrong-type-is-refused",
+      "file": "scripts/sandbox_detect.py",
+      "find": "    if not isinstance(cfg[\"backend\"], str) or cfg[\"backend\"] not in _BACKENDS:\n",
+      "replace": "    if cfg[\"backend\"] not in _BACKENDS:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
+        "tests/test_hook_scripts.py::test_sandbox_detect_answers_whatever_a_policy_key_holds"
+      ],
+      "why": "a list or an object in `backend` raises TypeError in the set lookup, so the detector ends with a traceback and exit 1 where its callers expect exit 2 for a bad policy"
+    },
+    {
+      "id": "sandbox-detect-network-of-the-wrong-type-is-refused",
+      "file": "scripts/sandbox_detect.py",
+      "find": "    if not isinstance(cfg[\"network\"], str) or cfg[\"network\"] not in _NETWORK:\n",
+      "replace": "    if cfg[\"network\"] not in _NETWORK:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
+        "tests/test_hook_scripts.py::test_sandbox_detect_answers_whatever_a_policy_key_holds"
+      ],
+      "why": "a list or an object in `network` raises TypeError in the set lookup, so the detector ends with a traceback and exit 1 where its callers expect exit 2 for a bad policy"
+    },
+    {
+      "id": "sandbox-detect-write-scope-of-the-wrong-type-is-refused",
+      "file": "scripts/sandbox_detect.py",
+      "find": "    if not isinstance(cfg[\"write_scope\"], str) or cfg[\"write_scope\"] not in _WRITE_SCOPE:\n",
+      "replace": "    if cfg[\"write_scope\"] not in _WRITE_SCOPE:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
+        "tests/test_hook_scripts.py::test_sandbox_detect_answers_whatever_a_policy_key_holds"
+      ],
+      "why": "a list or an object in `write_scope` raises TypeError in the set lookup, so the detector ends with a traceback and exit 1 where its callers expect exit 2 for a bad policy"
+    },
+    {
+      "id": "sandbox-detect-env-mode-of-the-wrong-type-is-refused",
+      "file": "scripts/sandbox_detect.py",
+      "find": "    if not isinstance(cfg[\"env\"][\"mode\"], str) or cfg[\"env\"][\"mode\"] not in {\"allowlist\", \"inherit\"}:\n",
+      "replace": "    if cfg[\"env\"][\"mode\"] not in {\"allowlist\", \"inherit\"}:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
+        "tests/test_hook_scripts.py::test_sandbox_detect_answers_whatever_a_policy_key_holds"
+      ],
+      "why": "a list or an object in `env.mode` raises TypeError in the set lookup, so the detector ends with a traceback and exit 1 where its callers expect exit 2 for a bad policy"
     },
     {
       "id": "host-sandbox-host-name-pattern-is-ascii-only",

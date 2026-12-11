@@ -259,13 +259,11 @@ def _host_problem(host: str) -> str | None:
 
 
 def _policy(root: Path) -> dict:
-    """The kit's sandbox policy. ValueError on a bad one. The loader tests each
-    name against a set, so a list or an object in place of a name raises
-    TypeError there; it is the same bad policy and is reported the same way."""
-    try:
-        return sandbox_detect._load_config(Path(root))
-    except TypeError as e:
-        raise ValueError(f"sandbox.json: a value has the wrong type ({e})") from e
+    """The kit's sandbox policy. ValueError on a bad one, and nothing else: the
+    loader refuses a list or an object in place of a name itself. This used to
+    turn the loader's TypeError into a ValueError; with the loader fixed that
+    would only hide a new fault in it behind "a value has the wrong type"."""
+    return sandbox_detect._load_config(Path(root))
 
 
 def wanted(root: Path, strict: bool, allow_write: list[str]) -> dict:

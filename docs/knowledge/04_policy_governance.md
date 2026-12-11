@@ -8,7 +8,8 @@ asserts:
   - scripts/edit_presence.py::SUBSTRATE_EDIT_PRESENCE_MINUTES
   - templates/claude/settings.json.template::edit_presence.py
   - scripts/check_exfil_guard.py::_first("allowUnsandboxedCommands") is False
-last_human_reviewed: 2026-12-09
+  - scripts/sandbox_detect.py::not isinstance(cfg["backend"], str)
+last_human_reviewed: 2026-12-11
 covers:
   - manage.sh
   - scripts/_substrate_config.sh
@@ -146,6 +147,9 @@ Sandbox detection resolves an available backend from configuration and host
 capability. Execution uses a secretless allow-listed environment and marks the
 contained child. Language gates, configured lint/typecheck/test commands, and
 release tests route through `sandbox_exec.sh` when sandbox mode is enabled.
+
+The detector exits 2 for a bad `.substrate/sandbox.json`, a value of the wrong
+type included.
 
 When `.substrate/required_sandbox=1`, interactive commands require a host-bound
 containment proof: a routed sandbox marker, a supported Claude strict-sandbox

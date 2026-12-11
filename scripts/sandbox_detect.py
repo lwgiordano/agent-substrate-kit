@@ -93,7 +93,12 @@ def _root(argv: list[str]) -> Path:
 def _load_config(root: Path) -> dict:
     """Load + VALIDATE .substrate/sandbox.json. Fail-closed (raise) on anything
     that isn't a known key / valid enum — a malformed sandbox policy must not
-    silently degrade to 'no containment'."""
+    silently degrade to 'no containment'.
+
+    A refusal of what the file holds is a ValueError, and main() turns that into
+    exit 2. Each name is checked to be a string before it is looked up in its
+    set: a list or an object is unhashable, so the lookup alone raised
+    TypeError, and main() let that out as a traceback and exit 1."""
     cfg = dict(_DEFAULTS)
     path = root / ".substrate" / "sandbox.json"
     if not path.exists():
@@ -108,11 +113,11 @@ def _load_config(root: Path) -> dict:
         if k not in _DEFAULTS:
             raise ValueError(f"sandbox.json: unknown key {k!r}")
         cfg[k] = v
-    if cfg["backend"] not in _BACKENDS:
+    if not isinstance(cfg["backend"], str) or cfg["backend"] not in _BACKENDS:
         raise ValueError(f"sandbox.json: invalid backend {cfg['backend']!r} (allowed: {sorted(_BACKENDS)})")
-    if cfg["network"] not in _NETWORK:
+    if not isinstance(cfg["network"], str) or cfg["network"] not in _NETWORK:
         raise ValueError(f"sandbox.json: invalid network {cfg['network']!r} (allowed: {sorted(_NETWORK)})")
-    if cfg["write_scope"] not in _WRITE_SCOPE:
+    if not isinstance(cfg["write_scope"], str) or cfg["write_scope"] not in _WRITE_SCOPE:
         raise ValueError(f"sandbox.json: invalid write_scope {cfg['write_scope']!r}")
     for key in ("allowed_domains", "deny_read"):
         if not isinstance(cfg[key], list) or not all(isinstance(x, str) for x in cfg[key]):
@@ -122,7 +127,7 @@ def _load_config(root: Path) -> dict:
     if cfg["env"] is not None and env is None:
         raise ValueError("sandbox.json: env must be an object")
     cfg["env"] = {**_DEFAULT_ENV, **(env or {})}
-    if cfg["env"]["mode"] not in {"allowlist", "inherit"}:
+    if not isinstance(cfg["env"]["mode"], str) or cfg["env"]["mode"] not in {"allowlist", "inherit"}:
         raise ValueError("sandbox.json: env.mode must be 'allowlist' or 'inherit'")
     for k2 in ("allow", "deny_patterns"):
         if not isinstance(cfg["env"][k2], list) or not all(isinstance(x, str) for x in cfg["env"][k2]):

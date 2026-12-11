@@ -9,6 +9,8 @@ asserts:
   - templates/claude/settings.json.template::edit_presence.py
   - scripts/check_exfil_guard.py::_first("allowUnsandboxedCommands") is False
   - scripts/sandbox_detect.py::not isinstance(cfg["backend"], str)
+  - scripts/check_substrate_config.py::r.returncode not in (0, 3)
+  - scripts/sandbox_exec.sh::the env policy could not be read
 last_human_reviewed: 2026-12-11
 covers:
   - manage.sh
@@ -149,7 +151,8 @@ contained child. Language gates, configured lint/typecheck/test commands, and
 release tests route through `sandbox_exec.sh` when sandbox mode is enabled.
 
 The detector exits 2 for a bad `.substrate/sandbox.json`, a value of the wrong
-type included.
+type included. The config gate blocks on every exit but 0 and 3 (no backend
+here), and `sandbox_exec.sh` refuses to run on every exit but 0.
 
 When `.substrate/required_sandbox=1`, interactive commands require a host-bound
 containment proof: a routed sandbox marker, a supported Claude strict-sandbox

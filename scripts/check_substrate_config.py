@@ -407,6 +407,14 @@ def main() -> int:
         if r.returncode == 2:  # invalid sandbox.json (bad enum / shape / not JSON)
             print(f"check-substrate-config: invalid sandbox policy — {r.stderr.strip()}", file=sys.stderr)
             return 2
+        if r.returncode not in (0, 3):
+            # The detector answers 0, 2 or 3. Any other exit (a traceback, a signal)
+            # means the policy was not judged, and that is not a pass: this used to
+            # fall through to "ok".
+            last = (r.stderr.strip().splitlines() or ["no output"])[-1]
+            print("check-substrate-config: the sandbox policy could not be checked: "
+                  f"sandbox_detect.py ended with exit {r.returncode} ({last[:200]})", file=sys.stderr)
+            return 2
         if req_sb == "1" and r.returncode == 3:  # containment required but no backend present
             print("check-substrate-config: SUBSTRATE_SANDBOX required but no sandbox backend is "
                   "available (install @anthropic-ai/sandbox-runtime, or bubblewrap / sandbox-exec)",

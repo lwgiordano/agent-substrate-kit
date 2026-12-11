@@ -71,6 +71,8 @@ KNOWLEDGE_ASSERTS = {
     "templates/claude/settings.json.template::edit_presence.py",
     "scripts/check_exfil_guard.py::_first(\"allowUnsandboxedCommands\") is False",
     "scripts/sandbox_detect.py::not isinstance(cfg[\"backend\"], str)",
+    "scripts/check_substrate_config.py::r.returncode not in (0, 3)",
+    "scripts/sandbox_exec.sh::the env policy could not be read",
     "bootstrap.sh::AGENTS.md.kit",
     "scripts/agent_instructions.py::KIT_COPY",
     "scripts/agent_instructions.py::TOKEN_BUDGET",

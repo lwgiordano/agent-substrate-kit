@@ -3256,6 +3256,60 @@
       "why": "a list or an object in `env.mode` raises TypeError in the set lookup, so the detector ends with a traceback and exit 1 where its callers expect exit 2 for a bad policy"
     },
     {
+      "id": "config-gate-blocks-a-sandbox-detector-that-did-not-finish",
+      "file": "scripts/check_substrate_config.py",
+      "find": "        if r.returncode not in (0, 3):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_config_gate_blocks_when_the_sandbox_detector_does_not_finish"
+      ],
+      "why": "a sandbox detector that ends with a traceback, a signal or an unknown exit code is read as nothing to report, and the config gate prints ok for a policy nothing judged"
+    },
+    {
+      "id": "config-gate-blocks-a-sandbox-policy-value-of-the-wrong-type",
+      "edits": [
+        {
+          "file": "scripts/check_substrate_config.py",
+          "find": "        if r.returncode not in (0, 3):\n",
+          "replace": "        if False:\n"
+        },
+        {
+          "file": "scripts/sandbox_detect.py",
+          "find": "    if not isinstance(cfg[\"backend\"], str) or cfg[\"backend\"] not in _BACKENDS:\n",
+          "replace": "    if cfg[\"backend\"] not in _BACKENDS:\n"
+        },
+        {
+          "file": "scripts/sandbox_detect.py",
+          "find": "    if not isinstance(cfg[\"network\"], str) or cfg[\"network\"] not in _NETWORK:\n",
+          "replace": "    if cfg[\"network\"] not in _NETWORK:\n"
+        },
+        {
+          "file": "scripts/sandbox_detect.py",
+          "find": "    if not isinstance(cfg[\"write_scope\"], str) or cfg[\"write_scope\"] not in _WRITE_SCOPE:\n",
+          "replace": "    if cfg[\"write_scope\"] not in _WRITE_SCOPE:\n"
+        },
+        {
+          "file": "scripts/sandbox_detect.py",
+          "find": "    if not isinstance(cfg[\"env\"][\"mode\"], str) or cfg[\"env\"][\"mode\"] not in {\"allowlist\", \"inherit\"}:\n",
+          "replace": "    if cfg[\"env\"][\"mode\"] not in {\"allowlist\", \"inherit\"}:\n"
+        }
+      ],
+      "tests": [
+        "tests/test_hook_scripts.py::test_config_gate_blocks_a_sandbox_policy_value_of_the_wrong_type"
+      ],
+      "why": "REDUNDANT pair (the loader's four type checks + the gate's refusal of an unknown detector exit): with both gone a list or an object in sandbox.json crashes the detector and the config gate prints ok"
+    },
+    {
+      "id": "sandbox-exec-env-policy-failure-is-not-inherit",
+      "file": "scripts/sandbox_exec.sh",
+      "find": "  names=\"$(\"$_PY\" -I \"$_ROOT/scripts/sandbox_detect.py\" --root \"$_ROOT\" --emit-env-names)\" || rc=$?\n",
+      "replace": "  names=\"$(\"$_PY\" -I \"$_ROOT/scripts/sandbox_detect.py\" --root \"$_ROOT\" --emit-env-names 2>/dev/null || echo \"__INHERIT__\")\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_exec_refuses_when_the_env_policy_cannot_be_read"
+      ],
+      "why": "a detector that fails when asked which variables a command may keep is read as inherit, and the sandboxed command runs with every variable of its caller, tokens included"
+    },
+    {
       "id": "host-sandbox-host-name-pattern-is-ascii-only",
       "file": "scripts/host_sandbox.py",
       "find": "                        re.ASCII | re.IGNORECASE)\n",

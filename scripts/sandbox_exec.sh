@@ -41,10 +41,16 @@ _resolve_backend() { "$_PY" -I "$_ROOT/scripts/sandbox_detect.py" --root "$_ROOT
 
 # Build the SECRETLESS env prefix into the global _ENVP array: `env -i` + allow-listed
 # vars + the sandbox marker. mode=inherit → no scrub, just mark.
+# Only the policy can ask for inherit. A detector that fails here used to be read
+# as inherit, so the command ran with every variable; it is a refusal now (exit 3).
 _build_env() {
   _ENVP=()
-  local names n v
-  names="$("$_PY" -I "$_ROOT/scripts/sandbox_detect.py" --root "$_ROOT" --emit-env-names 2>/dev/null || echo "__INHERIT__")"
+  local names n v rc=0
+  names="$("$_PY" -I "$_ROOT/scripts/sandbox_detect.py" --root "$_ROOT" --emit-env-names)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "sandbox-exec: refusing to run: the env policy could not be read (rc=$rc)" >&2
+    exit 3
+  fi
   if [ "$names" = "__INHERIT__" ]; then
     _ENVP=(env "SUBSTRATE_SANDBOXED=1")
   else

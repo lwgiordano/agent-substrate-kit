@@ -4495,6 +4495,16 @@
         "tests/test_hook_scripts.py::test_the_policy_decides_hostile_input_within_its_time_limit"
       ],
       "why": "`sudo -exec` or `sudo -a)` repeated costs more than a second on 16,000 characters: the option holds a place where a command starts"
+    },
+    {
+      "id": "guard-read-rules-keep-the-root-form",
+      "file": "templates/claude/settings.json.template",
+      "find": "      \"Read(./.env)\",\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_shipped_read_rules_deny_the_secret_files_and_not_the_examples"
+      ],
+      "why": "the root dotenv file is denied only by the any-depth rule, a form the kit reads from documentation and cannot run"
     }
   ]
 }

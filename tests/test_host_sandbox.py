@@ -521,6 +521,10 @@ def test_the_shipped_read_rules_deny_the_secret_files_and_not_the_examples(rel) 
         assert not hs.read_denied(deny, name), f"{rel}: {name} must be readable"
     assert hs.ENV_EXAMPLE_NAMES == _EXAMPLE_NAMES
     assert hs.env_files_left_readable(deny) == []
+    # The two rules fixed to the root stay beside the any-depth ones. They are
+    # the form Claude Code's documentation shows, and the kit's reading of
+    # `./**/` (it also matches at the root) is not something it can run.
+    assert f"Read(./{_DOTENV})" in deny and f"Read(./{_DOTENV}.*)" in deny, rel
     # The other shipped rules are untouched by the carve-outs.
     for name in ("secrets/prod.key", "config/credentials.json", "src/credential_store.py"):
         assert hs.read_denied(deny, name), f"{rel}: {name}"

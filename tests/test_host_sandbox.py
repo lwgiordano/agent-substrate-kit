@@ -276,7 +276,8 @@ def test_a_read_denied_entry_with_a_nul_is_skipped_and_said(tmp_path) -> None:
                                     {"env": {"mode": []}}])
 def test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback(tmp_path, policy) -> None:
     """The policy loader tests each name against a set, so a list or an object
-    in place of a name raised TypeError and the tool died with a traceback."""
+    in place of a name raised TypeError and the tool died with a traceback.
+    The loader checks the type itself now; this tool converts nothing."""
     root = _repo(tmp_path, policy=policy)
     for mode in ("--plan", "--write"):
         r = _run(root, tmp_path, mode)

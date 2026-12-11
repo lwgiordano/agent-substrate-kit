@@ -10227,6 +10227,60 @@ def test_sandbox_detect_fails_closed_on_invalid_policy(tmp_path) -> None:
     assert p2.returncode == 2, "invalid network enum must fail closed"
 
 
+@pytest.mark.parametrize("policy, said", [
+    ({"network": {}}, "invalid network {}"),
+    ({"backend": []}, "invalid backend []"),
+    ({"write_scope": []}, "invalid write_scope []"),
+    ({"env": {"mode": []}}, "env.mode must be 'allowlist' or 'inherit'"),
+    ({"network": 5}, "invalid network 5"),
+], ids=lambda v: json.dumps(v) if isinstance(v, dict) else "")
+def test_sandbox_detect_refuses_a_value_of_the_wrong_type(tmp_path, policy, said) -> None:
+    """A list or an object where the policy expects a name is unhashable, so the
+    lookup in the set of allowed names raised TypeError. main() turns ValueError
+    into exit 2 and nothing else: the detector ended with a traceback and exit 1,
+    which is not the answer its callers read as an invalid policy. A number in
+    the same place was always refused; it is here so both keep the same answer."""
+    det = SCRIPTS / "sandbox_detect.py"
+    if not det.exists():
+        return
+    (tmp_path / ".substrate").mkdir()
+    (tmp_path / ".substrate" / "sandbox.json").write_text(json.dumps(policy), encoding="utf-8")
+    out = tmp_path / "srt-settings.json"
+    for mode in (["--backend"], ["--json"], ["--emit-env-names"], ["--emit-srt-settings", str(out)], []):
+        p = subprocess.run([sys.executable, "-I", str(det), "--root", str(tmp_path), *mode],
+                           capture_output=True, text=True, timeout=20)
+        assert p.returncode == 2, f"{mode}: rc={p.returncode}\n{p.stdout}{p.stderr}"
+        assert "sandbox-detect: BLOCK" in p.stderr and said in p.stderr, f"{mode}: {p.stderr}"
+        assert "Traceback" not in p.stderr, f"{mode}: {p.stderr}"
+        assert p.stdout == "", f"{mode}: a refused policy printed an answer: {p.stdout!r}"
+    assert not out.exists(), "no settings file is written from a refused policy"
+
+
+def test_sandbox_detect_answers_whatever_a_policy_key_holds(tmp_path, capsys) -> None:
+    """Every key the policy knows, holding each kind of JSON value, in every mode.
+    The keys are read from the loader, so one added later is swept too. An answer
+    is exit 0, 2 or 3. An exception is the fault the test above names: main()
+    lets it out as a traceback and exit 1."""
+    if not (SCRIPTS / "sandbox_detect.py").exists():
+        return
+    import sandbox_detect
+    values = [[], {}, [[]], [{}], {"a": []}, 5, 1.5, None, True, "x", "", ["x"], [1]]
+    shapes: list = [{key: v} for key in sandbox_detect._DEFAULTS for v in values]
+    shapes += [{"env": {key: v}} for key in sandbox_detect._DEFAULT_ENV for v in values]
+    shapes += [[], {}, 5, None, "x"]
+    (tmp_path / ".substrate").mkdir()
+    out = tmp_path / "srt-settings.json"
+    for shape in shapes:
+        (tmp_path / ".substrate" / "sandbox.json").write_text(json.dumps(shape), encoding="utf-8")
+        for mode in (["--backend"], ["--json"], ["--emit-env-names"], ["--emit-srt-settings", str(out)], []):
+            try:
+                rc = sandbox_detect.main(["sandbox_detect.py", "--root", str(tmp_path), *mode])
+            except Exception as exc:
+                pytest.fail(f"{json.dumps(shape)} with {mode}: {type(exc).__name__}: {exc}")
+            assert rc in (0, 2, 3), (shape, mode, rc)
+    capsys.readouterr()
+
+
 def test_sandbox_detect_capability_honesty(tmp_path) -> None:
     """Requesting allowlist egress on a backend that can't do it must WARN, not
     silently pretend — go-live must never overclaim containment."""
@@ -10327,6 +10381,63 @@ def test_sandbox_policy_validated_by_config_gate(tmp_path) -> None:
                        cwd=str(tmp_path), capture_output=True, text=True, timeout=30)
     assert p.returncode == 2, "invalid sandbox.json must BLOCK the config gate"
     assert "sandbox policy" in (p.stdout + p.stderr)
+
+
+def _config_gate(root: Path, gate: Path) -> subprocess.CompletedProcess:
+    """Run a copy of the config gate on `root`, whatever repository the caller is in."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+    env["SUBSTRATE_PROJECT_DIR"] = str(root)
+    return subprocess.run([sys.executable, "-I", str(gate)], cwd=str(root), env=env,
+                          capture_output=True, text=True, timeout=30)
+
+
+@pytest.mark.parametrize("policy", [{"network": {}}, {"backend": []}, {"write_scope": []},
+                                    {"env": {"mode": []}}, {"network": 5}], ids=json.dumps)
+def test_config_gate_blocks_a_sandbox_policy_value_of_the_wrong_type(tmp_path, policy) -> None:
+    """A list or an object in place of a name crashed the detector, and the gate
+    blocked on the detector's exit 2 only: the traceback's exit 1 fell through
+    and the gate printed "ok" for a policy nothing had judged."""
+    if not (SCRIPTS / "check_substrate_config.py").exists() or not (SCRIPTS / "sandbox_detect.py").exists():
+        return
+    sub = tmp_path / ".substrate"; sub.mkdir()
+    (sub / "config").write_text('SUBSTRATE_PROFILE="standard"\n', encoding="utf-8")
+    (sub / "sandbox.json").write_text(json.dumps(policy), encoding="utf-8")
+    p = _config_gate(tmp_path, SCRIPTS / "check_substrate_config.py")
+    assert p.returncode == 2, p.stdout + p.stderr
+    assert "sandbox policy" in p.stderr and "check-substrate-config: ok" not in p.stdout, p.stdout + p.stderr
+
+
+def test_config_gate_blocks_when_the_sandbox_detector_does_not_finish(tmp_path) -> None:
+    """The gate asks the detector about the policy and knows its three answers:
+    0, 2 and 3. A detector that ends any other way (a traceback, a signal, an
+    exit code nobody documented) has judged nothing, and the gate passed it.
+    The detector is a stand-in here, because no policy is known to crash the
+    real one; the two answers that do pass are the controls."""
+    import shutil
+    if not (SCRIPTS / "check_substrate_config.py").exists():
+        return
+    scripts = tmp_path / "scripts"
+    shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    sub = tmp_path / ".substrate"; sub.mkdir()
+    (sub / "config").write_text('SUBSTRATE_PROFILE="standard"\n', encoding="utf-8")
+    (sub / "sandbox.json").write_text('{"backend":"auto"}', encoding="utf-8")
+
+    def gate(detector: str) -> subprocess.CompletedProcess:
+        (scripts / "sandbox_detect.py").write_text(detector, encoding="utf-8")
+        return _config_gate(tmp_path, scripts / "check_substrate_config.py")
+
+    for answer in (0, 3):  # resolved; no backend on this host, and none is required
+        p = gate(f"import sys\nsys.exit({answer})\n")
+        assert p.returncode == 0 and "check-substrate-config: ok" in p.stdout, p.stdout + p.stderr
+    for detector, seen in (
+            ("raise TypeError(\"unhashable type: 'dict'\")\n", "exit 1 (TypeError: unhashable type: 'dict')"),
+            ("import sys\nsys.exit(1)\n", "exit 1 (no output)"),
+            ("import sys\nsys.exit(70)\n", "exit 70"),
+            ("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n", "exit -9")):
+        p = gate(detector)
+        assert p.returncode == 2, f"{detector!r}: rc={p.returncode}\n{p.stdout}{p.stderr}"
+        assert "sandbox policy could not be checked" in p.stderr and seen in p.stderr, p.stderr
+        assert "check-substrate-config: ok" not in p.stdout, p.stdout
 
 
 def test_required_sandbox_allows_when_enabled_and_backend_present(tmp_path) -> None:
@@ -11126,6 +11237,47 @@ def test_sandbox_exec_error_reports_real_rc(tmp_path) -> None:
                        capture_output=True, text=True, timeout=20)
     assert r.returncode == 3, "invalid policy must fail closed (exit 3)"
     assert "rc=2" in r.stderr, f"message must report real rc=2, got: {r.stderr!r}"
+
+
+def test_sandbox_exec_refuses_when_the_env_policy_cannot_be_read(tmp_path) -> None:
+    """The wrapper asks the detector twice: for the backend, then for the names
+    of the variables the command may keep. A detector that failed the second
+    time was read as `inherit`, so the command ran with every variable its
+    caller had, tokens included. Only the policy can ask for inherit.
+    The detector and the backend are stand-ins: the real detector gives both
+    answers from one loader, so no policy file makes only the second one fail."""
+    import shutil
+    sx = SCRIPTS / "sandbox_exec.sh"
+    if not sx.exists():
+        return
+    (tmp_path / "scripts").mkdir(); (tmp_path / "bin").mkdir()
+    shutil.copy(sx, tmp_path / "scripts" / "sandbox_exec.sh")
+    bwrap = tmp_path / "bin" / "bwrap"  # runs the command as given, flags dropped
+    bwrap.write_text('#!/usr/bin/env bash\nshift 4\nexec "$@"\n', encoding="utf-8")
+    bwrap.chmod(0o755)
+    env = dict(os.environ, PATH=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+               MY_FAKE_TOKEN="leak")
+
+    def run(names: str) -> subprocess.CompletedProcess:
+        (tmp_path / "scripts" / "sandbox_detect.py").write_text(
+            'import sys\n'
+            'if "--backend" in sys.argv:\n'
+            '    print("bubblewrap"); sys.exit(0)\n'
+            f'{names}\n', encoding="utf-8")
+        return subprocess.run(["bash", str(tmp_path / "scripts" / "sandbox_exec.sh"), "env"],
+                              capture_output=True, text=True, timeout=20, env=env)
+
+    kept = run('print("PATH")')  # the names arrive: the command runs without the token
+    assert kept.returncode == 0 and "SUBSTRATE_SANDBOXED=1" in kept.stdout, kept.stdout + kept.stderr
+    assert "MY_FAKE_TOKEN" not in kept.stdout, kept.stdout
+    asked = run('print("__INHERIT__")')  # the policy asks for inherit: the documented opt-out
+    assert asked.returncode == 0 and "MY_FAKE_TOKEN" in asked.stdout, asked.stdout + asked.stderr
+    for failure, rc in (("raise TypeError(\"unhashable type: 'list'\")", 1), ("sys.exit(2)", 2),
+                        ("import os, signal; os.kill(os.getpid(), signal.SIGKILL)", 137)):
+        r = run(failure)
+        assert r.returncode == 3, f"{failure}: rc={r.returncode}\n{r.stdout}{r.stderr}"
+        assert r.stdout == "", f"{failure}: the command ran: {r.stdout}"
+        assert f"env policy could not be read (rc={rc})" in r.stderr, r.stderr
 
 
 def test_eval_suite_includes_containment_task() -> None:

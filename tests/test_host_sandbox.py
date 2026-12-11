@@ -175,11 +175,227 @@ def test_a_write_path_that_is_too_wide_or_read_denied_is_refused(tmp_path, path)
     assert not _local(root).exists()
 
 
+# The same places as above, spelled another way. Each `{home}` is the home folder
+# written out in full; the project is `{home}/repo`.
+OTHER_SPELLINGS = [
+    ("the home folder in full", "{home}", "too wide"),
+    ("the home folder with a slash", "{home}/", "too wide"),
+    ("the folder above home", "{home}/..", "too wide"),
+    ("two slashes for the disk root", "//", "too wide"),
+    ("up from the project", "..", "too wide"),
+    ("further up from the project", "../..", "too wide"),
+    ("a read-denied folder in full", "{home}/.ssh", "read-denied"),
+    ("a read-denied folder through a dot", "~/./.ssh", "read-denied"),
+    ("a read-denied folder through dot-dot", "~/cache/../.ssh/keys", "read-denied"),
+    ("a read-denied file in the project", "{home}/repo/.env", "read-denied"),
+    ("the user's Claude settings folder", "~/.claude", "Claude settings"),
+    ("a folder inside it", "{home}/.claude/projects", "Claude settings"),
+    ("a variable", "$HOME/cache", "cannot be checked"),
+    ("another user's home", "~other/cache", "cannot be checked"),
+    ("a glob that is not a star", "~/build/?", "cannot be checked"),
+    ("nothing but a space", " ", "cannot be checked"),
+    # Joined to `/.ssh`, pathlib drops the home folder: `~//.ssh` was judged as
+    # `/.ssh` while the settings file received `~//.ssh`.
+    ("a read-denied folder after a doubled slash", "~//.ssh", "read-denied"),
+    ("the settings folder after three slashes", "~///.claude", "Claude settings"),
+    ("the file of servers Claude Code starts", "~/.claude.json", "Claude settings"),
+    # The string as written reaches the settings file, so it is not trimmed first.
+    ("a space in front", " ~/cache", "cannot be checked"),
+    ("a space behind", "~/cache ", "cannot be checked"),
+]
+
+
+@pytest.mark.parametrize("name,path,why", OTHER_SPELLINGS, ids=[c[0] for c in OTHER_SPELLINGS])
+def test_a_write_path_is_judged_by_where_it_leads_not_how_it_is_spelled(
+        tmp_path, name, path, why) -> None:
+    """The check compared text, so `/home`, the home folder in full and
+    `~/./.ssh` all passed where `~` and `~/.ssh` were refused."""
+    root = _repo(tmp_path)
+    r = _run(root, tmp_path, "--write", "--allow-write", path.format(home=tmp_path))
+    assert r.returncode == 2 and why in r.stderr, r.stdout + r.stderr
+    assert not _local(root).exists()
+
+
+def test_a_link_to_a_read_denied_folder_is_refused(tmp_path) -> None:
+    root = _repo(tmp_path)
+    (tmp_path / "shortcut").symlink_to(tmp_path / ".ssh")
+    (tmp_path / ".ssh").mkdir()
+    r = _run(root, tmp_path, "--write", "--allow-write", "~/shortcut")
+    assert r.returncode == 2 and "read-denied" in r.stderr, r.stdout + r.stderr
+
+
+def test_dot_dot_after_a_link_is_applied_where_the_link_leads(tmp_path) -> None:
+    """`link/..` is the folder above where the link leads. Collapsed as text
+    first, it read as the folder the link is in, here the project."""
+    root = _repo(tmp_path)
+    (root / "lnk").symlink_to(tmp_path)
+    r = _run(root, tmp_path, "--write", "--allow-write", "lnk/..")
+    assert r.returncode == 2 and "too wide" in r.stderr, r.stdout + r.stderr
+    assert not _local(root).exists()
+
+
+def test_one_slash_is_also_read_as_the_project(tmp_path) -> None:
+    """Claude Code reads `/x` in a permission rule as a path in the project. If
+    a sandbox path is read the same way, `/lnk` is the link in the project."""
+    root = _repo(tmp_path)
+    (root / "lnk").symlink_to(tmp_path)
+    r = _run(root, tmp_path, "--write", "--allow-write", "/lnk")
+    assert r.returncode == 2 and "too wide" in r.stderr, r.stdout + r.stderr
+    assert not _local(root).exists()
+
+
+@pytest.mark.parametrize("name", [".claude.json", ".claude/settings.json"])
+def test_a_claude_file_that_is_a_link_is_refused_where_it_leads(tmp_path, name) -> None:
+    """A dotfiles setup keeps the real file elsewhere and leaves a link in its
+    place. The folder that holds the real file then decides what Claude Code
+    runs outside the sandbox."""
+    root = _repo(tmp_path)
+    real = tmp_path / "dotfiles" / "claude" / Path(name).name
+    real.parent.mkdir(parents=True)
+    real.write_text("{}", encoding="utf-8")
+    link = tmp_path / name
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(real)
+    for path in ("~/dotfiles", "~/dotfiles/claude", f"~/dotfiles/claude/{real.name}"):
+        r = _run(root, tmp_path, "--write", "--allow-write", path)
+        assert r.returncode == 2 and "Claude settings" in r.stderr, path + r.stdout + r.stderr
+    assert not _local(root).exists()
+    # A folder beside it is still one plain directory.
+    r = _run(root, tmp_path, "--write", "--allow-write", "~/dotfiles2")
+    assert r.returncode != 2 and "~/dotfiles2" in _local(root).read_text(encoding="utf-8")
+
+
+def test_a_read_denied_entry_with_a_nul_is_skipped_and_said(tmp_path) -> None:
+    root = _repo(tmp_path, policy={"deny_read": ["a\x00b", "~/.ssh"]})
+    r = _run(root, tmp_path, "--write", "--allow-write", "~/cache")
+    assert "Traceback" not in r.stderr and r.returncode == 0, r.stdout + r.stderr
+    assert "could not be compared" in r.stderr and "a\\x00b" in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize("policy", [{"network": {}}, {"backend": []}, {"write_scope": []},
+                                    {"env": {"mode": []}}])
+def test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback(tmp_path, policy) -> None:
+    """The policy loader tests each name against a set, so a list or an object
+    in place of a name raised TypeError and the tool died with a traceback."""
+    root = _repo(tmp_path, policy=policy)
+    for mode in ("--plan", "--write"):
+        r = _run(root, tmp_path, mode)
+        assert r.returncode == 2 and "nothing was changed" in r.stderr, r.stdout + r.stderr
+        assert "Traceback" not in r.stderr, r.stderr
+    assert not _local(root).exists()
+
+
+def test_a_read_denied_glob_is_judged_by_the_folder_in_front_of_it(tmp_path) -> None:
+    root = _repo(tmp_path, policy={"deny_read": ["~/vault/*.pem"]})
+    r = _run(root, tmp_path, "--write", "--allow-write", "~/vault/keys")
+    assert r.returncode == 2 and "read-denied" in r.stderr, r.stdout + r.stderr
+    assert _run(root, tmp_path, "--write", "--allow-write", "~/vault2").returncode == 0
+
+
+def test_a_read_denied_entry_that_names_no_one_place_is_said_to_be_skipped(tmp_path) -> None:
+    """An entry that starts with a glob still denies reads, but no write path
+    can be compared with it. That is said, not passed over in silence."""
+    root = _repo(tmp_path, policy={"deny_read": ["**/.env", "~/.ssh"]})
+    r = _run(root, tmp_path, "--write", "--allow-write", "~/cache")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "could not be compared" in r.stderr and "'**/.env'" in r.stderr, r.stderr
+    assert "~/.ssh" not in r.stderr
+    # Nothing to say when no write path was asked for.
+    assert "could not be compared" not in _run(root, tmp_path, "--plan").stderr
+
+
+@pytest.mark.parametrize("path", ["~/.cache/uv", "{home}/cache", "//{home}/cache", "build"])
+def test_one_directory_outside_the_read_denied_ones_is_accepted(tmp_path, path) -> None:
+    root = _repo(tmp_path)
+    given = path.format(home=str(tmp_path).lstrip("/") if path.startswith("//") else tmp_path)
+    r = _run(root, tmp_path, "--write", "--allow-write", given)
+    assert r.returncode == 0, r.stdout + r.stderr
+    sb = json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]
+    assert sb["filesystem"]["allowWrite"] == [given]
+
+
 def test_a_policy_that_allows_every_host_is_refused(tmp_path) -> None:
     root = _repo(tmp_path, policy={"network": "allowlist", "allowed_domains": ["pypi.org", "*"]})
     r = _run(root, tmp_path, "--write")
     assert r.returncode == 2 and "every host" in r.stderr, r.stdout + r.stderr
     assert not _local(root).exists()
+
+
+@pytest.mark.parametrize("host", ["*.com", "*.*", "**", "*.", "*.com.", "a*.example.com",
+                                  "*.example.*", "", "  ", "*.localhost", "*.0.0",
+                                  "*..example.com", "*.a.b.", "＊.example.com"])
+def test_a_wildcard_wider_than_one_domain_is_refused(tmp_path, host) -> None:
+    """Only a bare `*` was refused, so `*.com` reached the settings file."""
+    root = _repo(tmp_path, policy={"network": "allowlist", "allowed_domains": ["pypi.org", host]})
+    r = _run(root, tmp_path, "--write")
+    assert r.returncode == 2 and "allowed_domains" in r.stderr, r.stdout + r.stderr
+    assert not _local(root).exists()
+
+
+@pytest.mark.parametrize("entry", ["0.0.0.0/0", "pypi.org/simple", "py pi.org", " pypi.org",
+                                   "pypi.org\t", "pypi.org:443", "[::1]", "user@pypi.org",
+                                   "pypi.org#x", "py,pi.org", "{a,b}.org", "py?i.org",
+                                   "x%2f.org", "a\\b.org", "a_b.org", "pypi..org", "pypi.org.",
+                                   ".pypi.org", "-", "-a.org", "a-.org", "a\x00b.org",
+                                   "a\x1bb.org", "a​b.org", "exampleſ.org",
+                                   "bücher.example", "a" * 64 + ".org"])
+def test_an_entry_that_is_not_a_host_name_is_refused(tmp_path, entry) -> None:
+    root = _repo(tmp_path, policy={"network": "allowlist", "allowed_domains": [entry]})
+    r = _run(root, tmp_path, "--write")
+    assert r.returncode == 2 and "not a host name" in r.stderr, r.stdout + r.stderr
+    assert not _local(root).exists()
+
+
+@pytest.mark.parametrize("entry", ["localhost", "10.0.0.5", "PyPI.org", "files.pythonhosted.org",
+                                   "xn--bcher-kva.example", "a-b.example", "*.xn--p1ai.example"])
+def test_one_host_name_is_accepted(tmp_path, entry) -> None:
+    root = _repo(tmp_path, policy={"network": "allowlist", "allowed_domains": [entry]})
+    r = _run(root, tmp_path, "--write")
+    assert r.returncode == 0, r.stdout + r.stderr
+    sb = json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]
+    assert sb["network"]["allowedDomains"] == [entry]
+
+
+def test_a_wildcard_in_front_of_one_full_domain_is_accepted(tmp_path) -> None:
+    hosts = ["pypi.org", "*.pythonhosted.org", "*.s3.amazonaws.com"]
+    root = _repo(tmp_path, policy={"network": "allowlist", "allowed_domains": hosts})
+    assert _run(root, tmp_path, "--write").returncode == 0
+    sb = json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]
+    assert sb["network"]["allowedDomains"] == hosts
+
+
+def test_write_does_not_say_strict_when_an_exclusion_keeps_it_open(tmp_path) -> None:
+    """`--write --strict` printed "(strict)" and exited 0 while `--check --strict`,
+    run next, said it was not: an existing `excludedCommands` entry is kept by
+    the merge and lets those commands run outside the sandbox."""
+    root = _repo(tmp_path)
+    _put(_local(root), {"sandbox": {"excludedCommands": ["docker *"]}}, tmp_path)
+    r = _run(root, tmp_path, "--write", "--strict")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "not strict" in r.stderr and "excludedCommands" in r.stderr, r.stderr
+    assert "(strict)" not in r.stdout + r.stderr
+    # The block is written all the same, and the exclusion is still there.
+    sb = json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]
+    assert sb["enabled"] is True and sb["allowUnsandboxedCommands"] is False
+    assert sb["excludedCommands"] == ["docker *"]
+    assert _run(root, tmp_path, "--check", "--strict").returncode == 1
+    # Asking again changes nothing in the file and still does not claim strict.
+    before = _local(root).read_bytes()
+    again = _run(root, tmp_path, "--write", "--strict")
+    assert again.returncode == 1 and "not strict" in again.stderr, again.stdout + again.stderr
+    assert _local(root).read_bytes() == before
+    # Without strict asked for, the same file is simply on.
+    assert _run(root, tmp_path, "--write").returncode == 0
+
+
+def test_write_does_not_say_on_when_the_users_own_settings_switch_it_off(tmp_path) -> None:
+    root = _repo(tmp_path)
+    _put(tmp_path / ".claude" / "settings.json", OFF, tmp_path)
+    r = _run(root, tmp_path, "--write")
+    assert r.returncode == 1 and "still off" in r.stderr, r.stdout + r.stderr
+    assert "runs sandboxed" not in r.stdout + r.stderr
+    assert json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]["enabled"] is True
+    assert _run(root, tmp_path, "--check").returncode == 1
 
 
 def test_the_plan_prints_the_block_and_writes_nothing(tmp_path) -> None:

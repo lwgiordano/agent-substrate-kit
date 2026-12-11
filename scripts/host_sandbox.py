@@ -8,7 +8,10 @@ the same policy file the kit's own sandbox tier reads, and merges it into
 `.claude/settings.local.json`.
 
     host_sandbox.py [--plan]     show the block and what it changes (default)
-    host_sandbox.py --write      merge it into .claude/settings.local.json
+    host_sandbox.py --write      merge it into .claude/settings.local.json, then
+                                 read the result back: exit 1 when the block is
+                                 in the file and the sandbox is still off, or
+                                 not strict where strict was asked for
     host_sandbox.py --check      exit 0 on, 1 off (or open under a strict profile)
 
     --strict              also close the unsandboxed retry and refuse to run
@@ -36,6 +39,7 @@ import argparse
 import copy
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -114,20 +118,167 @@ def effective(root: Path, home: Path | None = None) -> dict:
     return {"enabled": enabled, "strict": strict, "why": "", "open": open_by}
 
 
+_UNCHECKABLE = "*?[]{}$\x00"
+
+
+def _places(path: str, root: Path) -> list[str] | None:
+    """Every place `path` can lead, links and `..` resolved; None when that
+    cannot be told from here (a glob, a `$VARIABLE`, another user's `~name`,
+    a NUL, nothing at all).
+
+    A leading `/` may mean the disk root, the project, or the folder of the
+    Claude Code settings file, and a relative path may start at the project or
+    at that folder. A path is judged under each reading, so the answer holds
+    whichever one the host applies.
+
+    Links are followed before `..` is applied, as the system does: `link/..`
+    is the folder above where the link leads, not the folder the link is in.
+
+    Limits: links are resolved as they stand when this runs, so one made
+    afterwards is not seen; and the string as written is what reaches the
+    settings file, which is why a path with a space at either end is refused
+    here and not trimmed."""
+    if not path or path != path.strip() or any(ch in path for ch in _UNCHECKABLE):
+        return None
+    root, home = Path(root), Path.home()
+    if path.startswith("~"):
+        if path != "~" and not path.startswith("~/"):
+            return None
+        # Not `home / path[2:]`: joined to `/.ssh`, pathlib drops the home folder,
+        # so `~//.ssh` was judged as `/.ssh` and written as `~//.ssh`.
+        starts = [str(home / path[1:].lstrip("/"))]
+    elif path.startswith("/"):
+        rest = path.lstrip("/")
+        starts = ["/" + rest]
+        if not path.startswith("//"):
+            starts += [str(root / rest), str(root / ".claude" / rest)]
+    else:
+        starts = [str(root / path), str(root / ".claude" / path)]
+    # Not normpath first: it drops `link/..` as text, before the link is followed.
+    return [os.path.realpath(s) for s in starts]
+
+
+def _within(a: str, b: str) -> bool:
+    """True when `a` is `b` or lies inside it. Case is ignored where the usual
+    file system ignores it."""
+    if sys.platform in ("darwin", "win32"):
+        a, b = a.casefold(), b.casefold()
+    return a == b or a.startswith(b.rstrip("/") + "/")
+
+
+def _denied_places(denied: str, root: Path) -> list[str]:
+    """Where a read-denied entry leads. An entry with a glob is judged by the
+    folder in front of the glob (`~/.ssh/*` by `~/.ssh`). Limit: an entry that
+    starts with a glob or holds a `$VARIABLE` leads nowhere that can be told,
+    so nothing is compared with it."""
+    cut = min((denied.index(ch) for ch in "*?[]{}" if ch in denied), default=-1)
+    literal = denied if cut < 0 else denied[:cut].rpartition("/")[0]
+    return (_places(literal, root) or []) if literal else []
+
+
+def _write_path_problem(path: str, deny_read: list[str], root: Path) -> str | None:
+    """Why `--allow-write path` is refused, or None. The spelling does not
+    matter: `/home`, the home folder written out in full, `~/./.ssh` and
+    `../..` are judged by where they lead."""
+    cannot = (f"--allow-write {path!r} cannot be checked: write one plain directory, "
+              "with no glob, `$VARIABLE`, `~name` or space at either end")
+    try:
+        places = _places(path, root)
+        home = os.path.realpath(Path.home())
+    except (RuntimeError, ValueError):  # no home folder is known; a NUL in the path
+        return cannot
+    if places is None:
+        return cannot
+    project = os.path.realpath(root)
+    # The folder of the user's Claude settings, the settings file, and the file
+    # that holds the servers Claude Code starts: they decide what runs outside
+    # the sandbox. Each as it resolves, because a dotfiles setup keeps the real
+    # file elsewhere and leaves a link here.
+    settings = _user_settings(None)
+    claude = [os.path.realpath(settings.parent),
+              os.path.realpath(settings),
+              os.path.realpath(os.path.join(home, ".claude.json"))]
+    for place in places:
+        if _within(home, place) or (place != project and _within(project, place)):
+            return f"--allow-write {path!r} is too wide: name one directory"
+        for denied in deny_read:
+            for held in _denied_places(denied, root):
+                if _within(place, held) or _within(held, place):
+                    return f"--allow-write {path!r} overlaps the read-denied {denied!r}"
+        if any(_within(place, own) or _within(own, place) for own in claude):
+            return (f"--allow-write {path!r} overlaps the user's own Claude settings, "
+                    "which decide whether the sandbox is on and what runs outside it")
+    return None
+
+
+def uncompared(deny_read: list[str], root: Path) -> list[str]:
+    """The read-denied entries no write path can be compared with: one that
+    starts with a glob, or holds a `$VARIABLE` or `~name`. They still deny
+    reads; `--allow-write` is not judged against them, and says so."""
+    out = []
+    for denied in deny_read:
+        try:
+            if not _denied_places(denied, root):
+                out.append(denied)
+        except (RuntimeError, ValueError):
+            out.append(denied)
+    return out
+
+
+# Labels of letters, digits and hyphens, joined by single dots. ASCII only:
+# without re.ASCII, `[a-z]` under IGNORECASE also matches U+017F and U+212A.
+_HOST_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+                        r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*",
+                        re.ASCII | re.IGNORECASE)
+
+
+def _host_problem(host: str) -> str | None:
+    """Why an allowed_domains entry is refused, or None. An entry is a host name
+    (`pypi.org`, `localhost`, one address such as `10.0.0.5`) or one `*.` in
+    front of a name with a dot in it (`*.example.com`). Anything else is
+    refused: a port, a bracketed address, a doubled or trailing dot, a control
+    or non-ASCII character.
+    Limit: there is no list of public suffixes here, so `*.co.uk` passes."""
+    if not host.strip():
+        return "allowed_domains in .substrate/sandbox.json holds an empty entry"
+    wild = host.startswith("*.")
+    name = host[2:] if wild else host
+    too_wide = (f"allowed_domains in .substrate/sandbox.json holds {host!r}, which allows "
+                "every host, or every host under a top-level domain: name the hosts, or "
+                "put one `*.` in front of a full domain")
+    if "*" in name:
+        return too_wide
+    if len(name) > 253 or not _HOST_NAME.fullmatch(name):
+        return (f"allowed_domains in .substrate/sandbox.json holds {host!r}, which is "
+                "not a host name: letters, digits, hyphens and dots only, with no "
+                "space, port, path or address range (a name in another script goes "
+                "in its `xn--` form)")
+    if wild and ("." not in name or name.rpartition(".")[2].isdigit()):
+        return too_wide
+    return None
+
+
+def _policy(root: Path) -> dict:
+    """The kit's sandbox policy. ValueError on a bad one. The loader tests each
+    name against a set, so a list or an object in place of a name raises
+    TypeError there; it is the same bad policy and is reported the same way."""
+    try:
+        return sandbox_detect._load_config(Path(root))
+    except TypeError as e:
+        raise ValueError(f"sandbox.json: a value has the wrong type ({e})") from e
+
+
 def wanted(root: Path, strict: bool, allow_write: list[str]) -> dict:
     """The block the kit's policy file asks for. Raises ValueError on a bad policy."""
-    cfg = sandbox_detect._load_config(Path(root))
+    cfg = _policy(root)
     for path in allow_write:
-        bare = path.rstrip("/")
-        if bare in ("", "~") or "*" in path:
-            raise ValueError(f"--allow-write {path!r} is too wide: name one directory")
-        for denied in cfg["deny_read"]:
-            d = denied.rstrip("/")
-            if bare == d or bare.startswith(d + "/") or d.startswith(bare + "/"):
-                raise ValueError(f"--allow-write {path!r} overlaps the read-denied {denied!r}")
-    if "*" in cfg["allowed_domains"]:
-        raise ValueError("allowed_domains in .substrate/sandbox.json holds a bare `*`, "
-                         "which allows every host")
+        problem = _write_path_problem(path, cfg["deny_read"], Path(root))
+        if problem:
+            raise ValueError(problem)
+    for host in cfg["allowed_domains"]:
+        problem = _host_problem(host)
+        if problem:
+            raise ValueError(problem)
     block: dict = {"enabled": True, "filesystem": {"denyRead": list(cfg["deny_read"])}}
     if allow_write:
         block["filesystem"]["allowWrite"] = list(allow_write)
@@ -220,10 +371,16 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(have, dict):
             raise ValueError("its `sandbox` value is not an object")
         merged = merge(have, wanted(root, strict, a.allow_write))
+        skipped = (uncompared(_policy(root)["deny_read"], root)
+                   if a.allow_write else [])
     except ValueError as e:
         print(f"host sandbox: cannot merge into {LOCAL} ({e}); nothing was changed",
               file=sys.stderr)
         return 2
+    if skipped:
+        print("host sandbox: note: --allow-write could not be compared with these "
+              "read-denied entries, which name no one place: "
+              + ", ".join(repr(s) for s in skipped), file=sys.stderr)
 
     if not a.write:
         print(f"host sandbox: the `sandbox` block {LOCAL} would hold "
@@ -234,16 +391,44 @@ def main(argv: list[str] | None = None) -> int:
         print(_NOTES)
         return 0
 
-    if merged == have and raw is not None:
+    wrote = not (merged == have and raw is not None)
+    if wrote:
+        settings["sandbox"] = merged
+        try:
+            safe_atomic_write(target, json.dumps(settings, indent=2) + "\n", root,
+                              tmp_prefix=".hsb-", make_parents=True)
+        except OSError as e:
+            print(f"host sandbox: not written ({e})", file=sys.stderr)
+            return 2
+    return _report(root, strict, wrote)
+
+
+def _report(root: Path, strict: bool, wrote: bool) -> int:
+    """Say what the settings files add up to now, not what was asked for. The
+    block is in the local file either way. Whether the sandbox is on, and
+    strict, also depends on what that file already held and on the user's own
+    settings, so the answer is read back the way `--check` reads it."""
+    holds = f"{LOCAL} {'now' if wrote else 'already'} holds this block"
+    now = effective(root)
+    if now["why"]:
+        print(f"host sandbox: {holds}, but whether the sandbox is on cannot be told "
+              f"({now['why']}).", file=sys.stderr)
+        return 1
+    if not now["enabled"]:
+        print(f"host sandbox: {holds}, but the sandbox is still off: the user's own Claude "
+              "settings say `enabled: false`, which holds over a project's `true`.",
+              file=sys.stderr)
+        return 1
+    if strict and not now["strict"]:
+        what = ("an `excludedCommands` entry in a settings file lets some commands run "
+                "outside it; remove the entry" if now["open"] == "excluded"
+                else "the unsandboxed retry is still open in a settings file")
+        print(f"host sandbox: {holds} and the sandbox is on, but it is not strict: {what}. "
+              "./manage.sh enable host-sandbox --check --strict", file=sys.stderr)
+        return 1
+    if not wrote:
         print(f"host sandbox: {LOCAL} already holds this block.")
         return 0
-    settings["sandbox"] = merged
-    try:
-        safe_atomic_write(target, json.dumps(settings, indent=2) + "\n", root,
-                          tmp_prefix=".hsb-", make_parents=True)
-    except OSError as e:
-        print(f"host sandbox: not written ({e})", file=sys.stderr)
-        return 2
     print(f"host sandbox: on in {LOCAL}" + (" (strict)" if strict else "")
           + ". The next shell command in this project runs sandboxed.")
     return 0

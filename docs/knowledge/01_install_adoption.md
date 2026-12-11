@@ -8,7 +8,7 @@ asserts:
   - scripts/agent_instructions.py::KIT_COPY
   - scripts/agent_instructions.py::TOKEN_BUDGET
   - scripts/host_sandbox.py::settings.local.json
-last_human_reviewed: 2026-12-09
+last_human_reviewed: 2026-12-11
 covers:
   - bootstrap.sh
   - manage.sh
@@ -103,9 +103,12 @@ kit's part of it stays as old as the install. Bootstrap also renders the kit's
 current text to `.substrate/AGENTS.md.kit`. `./manage.sh instructions` compares
 the two above the line `## Project-specific instructions`. `--plan` prints the
 difference. `--write` takes the kit's part, keeps everything from that line
-down, and leaves the replaced file at `.substrate/AGENTS.md.previous`. A line
-the project added above the heading counts as kit text and is dropped; the plan
-shows it as removed. The doctor warns when the kit's part is older than the
+down, and leaves the replaced file at `.substrate/AGENTS.md.previous`. An
+earlier backup with other content is never overwritten: the next one is
+`.previous.2`, then `.3`, up to 20, after which nothing is written. A slot that
+holds something other than a plain file (a folder, a file with a second hard
+link) is skipped. A line the project added above the heading counts as
+kit text and is dropped; the plan shows it as removed. The doctor warns when the kit's part is older than the
 copy, and when the whole file passes the 1,500-token estimate that
 `context-report --budget` also uses. The template's own part stays 500 tokens
 under that estimate.
@@ -116,9 +119,24 @@ network policy is an allowlist) and merges it into
 `.claude/settings.local.json`. It writes the local file because an upgrade
 replaces `.claude/settings.json` whole. The merge only adds: it never removes
 an entry or reopens a retry. The strict profile, or `--strict`, also sets
-`allowUnsandboxedCommands: false` and `failIfUnavailable: true`. The sandbox
-covers shell commands on the Claude host only, and `go-live` reports it in a
-`host_sandbox` row that never fails.
+`allowUnsandboxedCommands: false` and `failIfUnavailable: true`. After writing,
+`--write` reads the settings back as `--check` does and exits 1 when the block
+is in the file and the sandbox is still off (the user's own settings say so)
+or not strict where strict was asked for (an `excludedCommands` entry is kept
+by the merge). `--allow-write` judges a path by where it leads: `~` is
+expanded, links are followed before `..` is applied, and a leading `/` is read
+as the disk root, the project and the settings folder in turn. It refuses the
+disk root, the home folder and anything above it, anything above the project,
+a path that overlaps a read-denied one or the user's Claude settings (their
+folder, the settings file and `~/.claude.json`, each where it leads if it is
+a link), and a path it cannot check (a glob, a `$VARIABLE`, `~name`, a space
+at either end). A read-denied entry that starts with a glob names no one
+place, so no path is compared with it; `--allow-write` prints each such entry.
+An `allowed_domains` entry must be a host name: letters, digits, hyphens and
+dots, with no port, path, space or address range. A wildcard is accepted only
+as one `*.` in front of a full domain; there is no public-suffix list, so
+`*.co.uk` passes. The sandbox covers shell commands on the Claude host only, and `go-live`
+reports it in a `host_sandbox` row that never fails.
 
 ## Source and installed layouts
 

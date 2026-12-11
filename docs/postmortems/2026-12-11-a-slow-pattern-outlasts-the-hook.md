@@ -4,6 +4,8 @@ severity: high
 caught_by: self-audit
 related_commits:
   - 556bc98 (a read-denied path is refused by name; every spelling is an eval case)
+  - db8da8e (a late verdict is a refusal; the dump, Read and sandbox lists reach their siblings)
+  - 8d1c116 (the root Read rules are pinned beside the any-depth ones)
 gates_added:
   - tests/test_hook_scripts.py::test_guard_hook_refuses_when_the_policy_does_not_answer_in_time
   - tests/test_hook_scripts.py::test_copilot_adapter_denies_when_the_policy_does_not_answer_in_time

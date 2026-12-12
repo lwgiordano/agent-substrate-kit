@@ -24,6 +24,7 @@ Stdlib only.
 from __future__ import annotations
 
 import contextlib
+import bisect
 import errno
 import fnmatch
 import functools
@@ -113,7 +114,8 @@ _SENSITIVE = re.compile(
 )
 _READ_VERBS = re.compile(
     r"(?i)\b(?:cat|bat|less|more|head|tail|nl|xxd|od|strings|"
-    r"grep|egrep|fgrep|rgrep|zgrep|zegrep|zfgrep|bzgrep|xzgrep|rg|ag|ack|awk|sed|sort|uniq|cut|"
+    r"grep|egrep|fgrep|rgrep|zgrep|zegrep|zfgrep|bzgrep|xzgrep|ugrep|ug|pcre2?grep|rg|ag|ack|"
+    r"awk|sed|sort|uniq|cut|"
     r"base64|openssl|gpg|python3?\s+-c|node\s+-e|ruby\s+-e|perl\s+-e)\b"
 )
 # A file whose NAME alone says it holds secrets: the dotenv family (not the
@@ -129,7 +131,8 @@ _SECRET_FILE = re.compile(
     r"\.env(?!\.(?:example|sample|template|dist|defaults)(?![\w.-]))(?:[._-][\w.-]*)?"
     r"|\.envrc|id_(?:rsa|ed25519|ecdsa|dsa)"
     r"|[\w.-]*\.(?:p12|pfx|keystore|jks)"
-    r"|\.netrc|\.pypirc|\.aws/credentials"
+    r"|\.netrc|\.pypirc|\.aws/credentials|\.git-credentials|\.pgpass"
+    r"|\.config/+gh/+hosts\.yml|\.docker/+config\.json|\.kube/+config"
     r"|\.(?:ssh|aws|gnupg)(?:/\*?)?(?![\w./-])"
     r")(?![\w.-])"
 )
@@ -180,6 +183,80 @@ _SEARCH_LONG_VALUES = {
 # rg options that make it read what an ignore file lists.
 _RG_IGNORE_OFF = frozenset({"--no-ignore", "--no-ignore-vcs", "--no-ignore-dot", "--no-ignore-global",
                             "--no-ignore-exclude", "--no-ignore-parent"})
+# More search tools, each run on a dummy git-ignored dotenv file (2026-12-12):
+# ack reads it by default; ugrep -r reads it with -. or --hidden, and not with
+# --ignore-files; pcre2grep -r reads it like grep -r; git grep reads it with
+# --no-index, or with --untracked and --no-exclude-standard.
+_OTHER_SEARCH_WORDS = {"ack": "ack", "ack-grep": "ack", "ugrep": "ugrep", "ug": "ugrep",
+                       "pcregrep": "pcre2grep", "pcre2grep": "pcre2grep"}
+_SEARCH_SHORT_VALUES.update({"ack": frozenset("ABCmgtT"), "ugrep": frozenset("efABCmdDgOtMNKJ"),
+                             "pcre2grep": frozenset("efABCmdDN"), "git": frozenset("efABCm")})
+_SEARCH_LONG_VALUES.update({
+    "ack": frozenset({
+        "--type", "--type-add", "--type-set", "--type-del", "--ignore-dir", "--noignore-dir",
+        "--ignore-file", "--output", "--pager", "--max-count", "--context", "--after-context",
+        "--before-context", "--files-from", "--range-start", "--range-end", "--match", "--ackrc",
+        "--color-filename", "--color-match", "--color-lineno", "--color-colno"}),
+    "ugrep": frozenset({
+        "--regexp", "--file", "--after-context", "--before-context", "--context", "--max-count",
+        "--directories", "--devices", "--glob", "--iglob", "--file-extension", "--file-type",
+        "--file-magic", "--include", "--exclude", "--include-dir", "--exclude-dir",
+        "--include-from", "--exclude-from", "--jobs", "--max-depth", "--format", "--label",
+        "--group-separator", "--separator", "--sort", "--encoding", "--tabs", "--width",
+        "--pager", "--view", "--config", "--save-config", "--filter", "--filter-magic-label",
+        "--range", "--max-files", "--and", "--andnot", "--not", "--neg-regexp", "--binary-files",
+        "--replace"}),
+    "pcre2grep": frozenset({
+        "--regexp", "--file", "--include", "--exclude", "--include-dir", "--exclude-dir",
+        "--exclude-from", "--include-from", "--file-list", "--label", "--max-count", "--context",
+        "--after-context", "--before-context", "--directories", "--devices", "--binary-files",
+        "--buffer-size", "--max-buffer-size", "--locale", "--newline", "--output",
+        "--om-separator", "--match-limit", "--depth-limit", "--heap-limit"}),
+    "git": frozenset({
+        "--regexp", "--file", "--max-count", "--context", "--after-context", "--before-context",
+        "--max-depth", "--threads"}),
+})
+# ack's own file types (ack 3.7, `ack --help-types`): `--python` or `-t python`
+# keeps the search to that type, which a dotenv file is not.
+_ACK_TYPES = frozenset((
+    "actionscript ada asm asp aspx batch bazel cc cfmx clojure cmake coffeescript cpp crystal "
+    "csharp css dart delphi elisp elixir elm erlang fortran go groovy gsp haskell hh hpp html "
+    "jade java js json jsp kotlin less lisp lua make markdown matlab objc objcpp ocaml perl "
+    "perltest php plone pod powershell purescript python rake rr rst ruby rust sass scala "
+    "scheme shell smalltalk smarty sql stylus svg swift tcl tex toml ts ttml vb verilog vhdl "
+    "vim xml yaml").split())
+# find and fd hand each file they find to a command (`-exec`, `-x`). These
+# commands print, copy, search or run a file they are given.
+_WALK_WORD = re.compile(r"(?<![\w./+~-])(?:[\w.+~-]*/+(?!/))*(find|fd|fdfind)(?![\w.-])")
+_XARGS_AFTER_PIPE = re.compile(r"(?<!\|)\|(?!\|)[ \t]*(?:[\w./-]*/)?(?:xargs|parallel)\b([^\n|;&]*)")
+# A substitution that feeds a reader: `cat $(find . -type f)`.
+_SUBSTITUTION_OPEN = re.compile(r"(?:\$\(|`)[ \t]*$")
+# xargs options that take the next word as their value (`-n 1`, `-I {}`).
+_XARGS_VALUE_OPTS = frozenset({"-n", "-L", "-l", "-P", "-s", "-d", "-E", "-e", "-I", "-i", "-a",
+                               "--max-args", "--max-lines", "--max-procs", "--max-chars",
+                               "--delimiter", "--eof", "--replace", "--arg-file"})
+_FIND_ACTIONS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_FD_EXEC = frozenset({"-x", "--exec", "-X", "--exec-batch"})
+_FIND_VALUE_TESTS = frozenset({
+    "-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex",
+    "-lname", "-ilname", "-type", "-xtype", "-maxdepth", "-mindepth", "-size", "-perm", "-user",
+    "-group", "-uid", "-gid", "-newer", "-anewer", "-cnewer", "-mtime", "-atime", "-ctime",
+    "-mmin", "-amin", "-cmin", "-inum", "-links", "-samefile", "-fstype", "-used", "-context",
+    "-printf", "-fprintf", "-fprint", "-fprint0", "-fls", "-regextype", "-files0-from"})
+_FD_VALUES = frozenset({
+    "-e", "--extension", "-t", "--type", "-d", "--max-depth", "--min-depth", "--exact-depth",
+    "-E", "--exclude", "-c", "--color", "-j", "--threads", "-S", "--size", "-o", "--owner",
+    "--changed-within", "--changed-before", "--change-newer-than", "--change-older-than",
+    "--newer", "--older", "--base-directory", "--path-separator", "--search-path",
+    "--max-results", "--ignore-file", "--batch-size", "--format"})
+_FILE_READERS = frozenset({
+    "cat", "bat", "less", "more", "head", "tail", "nl", "xxd", "od", "strings", "awk", "gawk",
+    "sed", "sort", "uniq", "cut", "base64", "openssl", "gpg", "grep", "egrep", "fgrep", "zgrep",
+    "rg", "ag", "ack", "ugrep", "python", "python3", "node"}
+    | _SECRET_VERB_WORDS | _SHELL_WORDS | _COPY_WORDS)
+# What a recursive delete must not reach: the folder Git keeps the history in,
+# the project's test folders, the project itself, the home folder, `/`.
+_TEST_DIRS = ("tests", "test", "spec", "__tests__")
 # A redirection operator standing alone as a word: its target is the next word.
 _REDIRECT_ALONE = re.compile(r"\d*(?:&?>>?|<<?<?)")
 # Files and directories one command's recursive searches may look at.
@@ -246,9 +323,26 @@ _MOVE_TO_PUBLIC = re.compile(
 # an argument (`env -u env -u env ...`) is not tried again as a new start; what
 # follows the flags is checked apart, by _CMD_END.
 _ENV_DUMP = re.compile(
-    r"(?i)(?:^|[;&|]|\s)(?:printenv\b\s*$|printenv\b\s*[|>]|"
-    r"env\b\s*$|env\b\s*[|>]|set\b\s*[|>])"
+    r"(?i)(?:^|[;&|]|\s)(?:printenv\b\s*$|printenv\b\s*[|>;&)]|"
+    r"env\b\s*$|env\b\s*[|>;&)]|set\b\s*[|>])"
 )
+# The form above takes the word after any blank, because a program that runs
+# its last words as a command is an open set (`timeout 5 env`, `watch env`,
+# `docker exec app env`, `npm run env`). It is let through only after a command
+# that takes a name there and runs nothing (`cd env`, `mkdir env`,
+# `git checkout -b env`, `python3 -m venv env`), and then only when no word
+# between them hands a command on (`uv run env`, `conda run env`).
+_ENV_NAME_TAKERS = frozenset({
+    "cd", "pushd", "ls", "dir", "mkdir", "rmdir", "rm", "touch", "mv", "cp", "ln", "chmod",
+    "chown", "chgrp", "stat", "file", "du", "tree", "which", "type", "whereis", "man", "whatis",
+    "apropos", "info", "echo", "printf", "git", "python", "python3", "pip", "pip3", "uv",
+    "virtualenv", "conda", "mamba", "micromamba", "poetry", "pipenv", "pyenv", "rye", "cat",
+    "less", "head", "tail", "wc", "grep", "rg", "code", "vim", "vi", "nano", "test",
+    "basename", "dirname", "realpath", "readlink", "ack", "ag", "ugrep", "find", "fd", "fdfind",
+    "locate"})
+_ENV_HANDS_ON = frozenset({"run", "exec", "x", "-c", "--", "eval", "sh", "bash", "zsh", "dash",
+                           "-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec"})
+_ENV_SEGMENT_BREAK = re.compile(r"[;&|\n(){}`]")
 _WRAPPERS = (r"sudo|doas|su|nohup|nice|time|command|builtin|exec|xargs|parallel|stdbuf|setsid"
              r"|env|eval|(?:ba|z|da|k|a)?sh")
 # What a wrapper takes in front of the command: options, each with at most one
@@ -599,6 +693,25 @@ def _names_on_disk(scan: str, cwd: str) -> tuple:
     return frozenset(extra), found
 
 
+def _name_matches(name: str, pattern) -> bool:
+    """A file name against an include pattern: a shell wildcard, or a compiled
+    regular expression for the tools that take one (fd, pcre2grep)."""
+    if isinstance(pattern, re.Pattern):
+        return pattern.search(name) is not None
+    return fnmatch.fnmatchcase(name, pattern)
+
+
+def _regex_include(pattern: str):
+    """A tool's regular expression as an include pattern, or "*" (every name)
+    when it is too long to compile safely here or not one Python reads."""
+    if len(pattern) > 256 or re.search(r"\)[*+?{]", pattern):
+        return "*"
+    try:
+        return re.compile(pattern)
+    except (re.error, RecursionError, OverflowError):
+        return "*"
+
+
 def _secret_file_under(top: str, excludes: list, includes: list, budget: list) -> bool | None:
     """True when a secret file lies under `top`, at most four levels down,
     that the search's include patterns reach and its exclude patterns do not
@@ -616,7 +729,7 @@ def _secret_file_under(top: str, excludes: list, includes: list, budget: list) -
                        else [d for d in dirnames if d not in _WALK_SKIP])
         for name in filenames:
             if (_is_secret_name(name)
-                    and (not includes or any(fnmatch.fnmatchcase(name, x) for x in includes))
+                    and (not includes or any(_name_matches(name, x) for x in includes))
                     and not any(fnmatch.fnmatchcase(name, x) for x in excludes)):
                 return True
     return False
@@ -740,7 +853,7 @@ def _operands_hold_secret(operands: list, excludes: list, includes: list, cwd: s
     # Patterns longer than any file name are not compiled: an exclusion that
     # long excludes nothing, an inclusion that long is taken to reach the file.
     excludes = [x for x in excludes if len(x) <= 256]
-    includes = [x if len(x) <= 256 else "*" for x in includes]
+    includes = [x if not isinstance(x, str) or len(x) <= 256 else "*" for x in includes]
     key = ("walk", tuple(tops), tuple(excludes), tuple(includes))
     if key not in seen:
         got = False
@@ -757,7 +870,7 @@ def _operands_hold_secret(operands: list, excludes: list, includes: list, cwd: s
         # A search narrowed to names no usual secret file has (`--include=*.py`)
         # found none as far as it looked; the rest of a large tree is let pass.
         if got is None and includes and not any(
-                fnmatch.fnmatchcase(name, x) for name in _COMMON_SECRET_NAMES for x in includes):
+                _name_matches(name, x) for name in _COMMON_SECRET_NAMES for x in includes):
             got = False
         seen[key] = got
     return seen[key]
@@ -899,6 +1012,501 @@ def _hidden_search_reads_secret(word: str, args: list, cwd: str, budget: list,
     return _operands_hold_secret(operands, excludes, includes, cwd, budget, seen, or_cwd=True)
 
 
+def _other_search_reads_secret(word: str, args: list, cwd: str, budget: list,
+                               seen: dict) -> bool | None:
+    """True when this ack, ugrep or pcre2grep would read a secret file under
+    the directory it searches; None when that could not be told.
+
+    ack searches every file under its directories, hidden ones and what
+    .gitignore lists included, unless it lists names only (-f, -g) or keeps
+    to file types (-k, -t TYPE, --type=TYPE, --python). ugrep and pcre2grep
+    search a directory only with -r, -R or -d recurse; ugrep then skips
+    hidden files unless given -. or --hidden, and with --ignore-files obeys
+    .gitignore inside a checkout. pcre2grep with no file reads its input."""
+    tool = _OTHER_SEARCH_WORDS[word]
+    flags, values, operands = _search_args(tool, args)
+    if any(f in ("--version", "--help", "-h", "-V", "--man", "--help-types", "--help-colors")
+           for f in flags):
+        return False
+    names = {name for name, _ in values}
+    if operands and not names & {"-e", "-f", "--regexp", "--file", "--match"}:
+        operands = operands[1:]  # the first word is the pattern
+    excludes, includes = [], []
+    if tool == "ack":
+        if any(f in ("-f", "-k", "--known-types") for f in flags) or "-g" in names:
+            return False
+        if any(name in ("-t", "--type") and not val.startswith("no") for name, val in values):
+            return False
+        if any(f.startswith("--") and f[2:] in _ACK_TYPES for f in flags):
+            return False
+        for name, val in values:
+            if name == "--ignore-file" and val.startswith(("is:", "ext:")):
+                kind, _, what = val.partition(":")
+                excludes.append(what if kind == "is" else "*." + what)
+        return _operands_hold_secret(operands, excludes, includes, cwd, budget, seen)
+    recurse = (any(f in ("-r", "-R", "--recursive", "--dereference-recursive") for f in flags)
+               or any(name in ("-d", "--directories") and val == "recurse" for name, val in values))
+    if not recurse:
+        return False
+    if tool == "pcre2grep":
+        if not operands:
+            return False
+        includes = [_regex_include(val) for name, val in values if name == "--include"]
+        return _operands_hold_secret(operands, [], includes, cwd, budget, seen)
+    if "--hidden" not in flags and "-." not in flags:
+        return False
+    if "--ignore-files" in flags and _in_git_checkout(cwd, seen):
+        return False
+    if names & {"-t", "--file-type", "-M", "--file-magic"}:
+        return False
+    exts = [e.strip(".").lower() for name, val in values
+            if name in ("-O", "--file-extension") for e in val.split(",")]
+    if exts and not set(exts) & {"env", "envrc", "local", "production", "development", "staging",
+                                 "test", "key", "pem", "p12", "pfx", "jks", "keystore"}:
+        return False
+    for name, val in values:
+        if name in ("-g", "--glob", "--iglob"):
+            if val.startswith("!"):
+                if "/" not in val:
+                    excludes.append(val[1:])
+            else:
+                includes.append(val.rsplit("/", 1)[-1] or "*")
+        elif name == "--include":
+            includes.append(val)
+        elif name == "--exclude":
+            excludes.append(val)
+    return _operands_hold_secret(operands, excludes, includes, cwd, budget, seen)
+
+
+def _git_grep_reads_secret(args: list, cwd: str, budget: list, seen: dict) -> bool | None:
+    """True when this `git grep` reads the files Git does not track and
+    .gitignore lists (--no-index, or --untracked with --no-exclude-standard)
+    and one of its paths holds a secret file. Without those it reads tracked
+    files only, and --exclude-standard keeps what .gitignore lists out."""
+    flags, values, operands = _search_args("git", args)
+    if "--exclude-standard" in flags:
+        return False
+    if "--no-index" not in flags and not ("--untracked" in flags and "--no-exclude-standard" in flags):
+        return False
+    if operands and not any(name in ("-e", "-f", "--regexp", "--file") for name, _ in values):
+        operands = operands[1:]  # the first word is the pattern
+    return _operands_hold_secret(operands, [], [], cwd, budget, seen)
+
+
+def _find_reads_secret(args: list, cwd: str, budget: list, seen: dict) -> bool | None:
+    """True when this find hands the files under its starting points to a
+    command that reads them (`-exec cat {} +`) and one is a secret file that
+    its -name tests do not keep out. Other tests (-path, -regex, -type) are
+    not read as keeping a file out."""
+    i, starts = 0, []
+    while i < len(args) and args[i] in ("-H", "-L", "-P"):
+        i += 1
+    while i < len(args) and not args[i].startswith(("-", "(", "!", ")", ",")):
+        starts.append(args[i])
+        i += 1
+    includes, excludes, reads, negate = [], [], False, False
+    while i < len(args):
+        t = args[i]
+        if t in ("!", "-not"):
+            negate = True
+            i += 1
+            continue
+        if t in _FIND_ACTIONS:
+            cmd = args[i + 1] if i + 1 < len(args) else ""
+            reads = reads or os.path.basename(cmd).lower() in _FILE_READERS
+            i += 2
+        elif t in ("-name", "-iname") and i + 1 < len(args):
+            pat = args[i + 1] if t == "-name" else args[i + 1].lower()
+            (excludes if negate else includes).append(pat)
+            i += 2
+        elif t in _FIND_VALUE_TESTS:
+            i += 2
+        else:
+            i += 1
+        negate = False
+    if not reads:
+        return False
+    # `-name .git -prune -o -type f -exec cat {} +` reads every other file: a
+    # -name test narrows only on a plain chain, or where `-o` joins two of them.
+    for k, t in enumerate(args):
+        if t in ("-prune", ",") or (t in ("-o", "-or") and not (
+                k >= 2 and args[k - 2] in ("-name", "-iname")
+                and args[k + 1:k + 2] in (["-name"], ["-iname"]))):
+            includes, excludes = [], []
+            break
+    return _operands_hold_secret(starts or ["."], excludes, includes, cwd, budget, seen)
+
+
+def _fd_reads_secret(args: list, cwd: str, budget: list, seen: dict) -> bool | None:
+    """True when this fd hands the files it finds to a command that reads them
+    (`-x cat`, `-X cat`), finds hidden and ignored files (-HI, -u; outside a
+    checkout -H is enough), and is not kept to an extension (-e) or to a name
+    pattern that no usual secret file has."""
+    at = runs = None
+    for k, a in enumerate(args):
+        if a in _FD_EXEC:
+            at, runs = k, args[k + 1] if k + 1 < len(args) else ""
+        elif a.startswith(("--exec=", "--exec-batch=")):
+            at, runs = k, a.split("=", 1)[1]
+        elif a.startswith("-") and not a.startswith("--"):
+            for j, ch in enumerate(a[1:], 1):
+                if ch in "etdEcjSo":
+                    break  # an option whose value is the rest of the cluster
+                if ch in "xX":
+                    at = k
+                    runs = a[j + 1:] or (args[k + 1] if k + 1 < len(args) else "")
+                    args = args[:k] + ([a[:j]] if j > 1 else []) + args[k:]
+                    at += 1 if j > 1 else 0
+                    break
+        if at is not None:
+            break
+    if at is None or os.path.basename(runs or "").lower() not in _FILE_READERS:
+        return False
+    hidden = ignore_off = unrestricted = 0
+    glob = False
+    positional, excludes, i = [], [], 0
+    head = args[:at]
+    while i < len(head):
+        t = head[i]
+        name = t.partition("=")[0]
+        if t == "--":
+            positional += head[i + 1:]
+            break
+        if name in _FD_VALUES:
+            val = t.partition("=")[2] if "=" in t else (head[i + 1] if i + 1 < len(head) else "")
+            if name in ("-e", "--extension"):
+                return False
+            if name in ("-E", "--exclude"):
+                excludes.append(val.rsplit("/", 1)[-1])
+            i += 1 if "=" in t else 2
+            continue
+        if t.startswith("--"):
+            hidden += t == "--hidden"
+            ignore_off += t in ("--no-ignore", "--no-ignore-vcs")
+            unrestricted += t == "--unrestricted"
+            glob = glob or t == "--glob"
+        elif t.startswith("-") and t != "-":
+            hidden += t.count("H")
+            ignore_off += t.count("I")
+            unrestricted += t.count("u")
+            glob = glob or "g" in t
+        else:
+            positional.append(t)
+        i += 1
+    if not (unrestricted or (hidden and (ignore_off or not _in_git_checkout(cwd, seen)))):
+        return False
+    includes = []
+    if positional:
+        includes.append(positional[0] if glob else _regex_include(positional[0]))
+    return _operands_hold_secret(positional[1:], excludes, includes, cwd, budget, seen)
+
+
+def _xargs_reader_after(cmd: str, start: int = 0) -> bool:
+    """True when the pipeline that goes on from `start` runs `xargs` or
+    `parallel` with a reader (`find . -type f | xargs cat`). A later command
+    after `;` or `&&` is not fed by it."""
+    stop = start
+    while stop < len(cmd) and stop - start < _MAX_CMD_LEN:
+        stop = _command_end(cmd, stop)
+        if cmd[stop:stop + 1] != "|" or cmd[stop:stop + 2] == "||":
+            break
+        stop += 1
+    for m in _XARGS_AFTER_PIPE.finditer(cmd, start, stop):
+        words, skip = m.group(1).split()[:32], False
+        for word in words:
+            if skip:
+                skip = False
+                continue
+            if word.startswith("-"):
+                skip = word in _XARGS_VALUE_OPTS
+                continue
+            return os.path.basename(word.strip("'\"`()")).lower() in _FILE_READERS
+    return False
+
+
+def _command_end(cmd: str, start: int) -> int:
+    """Where the command that runs on from `start` ends: an unquoted,
+    unescaped `|`, `&`, `;` or line break. An escaped or quoted semicolon
+    ends an -exec, not the command."""
+    quote, i, n = "", start, len(cmd)
+    while i < n:
+        c = cmd[i]
+        if quote:
+            if c == quote:
+                quote = ""
+            elif c == "\\" and quote == '"':
+                i += 1
+        elif c in "'\"":
+            quote = c
+        elif c == "\\":
+            i += 1
+        elif c in "|&;\n)`":
+            return i
+        i += 1
+    return n
+
+
+_HEREDOC_START = re.compile(r"<<(-?)[ \t]*(['\"]?)([\w.-]+)\2")
+
+
+def _text_ranges(cmd: str) -> list:
+    """(start, end) of each part of the command that is text, not code: a
+    quoted string, unless it follows `-c` or `eval` or holds a `$(` or a
+    backquote; a comment; and the body of a here-document that no shell or
+    interpreter reads. A rule that finds a command word inside one of them
+    has found a word in a commit message or a file, not a command."""
+    out, i, n, pending = [], 0, len(cmd), []
+    while i < n:
+        c = cmd[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "<" and cmd.startswith("<<", i) and not cmd.startswith("<<<", i):
+            m = _HEREDOC_START.match(cmd, i)
+            if m:
+                seg = max(cmd.rfind(x, 0, i) for x in ";&|\n(") + 1
+                lead = cmd[seg:i].split()[:1]
+                word = os.path.basename(lead[0]).lower() if lead else ""
+                pending.append((m.group(3), bool(m.group(1)),
+                                word not in _SHELL_WORDS and not _INTERP_WORD.fullmatch(word)))
+                i = m.end()
+                continue
+        if c == "\n" and pending:
+            at = i + 1
+            for delim, tabs, is_text in pending:
+                end = at
+                while end < n:
+                    stop = cmd.find("\n", end)
+                    stop = n if stop < 0 else stop
+                    if (cmd[end:stop].lstrip("\t") if tabs else cmd[end:stop]) == delim:
+                        break
+                    end = stop + 1
+                if is_text:
+                    out.append((at, min(end, n)))
+                at = min(n, (cmd.find("\n", end) + 1) or n)
+            pending, i = [], at
+            continue
+        if c in "'\"":
+            j = i + 1
+            while j < n and cmd[j] != c:
+                j += 2 if c == '"' and cmd[j] == "\\" else 1
+            body = cmd[i + 1:j]
+            code = (cmd[max(0, i - 8):i].rstrip().endswith(("-c", "eval"))
+                    or (c == '"' and ("$(" in body or "`" in body)))
+            if not code:
+                out.append((i, j + 1))
+            i = j + 1
+            continue
+        if c == "#" and (i == 0 or cmd[i - 1] in " \t\n;&|("):
+            j = cmd.find("\n", i)
+            j = n if j < 0 else j
+            out.append((i, j))
+            i = j
+            continue
+        i += 1
+    return out
+
+
+def _in_text(ranges: list, pos: int) -> bool:
+    k = bisect.bisect_right(ranges, (pos, float("inf"))) - 1
+    return k >= 0 and ranges[k][0] <= pos < ranges[k][1]
+
+
+def _walk_commands(cmd: str) -> list:
+    """(word, arguments) for each find or fd in the command, read from the
+    text with the shell's quoting: an escaped parenthesis, `{}` and an
+    escaped semicolon are kept as the words find is given, which splitting
+    the command at its separators loses."""
+    out, ranges = [], None
+    for m in _WALK_WORD.finditer(cmd):
+        if len(out) >= _TRIES:
+            break
+        if ranges is None:
+            ranges = _text_ranges(cmd)
+        if _in_text(ranges, m.start(1)):
+            continue
+        end = _command_end(cmd, m.end())
+        text = cmd[m.end():end]
+        try:
+            args = shlex.split(text)
+        except ValueError:
+            args = text.replace("'", " ").replace('"', " ").split()
+        fed = bool(_SUBSTITUTION_OPEN.search(cmd, max(0, m.start() - 8), m.start()))
+        if fed:
+            seg = max(cmd.rfind(c, 0, m.start()) for c in ";&|\n") + 1
+            before = cmd[seg:m.start()].replace("$(", " ").replace("`", " ").split()
+            fed = any(os.path.basename(w).lower() in _FILE_READERS for w in before[:4])
+        out.append((m.group(1).lower(), args, end, fed))
+    return out
+
+
+def _walk_gives_secret_to_reader(cmd: str, cwd: str) -> bool | None:
+    """True when a find or fd in the command hands a secret file to a command
+    that reads it: by its own -exec or -x, or by a later `| xargs cat`. None
+    when there were more files to look at than the budget allows."""
+    budget, seen, unknown = [_WALK_BUDGET], {}, False
+    for word, args, end, fed in _walk_commands(cmd):
+        piped = fed or _xargs_reader_after(cmd, end)
+        if piped and not any(a in _FIND_ACTIONS or a in _FD_EXEC for a in args):
+            args = args + (["-exec", "cat"] if word == "find" else ["-x", "cat"])
+        got = (_find_reads_secret if word == "find" else _fd_reads_secret)(args, cwd, budget, seen)
+        if got:
+            return True
+        unknown = unknown or got is None
+    return None if unknown else False
+
+
+def _repo_root(cwd: str, seen: dict) -> str | None:
+    """The folder that holds `.git`, at or above `cwd`, or None."""
+    if "root" not in seen:
+        root = None
+        try:
+            here = os.path.realpath(cwd)
+            for _ in range(64):
+                if os.path.lexists(os.path.join(here, ".git")):
+                    root = here
+                    break
+                up = os.path.dirname(here)
+                if up == here:
+                    break
+                here = up
+        except (OSError, ValueError):
+            root = None
+        seen["root"] = root
+    return seen["root"]
+
+
+def _protected_by_name(op: str, tests_by_name: bool) -> bool:
+    """A delete target that is protected by its spelling alone: `/`, the home
+    folder, a `.git` folder, and (when the folder the command runs in is not
+    known) a test folder named from there."""
+    plain = op.rstrip("/") or "/"
+    if plain in ("/", "/*", "~", "~/*", "$HOME", "${HOME}", "$HOME/*", "${HOME}/*", "~/.*",
+                 "$HOME/.*"):
+        return True
+    norm = os.path.normpath(plain)
+    return ".git" in norm.split(os.sep) or (tests_by_name and norm in _TEST_DIRS)
+
+
+def _deletes_protected(args: list, cwd: str | None, seen: dict) -> bool:
+    """True when `rm` (or `git rm`) with these arguments deletes, recursively,
+    the project, its `.git`, one of its top-level test folders as a whole, or
+    the home folder or `/`. Inside a test folder, files are deleted one by one
+    as before; a wildcard that takes every entry of a test folder counts as
+    the folder."""
+    recursive, cached, operands, options = False, False, [], True
+    for a in args:
+        if options and a == "--":
+            options = False
+        elif options and a.startswith("--"):
+            recursive = recursive or a == "--recursive"
+            cached = cached or a == "--cached"
+        elif options and a.startswith("-") and a != "-":
+            recursive = recursive or "r" in a or "R" in a
+        elif not _REDIRECT_OUT.match(a):
+            operands.append(a)
+    if not recursive or cached:
+        return False
+    root = _repo_root(cwd, seen) if cwd else None
+    home = os.path.realpath(os.path.expanduser("~"))
+    protected = {"/", home}
+    if root:
+        protected |= {root, os.path.join(root, ".git")}
+        protected |= {os.path.join(root, d) for d in _TEST_DIRS
+                      if os.path.isdir(os.path.join(root, d))}
+    wildcards = 0
+    for op in operands:
+        if _protected_by_name(op, not cwd):
+            return True
+        if not cwd:
+            continue
+        named = op
+        for var, to in (("${PWD}", "."), ("$PWD", "."), ("${HOME}", "~"), ("$HOME", "~")):
+            if named == var or named.startswith(var + "/"):
+                named = to + named[len(var):]
+                break
+        if "$" in named or "`" in named:
+            continue
+        try:
+            if any(c in named for c in "*?["):
+                wildcards += 1
+                if wildcards <= 16 and _wildcard_deletes_protected(named, cwd, protected, home, seen):
+                    return True
+                continue
+            real = os.path.realpath(os.path.join(cwd, os.path.expanduser(named)))
+        except (OSError, ValueError):
+            continue
+        if real in protected or (root and (root + os.sep).startswith(real.rstrip(os.sep) + os.sep)):
+            return True
+        if real == home or home.startswith(real.rstrip(os.sep) + os.sep):
+            return True
+        if real.count(os.sep) == 1:
+            return True  # a folder right under `/`: /etc, /home, /usr
+    return False
+
+
+def _wildcard_deletes_protected(named: str, cwd: str, protected: set, home: str,
+                                seen: dict) -> bool:
+    """A wildcard in the last part of a delete's path: True when it matches a
+    protected folder, every entry of a test folder, or a dotfile in the home
+    folder. A wildcard further up the path is not followed."""
+    front, _, pat = named.rstrip("/").rpartition("/")
+    if any(c in front for c in "*?[") or len(pat) > 256:
+        return False
+    folder = os.path.realpath(os.path.join(cwd, os.path.expanduser(front or ".")))
+    entries, complete = _listing(folder, seen)
+    visible = [(n, d) for n, d in entries if not n.startswith(".") or pat.startswith(".")]
+    hits = [(n, d) for n, d in visible if fnmatch.fnmatchcase(n, pat)]
+    if any(d and os.path.join(folder, n) in protected for n, d in hits):
+        return True
+    if folder == home and any(n.startswith(".") for n, _ in hits):
+        return True
+    return (folder in protected - {"/", home} and complete and bool(visible)
+            and len(hits) == len(visible))
+
+
+_RM_WORD = re.compile(r"(?<![\w./+~-])(?:[\w.+~-]*/+(?!/))*rm(?![\w.-])")
+_CD_WORD = re.compile(r"(?<![\w./+~-])(?:cd|pushd|popd)(?![\w.-])")
+
+
+def _delete_commands(cmd: str) -> list:
+    """(arguments, folder known) for each `rm` in the command, read from the
+    text with the shell's quoting. `${HOME}`, `${PWD}`, `$(pwd)` and `pwd` in
+    backquotes are read as the folders they name, a brace list is expanded,
+    and an `rm` in a commit message or a comment is not a command. After a
+    `cd` the folder the `rm` runs in is not known."""
+    text = (cmd.replace("${HOME}", "$HOME").replace("${PWD}", "$PWD")
+            .replace("$(pwd)", "$PWD").replace("`pwd`", "$PWD"))
+    out, ranges, moved_at = [], None, None
+    for m in _RM_WORD.finditer(text):
+        if len(out) >= _TRIES:
+            break
+        if ranges is None:
+            ranges = _text_ranges(text)
+            moved_at = next((c.start() for c in _CD_WORD.finditer(text)
+                             if not _in_text(ranges, c.start())), None)
+        if _in_text(ranges, m.start()):
+            continue
+        part = text[m.end():_command_end(text, m.end())]
+        try:
+            args = shlex.split(part)
+        except ValueError:
+            args = part.replace("'", " ").replace('"', " ").split()
+        words = []
+        for a in args[:256]:
+            words.extend(_brace_expansions(a) or [a] if "{" in a else [a])
+        out.append((words, moved_at is None or moved_at > m.start()))
+    return out
+
+
+def _destroys_project(cmd: str, cwd: str | None) -> bool:
+    seen = {}
+    for args, here in _delete_commands(cmd):
+        if _deletes_protected(args, cwd if here else None, seen):
+            return True
+    return False
+
+
 def _secret_file_use(commands: list, cmd: str, extra: frozenset) -> str | None:
     """The reason `cmd` is refused for what one of its commands does with a
     secret file, or None. Every word of every simple command is tried as the
@@ -938,17 +1546,33 @@ def _secret_file_use(commands: list, cmd: str, extra: frozenset) -> str | None:
     return None
 
 
+def _after_git(toks: list, i: int) -> bool:
+    """True when the word at `i` is git's subcommand: `git grep`, and also
+    `git -C dir grep`, `git -c k=v grep`, `git --no-pager grep`."""
+    j = i - 1
+    while j >= 0:
+        if toks[j] == "git" or os.path.basename(toks[j]) == "git":
+            return True
+        if not (toks[j].startswith("-") or (j and toks[j - 1] in (
+                "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"))):
+            return False
+        j -= 1
+    return False
+
+
 def _search_over_secret_file(commands: list, cwd: str) -> str:
     """"grep" when a recursive grep would read a secret file under `cwd`,
     "hidden" when an rg or ag told to read hidden or ignored files would,
+    "other" for ack, ugrep, pcre2grep and git grep reading untracked files,
     "unknown" when there were more files to look at than the budget allows
     and none of what was looked at is one, else ""."""
     budget, seen, unknown = [_WALK_BUDGET], {}, False
     for toks in commands:
-        tried = dict.fromkeys(("grep", "hidden"), 0)
+        tried = dict.fromkeys(("grep", "hidden", "other"), 0)
         for i, tok in enumerate(toks):
             word = os.path.basename(tok).lower()
-            kind = "grep" if word in _GREP_WORDS else "hidden" if word in _HIDDEN_SEARCH_WORDS else ""
+            kind = ("grep" if word in _GREP_WORDS else "hidden" if word in _HIDDEN_SEARCH_WORDS
+                    else "other" if word in _OTHER_SEARCH_WORDS else "")
             if not kind:
                 continue
             tried[kind] += 1
@@ -956,8 +1580,12 @@ def _search_over_secret_file(commands: list, cwd: str) -> str:
                 continue
             if kind == "hidden":
                 got = _hidden_search_reads_secret(word, toks[i + 1:], cwd, budget, seen)
-            elif i and toks[i - 1] == "git":
-                continue  # `git grep` reads tracked files only
+            elif kind == "other":
+                got = _other_search_reads_secret(word, toks[i + 1:], cwd, budget, seen)
+            elif _after_git(toks, i):
+                # `git grep` reads tracked files only, unless told otherwise
+                got = _git_grep_reads_secret(toks[i + 1:], cwd, budget, seen)
+                kind = "other"
             else:
                 got = _recursive_grep_reads_secret(toks[i + 1:], cwd, budget, seen, word == "rgrep")
             if got:
@@ -1002,7 +1630,9 @@ def _find_exec_secret(text: str) -> bool:
 def _heredoc_secret(text: str) -> bool:
     """An interpreter word, `<<` later on its line, and a secret-looking word
     anywhere after that `<<`. The first such `<<` in the text is the only one
-    to try: a word that follows a later one follows it too."""
+    to try: a word that follows a later one follows it too. A line ending in
+    a backslash goes on on the next line, as it does for the shell."""
+    text = text.replace("\\\r\n", "").replace("\\\n", "")
     done = -1
     for m in _INTERP_WORD.finditer(text):
         if m.end() <= done:
@@ -1285,6 +1915,30 @@ def _jq_env_filter(cmd: str) -> bool:
     return False
 
 
+def _env_word_dumps(full: str) -> bool:
+    """True when the first dump form finds `env`, `printenv` or `set` in front
+    of a pipe, a redirect or the end and the word is run there: it starts its
+    command, or the command is not one that takes a name in that place."""
+    matches = _ENV_DUMP.finditer(full)
+    first = next(matches, None)
+    if first is None:
+        return False
+    starts = [0] + [m.end() for m in _ENV_SEGMENT_BREAK.finditer(full)]
+    for n, m in enumerate([first, *matches]):
+        if n >= 64:
+            return True
+        text = m.group()
+        word_at = m.start() + len(text) - len(text.lstrip(";&| \t\n\r\f\v"))
+        seg = starts[bisect.bisect_right(starts, word_at) - 1]
+        words = [w for w in full[seg:word_at].split() if not re.fullmatch(r"[A-Za-z_]\w*=\S*", w)]
+        if not words:
+            return True
+        lead = os.path.basename(words[0].strip("'\"")).lower()
+        if lead not in _ENV_NAME_TAKERS or any(w in _ENV_HANDS_ON for w in words[1:]):
+            return True
+    return False
+
+
 def _dumps_environment(full: str, cmd: str) -> str:
     """Which way the command prints the whole environment, or "": "shell" for
     the shell's own commands, "proc" for a process environment file, "ps" for a
@@ -1294,7 +1948,7 @@ def _dumps_environment(full: str, cmd: str) -> str:
     `full` is the whole command and `cmd` its first 16,000 characters. All but
     the jq rule read the whole command: padding must not hide a dump. The file
     name is also looked for with quotes removed."""
-    if _ENV_DUMP.search(full):
+    if _env_word_dumps(full):
         return "shell"
     found = _command_dump(full)
     if found:
@@ -1321,7 +1975,7 @@ def _is_scp_push(cmd: str) -> bool:
         return False
     try:
         toks = shlex.split(cmd)
-    except Exception:
+    except ValueError:
         toks = cmd.split()
     if len(toks) < 2:
         return False
@@ -1500,6 +2154,8 @@ def looks_dangerous_command(cmd: str, profile_name: str | None = None,
         # front of `cat .env` used to be all it took.
         if _SECRET_FILE.search(cmd, _MAX_CMD_LEN - 64):
             return "secret file named past the length the guard reads (shorten the command)"
+        if _destroys_project(cmd[_MAX_CMD_LEN - 64:][-_MAX_CMD_LEN:], cwd):
+            return "recursive delete of the project, its .git, its tests or the home folder (ask the operator)"
         cmd = cmd[:_MAX_CMD_LEN]
     # What is searched for sensitive names: the command without its --exclude
     # arguments, plus the secret files its wildcards match in `cwd`.
@@ -1531,6 +2187,8 @@ def looks_dangerous_command(cmd: str, profile_name: str | None = None,
     use = _secret_file_use(commands, cmd, extra)
     if use:
         return use
+    if _destroys_project(cmd, cwd):
+        return "recursive delete of the project, its .git, its tests or the home folder (ask the operator)"
     if _ARCHIVE_PIPE_NET.search(cmd):
         return "archive/cat piped to a network upload (exfil)"
     if _NET_UPLOAD_FILE.search(cmd):
@@ -1551,12 +2209,20 @@ def looks_dangerous_command(cmd: str, profile_name: str | None = None,
         return None
     # --- standard + strict tiers ---
     over = _search_over_secret_file(commands, cwd) if cwd else ""
+    if not over and cwd:
+        walk = _walk_gives_secret_to_reader(cmd, cwd)
+        over = "exec" if walk else "unknown" if walk is None else ""
     if over == "grep":
         return ("recursive grep over a directory that holds a secret file "
                 "(use git grep or rg, or add --exclude)")
     if over == "hidden":
         return ("rg/ag over hidden or ignored files in a directory that holds a secret file "
                 "(drop -uu, --no-ignore or the glob)")
+    if over == "other":
+        return ("search tool over a folder that holds a secret file "
+                "(ack, ugrep -., pcre2grep -r, git grep --no-index)")
+    if over == "exec":
+        return "find or fd giving each file of a folder that holds a secret file to a reader (add -name)"
     if over == "unknown":
         return ("recursive search over more files than the guard looks at "
                 "(use git grep or plain rg, or name a smaller directory)")

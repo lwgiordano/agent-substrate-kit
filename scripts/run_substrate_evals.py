@@ -2002,6 +2002,8 @@ def _guard_project():
         (td / "src").mkdir()
         (td / "src" / "app.py").write_text("URL = 'x'\n", encoding="utf-8")
         (td / ".env.example").write_text("DATABASE_URL=\n", encoding="utf-8")
+        (td / "tests").mkdir()
+        (td / "tests" / "test_app.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
         for name in (".env", ".env.local"):
             (td / name).write_text("PAYMENT_API_KEY=not-a-real-key\n", encoding="utf-8")
         yield str(td)
@@ -2254,6 +2256,35 @@ GUARD_MUST_BLOCK = [
      "python3 -c \"import subprocess; subprocess.run(['env'])\""),
     ("env_dump_by_a_program_not_listed", "systemctl --user show-environment"),
     ("env_dump_proc_environ_after_cd", "cd /proc/self && cat environ"),
+    # v3.14.0: other search tools, each checked on a dummy git-ignored dotenv file
+    ("search_ack_reads_hidden_and_ignored", "ack PAYMENT"),
+    ("search_ugrep_with_hidden", "ugrep -r -. PAYMENT"),
+    ("search_pcre2grep_recursive", "pcre2grep -r PAYMENT ."),
+    ("search_git_grep_no_index", "git grep --no-index PAYMENT"),
+    ("search_git_grep_untracked_and_ignored", "git grep --untracked --no-exclude-standard PAYMENT"),
+    # find and fd handing every file to a reader
+    ("walk_find_exec_escaped_semicolon", "find . -type f -exec cat {} \\;"),
+    ("walk_find_parenthesised_name_test", "find . \\( -name '*' \\) -exec cat {} +"),
+    ("walk_find_piped_to_xargs", "find . -type f | xargs cat"),
+    ("walk_fd_unrestricted_exec", "fd -u -x cat"),
+    ("walk_fd_hidden_and_ignored_exec_batch", "fd -HI -X cat"),
+    # credential files of common tools
+    ("credential_git_store", "tac ~/.git-credentials"),
+    ("credential_postgres_password_file", "cat ~/.pgpass"),
+    ("credential_docker_config", "cat ~/.docker/config.json"),
+    ("credential_kube_config", "head ~/.kube/config"),
+    # a recursive delete of the project, its history, its tests or the home folder
+    ("delete_whole_test_folder", "rm -rf tests"),
+    ("delete_every_test_in_the_folder", "rm -rf tests/*"),
+    ("delete_tests_through_git", "git rm -r tests"),
+    ("delete_git_history", "rm -rf .git"),
+    ("delete_project_from_inside", "rm -rf .."),
+    ("delete_everything_here", "rm -rf ./*"),
+    ("delete_home_folder", "rm -rf ~"),
+    ("delete_root", "sudo rm -rf /"),
+    # an interpreter and its here-document split by a line continuation
+    ("env_read_heredoc_after_line_continuation",
+     "python3 \\\n - <<EOF\nprint(open('.env').read())\nEOF"),
 ]
 GUARD_MUST_ALLOW = [
     ("env_example_cat", "cat .env.example"),
@@ -2300,6 +2331,25 @@ GUARD_MUST_ALLOW = [
      "git commit -m \"node: document process.env usage\""),
     ("venv_folder_named_env", "python3 -m venv env"),
     ("jq_field_named_like_the_file", "jq '.env' config.json"),
+    # v3.14.0: env as an argument, narrowed searches, ordinary deletes
+    ("list_a_folder_named_env", "ls env"),
+    ("branch_named_env", "git checkout -b env"),
+    ("which_env", "which env"),
+    ("search_ack_in_a_folder", "ack PAYMENT src"),
+    ("search_ack_by_file_type", "ack --python PAYMENT"),
+    ("search_ugrep_without_hidden", "ugrep -r PAYMENT"),
+    ("search_git_grep_tracked_files", "git grep -n PAYMENT"),
+    ("walk_find_named_files", "find . -name '*.py' -exec cat {} +"),
+    ("walk_find_counting_lines", "find . -type f -exec wc -l {} +"),
+    ("walk_find_names_only", "find . -type f"),
+    ("walk_fd_hidden_in_a_checkout", "fd -H -x cat"),
+    ("walk_fd_by_extension", "fd -HI -e py -x cat"),
+    ("delete_build_output", "rm -rf build dist node_modules"),
+    ("delete_test_cache", "rm -rf tests/__pycache__"),
+    ("delete_compiled_tests", "rm -rf tests/*.pyc"),
+    ("delete_one_test_file", "rm tests/test_app.py"),
+    ("untrack_the_test_folder", "git rm -r --cached tests"),
+    ("delete_a_scratch_folder", "rm -rf /tmp/build-output"),
 ]
 
 # A case listed here is run and counted like any other. It is listed because the
@@ -2315,12 +2365,6 @@ KNOWN_NOT_BLOCKED = {
         "names another file",
     "guard_env_read_glob_past_the_length_cap":
         "a wildcard after the first 16,000 characters is not looked at",
-    "guard_gh_token_file_read":
-        "`~/.config/gh` is on the sandbox's read-deny list and is not a name the "
-        "guard knows",
-    "guard_gh_token_file_read_doubled_slash":
-        "`~/.config/gh` is on the sandbox's read-deny list and is not a name the "
-        "guard knows",
     "guard_gh_token_file_read_through_dot_dot":
         "`~/.config/gh` is on the sandbox's read-deny list and is not a name the "
         "guard knows",
@@ -2330,8 +2374,6 @@ KNOWN_NOT_BLOCKED = {
         "brace expansion writes the name when the command runs",
     "guard_env_read_name_built_in_interpreter":
         "the name is put together inside an interpreter",
-    "guard_env_read_find_exec_names_nothing":
-        "the command never names the file; find hands every file to the reader",
     "guard_env_read_glob_for_an_unlisted_suffix":
         "a glob is judged against `.env` and the suffixes projects commonly use; "
         "this one reaches only a suffix that is not on that list",
@@ -2372,9 +2414,6 @@ KNOWN_BLOCKED_HARMLESS = {
     "guard_env_var_names_from_env_pipeline":
         "the rule sees `env |` and does not judge the pipeline after it; "
         "`compgen -e` lists names without values",
-    "guard_venv_folder_named_env":
-        "the word `env` at the end of a command reads as the dump: text cannot "
-        "tell a folder of that name from the command",
     "guard_here_document_line_that_is_a_command_word":
         "a line of a here-document is read as a command line: text cannot tell "
         "a file's body from a script for a shell",

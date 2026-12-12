@@ -19,6 +19,11 @@
       "path": "docs/decisions/0004-shell-guard-names-and-listed-misses.md",
       "status": "Proposed (the operator set the direction on 2026-12-11; accepted when the pull request that carries it merges)",
       "title": "0004: The shell guard is a tripwire, and the evals list what it misses"
+    },
+    {
+      "path": "docs/decisions/0005-refuse-deletes-that-end-the-test-suite.md",
+      "status": "Proposed (the operator asked on 2026-12-12 for the open items of v3.13.0 to be fixed; accepted when the pull request that carries it merges)",
+      "title": "0005: The guard refuses the deletes that end the test suite or the project"
     }
   ],
   "knowledge_docs": [
@@ -67,7 +72,7 @@
         "scripts/verify_release.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-12-11",
+      "last_human_reviewed": "2026-12-12",
       "path": "docs/knowledge/02_upgrade_integrity.md",
       "purpose": "Upgrade provenance, authority floors, transactions, and postconditions."
     },

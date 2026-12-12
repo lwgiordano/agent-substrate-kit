@@ -110,20 +110,25 @@ _ENV_MAX_FOUND = 200
 # named `~`, `*` or with a line break in it cannot turn into an entry that
 # means another place.
 _PLAIN_ENV_PATH = re.compile(
-    r"(?:[A-Za-z0-9_.@+][A-Za-z0-9_.@+ -]{0,63}/){0,%d}\.env(?:\.[A-Za-z0-9_-]{1,32}){0,3}"
+    r"(?:(?!\.{1,2}/)[A-Za-z0-9_.@+][A-Za-z0-9_.@+ -]{0,63}/){0,%d}\.env(?:\.[A-Za-z0-9_-]{1,32}){0,3}"
     % _ENV_MAX_DEPTH, re.A)
 # A path this tool prints. Whoever wrote the repository chose the folder names,
 # and an agent reads the doctor's output, so what is printed is narrower than
-# what is written: no spaces, and a folder part of at most three short words
-# joined by `.`, `_` or `-` (`apps`, `web-api`, `.docker`). A sentence needs
-# more words than that. Any other path is counted.
+# what is written: no spaces, at most three folders, and at most four words
+# of the repository's choosing in all (`apps/web`, `my-app`, `web_api_v2`).
+# Four folders of three words each let a ten-word sentence through (a security
+# read, 2026-12-12). Any other path is counted, not printed.
 _PRINTABLE_ENV_PATH = re.compile(
-    r"(?:\.?[A-Za-z0-9@+]{1,16}(?:[._-][A-Za-z0-9@+]{1,16}){0,2}/){0,4}"
+    r"(?:\.?[A-Za-z0-9@+]{1,16}(?:[._-][A-Za-z0-9@+]{1,16}){0,3}/){0,3}"
     r"\.env(?:\.[A-Za-z0-9]{1,16}){0,2}", re.A)
+_PRINTED_WORDS = 4
 
 
 def printable_env_path(rel: str) -> bool:
-    return bool(_PRINTABLE_ENV_PATH.fullmatch(rel))
+    if not _PRINTABLE_ENV_PATH.fullmatch(rel):
+        return False
+    folders = rel.rsplit("/", 1)[0] if "/" in rel else ""
+    return len(re.findall(r"[A-Za-z0-9@+]+", folders)) <= _PRINTED_WORDS
 
 
 def is_secret_env_name(name: str) -> bool:

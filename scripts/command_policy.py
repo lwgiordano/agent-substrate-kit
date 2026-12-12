@@ -340,8 +340,12 @@ _ENV_NAME_TAKERS = frozenset({
     "less", "head", "tail", "wc", "grep", "rg", "code", "vim", "vi", "nano", "test",
     "basename", "dirname", "realpath", "readlink", "ack", "ag", "ugrep", "find", "fd", "fdfind",
     "locate"})
-_ENV_HANDS_ON = frozenset({"run", "exec", "x", "-c", "--", "eval", "sh", "bash", "zsh", "dash",
-                           "-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec"})
+_ENV_HANDS_ON = frozenset({"run", "exec", "x", "-c", "eval", "sh", "bash", "zsh", "dash", "pty",
+                           "-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec",
+                           "foreach", "filter-branch", "--tree-filter", "--env-filter",
+                           "--msg-filter", "--index-filter", "--commit-filter"})
+# These print the word, or a file of that name, into the pipe after them.
+_ENV_PRINTERS = frozenset({"echo", "printf", "cat"})
 _ENV_SEGMENT_BREAK = re.compile(r"[;&|\n(){}`]")
 _WRAPPERS = (r"sudo|doas|su|nohup|nice|time|command|builtin|exec|xargs|parallel|stdbuf|setsid"
              r"|env|eval|(?:ba|z|da|k|a)?sh")
@@ -1247,15 +1251,28 @@ def _command_end(cmd: str, start: int) -> int:
 
 
 _HEREDOC_START = re.compile(r"<<(-?)[ \t]*(['\"]?)([\w.-]+)\2")
+# A here-document is a file's text only when one of these reads it and nothing
+# after it on its line pipes it on; any other reader may run it.
+_HEREDOC_DATA_READERS = frozenset({"cat", "tee", "git", "patch", "wc", "sort", "head", "tail",
+                                   "grep", "diff", "jq", "yq", "base64", "less", "more", "gh"})
+# A quoted string after these is a command: `bash -lc '...'`, `eval`, `watch`,
+# `parallel`, a here-string.
+_RUNS_QUOTED = re.compile(r"(?:^|\s)(?:-[A-Za-z]*c|eval|watch|parallel|<<<)\s*$")
+# A command that pipes into a shell or a runner: its quoted strings may be run.
+_PIPES_TO_RUNNER = re.compile(
+    r"\|\s*(?:[\w./-]*/)?(?:sh|bash|zsh|dash|ksh|xargs|parallel|watch|source)\b")
 
 
 def _text_ranges(cmd: str) -> list:
     """(start, end) of each part of the command that is text, not code: a
-    quoted string, unless it follows `-c` or `eval` or holds a `$(` or a
-    backquote; a comment; and the body of a here-document that no shell or
-    interpreter reads. A rule that finds a command word inside one of them
+    quoted string, unless a shell runs it (`-c`, `-lc`, `eval`, `watch`, a
+    here-string, a pipe into a shell or xargs) or it holds a `$(` or a
+    backquote; a comment; and the body of a here-document that `cat`, `tee`,
+    `git` or another reader of data takes, with no pipe after it and no `$(`
+    left to run. A rule that finds a command word inside one of them
     has found a word in a commit message or a file, not a command."""
-    out, i, n, pending = [], 0, len(cmd), []
+    out, i, n, pending, heredocs = [], 0, len(cmd), [], 0
+    quotes_are_text = not _PIPES_TO_RUNNER.search(cmd)
     while i < n:
         c = cmd[i]
         if c == "\\":
@@ -1263,17 +1280,22 @@ def _text_ranges(cmd: str) -> list:
             continue
         if c == "<" and cmd.startswith("<<", i) and not cmd.startswith("<<<", i):
             m = _HEREDOC_START.match(cmd, i)
-            if m:
+            if m and cmd.rfind("((", 0, i) > cmd.rfind("))", 0, i):
+                m = None  # a shift inside `$((...))`, not a here-document
+            if m and heredocs < 64:
+                heredocs += 1
                 seg = max(cmd.rfind(x, 0, i) for x in ";&|\n(") + 1
                 lead = cmd[seg:i].split()[:1]
                 word = os.path.basename(lead[0]).lower() if lead else ""
-                pending.append((m.group(3), bool(m.group(1)),
-                                word not in _SHELL_WORDS and not _INTERP_WORD.fullmatch(word)))
+                line_end = cmd.find("\n", m.end())
+                rest = cmd[m.end():n if line_end < 0 else line_end]
+                pending.append((m.group(3), bool(m.group(1)), bool(m.group(2)),
+                                word in _HEREDOC_DATA_READERS and "|" not in rest))
                 i = m.end()
                 continue
         if c == "\n" and pending:
             at = i + 1
-            for delim, tabs, is_text in pending:
+            for delim, tabs, quoted, is_text in pending:
                 end = at
                 while end < n:
                     stop = cmd.find("\n", end)
@@ -1281,17 +1303,20 @@ def _text_ranges(cmd: str) -> list:
                     if (cmd[end:stop].lstrip("\t") if tabs else cmd[end:stop]) == delim:
                         break
                     end = stop + 1
-                if is_text:
+                body = cmd[at:min(end, n)]
+                # An unquoted delimiter leaves `$(...)` in the body to run.
+                if is_text and (quoted or ("$(" not in body and "`" not in body)):
                     out.append((at, min(end, n)))
                 at = min(n, (cmd.find("\n", end) + 1) or n)
             pending, i = [], at
             continue
         if c in "'\"":
+            escapes = c == '"' or (i and cmd[i - 1] == "$")  # `$'a\'b'` honours backslashes
             j = i + 1
             while j < n and cmd[j] != c:
-                j += 2 if c == '"' and cmd[j] == "\\" else 1
+                j += 2 if escapes and cmd[j] == "\\" else 1
             body = cmd[i + 1:j]
-            code = (cmd[max(0, i - 8):i].rstrip().endswith(("-c", "eval"))
+            code = (not quotes_are_text or _RUNS_QUOTED.search(cmd, max(0, i - 64), i)
                     or (c == '"' and ("$(" in body or "`" in body)))
             if not code:
                 out.append((i, j + 1))
@@ -1335,7 +1360,7 @@ def _walk_commands(cmd: str) -> list:
         if fed:
             seg = max(cmd.rfind(c, 0, m.start()) for c in ";&|\n") + 1
             before = cmd[seg:m.start()].replace("$(", " ").replace("`", " ").split()
-            fed = any(os.path.basename(w).lower() in _FILE_READERS for w in before[:4])
+            fed = any(os.path.basename(w.lstrip("({")).lower() in _FILE_READERS for w in before[:8])
         out.append((m.group(1).lower(), args, end, fed))
     return out
 
@@ -1416,6 +1441,8 @@ def _deletes_protected(args: list, cwd: str | None, seen: dict) -> bool:
                       if os.path.isdir(os.path.join(root, d))}
     wildcards = 0
     for op in operands:
+        if not op:
+            continue  # an empty word names nothing
         if _protected_by_name(op, not cwd):
             return True
         if not cwd:
@@ -1465,6 +1492,10 @@ def _wildcard_deletes_protected(named: str, cwd: str, protected: set, home: str,
             and len(hits) == len(visible))
 
 
+# What printf or echo -e turns into a line break or a tab at a word's end.
+_TRAILING_ESCAPES = re.compile(r"(?:\\[ntr])+$")
+# A brace group the shell expands: two alternatives or a sequence, not `{}`.
+_BRACE_LIST = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
 _RM_WORD = re.compile(r"(?<![\w./+~-])(?:[\w.+~-]*/+(?!/))*rm(?![\w.-])")
 _CD_WORD = re.compile(r"(?<![\w./+~-])(?:cd|pushd|popd)(?![\w.-])")
 
@@ -1494,7 +1525,8 @@ def _delete_commands(cmd: str) -> list:
             args = part.replace("'", " ").replace('"', " ").split()
         words = []
         for a in args[:256]:
-            words.extend(_brace_expansions(a) or [a] if "{" in a else [a])
+            a = _TRAILING_ESCAPES.sub("", a)  # `printf 'rm -rf tests\n' | sh`
+            words.extend((_brace_expansions(a) or [a]) if _BRACE_LIST.search(a) else [a])
         out.append((words, moved_at is None or moved_at > m.start()))
     return out
 
@@ -1936,6 +1968,10 @@ def _env_word_dumps(full: str) -> bool:
         lead = os.path.basename(words[0].strip("'\"")).lower()
         if lead not in _ENV_NAME_TAKERS or any(w in _ENV_HANDS_ON for w in words[1:]):
             return True
+        if lead in _ENV_PRINTERS and text.rstrip().endswith("|"):
+            return True  # `echo env | sh`
+        if lead in ("fd", "fdfind") and any(re.fullmatch(r"-[A-Za-z]*[xX]", w) for w in words[1:]):
+            return True  # `fd -Ix env`
     return False
 
 

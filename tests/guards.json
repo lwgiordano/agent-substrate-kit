@@ -5539,7 +5539,7 @@
     {
       "id": "policy-heredoc-body-is-text",
       "file": "scripts/command_policy.py",
-      "find": "                if is_text:\n                    out.append((at, min(end, n)))\n",
+      "find": "                if is_text and (quoted or (\"$(\" not in body and \"`\" not in body)):\n                    out.append((at, min(end, n)))\n",
       "replace": "                if False:\n                    out.append((at, min(end, n)))\n",
       "tests": [
         "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
@@ -5549,7 +5549,7 @@
     {
       "id": "policy-heredoc-a-shell-reads-is-code",
       "file": "scripts/command_policy.py",
-      "find": "                                word not in _SHELL_WORDS and not _INTERP_WORD.fullmatch(word)))\n",
+      "find": "                                word in _HEREDOC_DATA_READERS and \"|\" not in rest))\n",
       "replace": "                                True))\n",
       "tests": [
         "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
@@ -5569,7 +5569,7 @@
     {
       "id": "policy-delete-brace-lists",
       "file": "scripts/command_policy.py",
-      "find": "            words.extend(_brace_expansions(a) or [a] if \"{\" in a else [a])\n",
+      "find": "            words.extend((_brace_expansions(a) or [a]) if _BRACE_LIST.search(a) else [a])\n",
       "replace": "            words.append(a)\n",
       "tests": [
         "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
@@ -5745,6 +5745,126 @@
         "tests/test_hook_scripts.py::test_the_walk_word_is_linear_on_runs_of_its_folder_characters"
       ],
       "why": "16,000 characters of `~+/` take the walk rule two seconds"
+    },
+    {
+      "id": "policy-brace-placeholder-is-not-a-list",
+      "file": "scripts/command_policy.py",
+      "find": "            words.extend((_brace_expansions(a) or [a]) if _BRACE_LIST.search(a) else [a])\n",
+      "replace": "            words.extend((_brace_expansions(a) or [a]) if \"{\" in a else [a])\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_xargs_placeholders_are_not_a_delete_of_the_root"
+      ],
+      "why": "`find . -exec rm -rf {} +` is refused: `{}` became an empty path, read as `/`"
+    },
+    {
+      "id": "policy-delete-empty-operand-names-nothing",
+      "file": "scripts/command_policy.py",
+      "find": "        if not op:\n            continue  # an empty word names nothing\n",
+      "replace": "        if False:\n            continue  # an empty word names nothing\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_xargs_placeholders_are_not_a_delete_of_the_root"
+      ],
+      "why": "`rm -rf {a,}` is refused: its empty alternative reads as `/`"
+    },
+    {
+      "id": "policy-delete-word-loses-its-printed-line-break",
+      "file": "scripts/command_policy.py",
+      "find": "            a = _TRAILING_ESCAPES.sub(\"\", a)  # `printf 'rm -rf tests\\n' | sh`\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_text_a_shell_runs_is_code"
+      ],
+      "why": "`printf 'rm -rf tests\\n' | bash` passes: the folder reads as `tests\\n`"
+    },
+    {
+      "id": "policy-env-printed-into-a-pipe",
+      "file": "scripts/command_policy.py",
+      "find": "        if lead in _ENV_PRINTERS and text.rstrip().endswith(\"|\"):\n            return True  # `echo env | sh`\n",
+      "replace": "        if False:\n            return True  # `echo env | sh`\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_env_printed_into_a_shell_or_run_by_git_or_fd"
+      ],
+      "why": "`echo env | sh` prints the environment and passes as a word echo prints"
+    },
+    {
+      "id": "policy-env-fd-exec-in-a-cluster",
+      "file": "scripts/command_policy.py",
+      "find": "        if lead in (\"fd\", \"fdfind\") and any(re.fullmatch(r\"-[A-Za-z]*[xX]\", w) for w in words[1:]):\n            return True  # `fd -Ix env`\n",
+      "replace": "        if False:\n            return True  # `fd -Ix env`\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_env_printed_into_a_shell_or_run_by_git_or_fd"
+      ],
+      "why": "`fd -Ix env` runs env for every file and passes as a name fd looks for"
+    },
+    {
+      "id": "policy-env-git-runs-a-command",
+      "file": "scripts/command_policy.py",
+      "find": "                           \"foreach\", \"filter-branch\", \"--tree-filter\", \"--env-filter\",\n",
+      "replace": "\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_env_printed_into_a_shell_or_run_by_git_or_fd"
+      ],
+      "why": "`git submodule foreach env` and `git filter-branch --tree-filter env` print the environment and pass"
+    },
+    {
+      "id": "policy-quote-after-a-runner-is-code",
+      "file": "scripts/command_policy.py",
+      "find": "            code = (not quotes_are_text or _RUNS_QUOTED.search(cmd, max(0, i - 64), i)\n",
+      "replace": "            code = (not quotes_are_text or False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_text_a_shell_runs_is_code"
+      ],
+      "why": "`bash -lc 'rm -rf tests'` and `watch 'rm -rf tests'` pass as quoted text"
+    },
+    {
+      "id": "policy-quotes-piped-to-a-runner-are-code",
+      "file": "scripts/command_policy.py",
+      "find": "    quotes_are_text = not _PIPES_TO_RUNNER.search(cmd)\n",
+      "replace": "    quotes_are_text = True\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_text_a_shell_runs_is_code"
+      ],
+      "why": "`echo 'rm -rf tests' | sh` passes as quoted text"
+    },
+    {
+      "id": "policy-heredoc-substitution-is-code",
+      "file": "scripts/command_policy.py",
+      "find": "                if is_text and (quoted or (\"$(\" not in body and \"`\" not in body)):\n                    out.append((at, min(end, n)))\n",
+      "replace": "                if is_text:\n                    out.append((at, min(end, n)))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_text_a_shell_runs_is_code"
+      ],
+      "why": "`cat <<EOF` with `$(rm -rf tests)` in its body runs the delete and passes as a file's text"
+    },
+    {
+      "id": "policy-heredoc-piped-on-is-code",
+      "file": "scripts/command_policy.py",
+      "find": "                                word in _HEREDOC_DATA_READERS and \"|\" not in rest))\n",
+      "replace": "                                word in _HEREDOC_DATA_READERS))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_text_a_shell_runs_is_code"
+      ],
+      "why": "`cat <<EOF | sh` with `rm -rf tests` in its body passes as a file's text"
+    },
+    {
+      "id": "policy-dollar-quote-honours-backslashes",
+      "file": "scripts/command_policy.py",
+      "find": "            escapes = c == '\"' or (i and cmd[i - 1] == \"$\")  # `$'a\\'b'` honours backslashes\n",
+      "replace": "            escapes = c == '\"'\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_text_a_shell_runs_is_code"
+      ],
+      "why": "`echo $'a\\'b'; rm -rf tests` reads the delete as quoted text"
+    },
+    {
+      "id": "policy-substitution-reader-behind-a-parenthesis",
+      "file": "scripts/command_policy.py",
+      "find": "            fed = any(os.path.basename(w.lstrip(\"({\")).lower() in _FILE_READERS for w in before[:8])\n",
+      "replace": "            fed = any(os.path.basename(w).lower() in _FILE_READERS for w in before[:4])\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_reader_of_a_substitution_behind_a_parenthesis_or_a_wrapper"
+      ],
+      "why": "`(cat $(find . -type f))` and `sudo -E -u bob cat $(find . -type f)` print every file and pass"
     }
   ]
 }

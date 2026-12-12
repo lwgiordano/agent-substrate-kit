@@ -55,7 +55,8 @@ and `--no-exclude-standard`. `find` and `fd` that hand every file to a reader
 (`-u`), or `-H` alone outside a checkout; a `-name` test narrows only on a
 plain chain (not with `-prune` or `-o`). The find command is read from the text
 with the shell's quoting, so `\(` and `\;` are the words find is given; one
-inside a commit message, a comment or a file's here-document is text. The
+in a commit message, a comment or a here-document that `cat`, `tee` or `git`
+takes is text, unless a shell runs it (`-lc`, `eval`, `| sh`, `$(`). The
 stored logins of `gh`, Git, Docker, kubectl and PostgreSQL (`~/.config/gh/hosts.yml`,
 `~/.git-credentials`, `~/.docker/config.json`, `~/.kube/config`, `~/.pgpass`)
 are secret files by name.
@@ -143,7 +144,7 @@ list):
   variable in front of the name, brace expansion, a `$'..'` quote inside the
   name, a string built inside an interpreter;
 - a wildcard for a suffix that is not listed, or one past the first 16,000
-  characters; a find whose files a loop reads (`while read f`);
+  characters; a find whose files a loop reads (`while read f`, `for f in`);
 - a path the guard does not know as secret: `~/.config/gh` reached through
   `..` or a `cd`, and a keyword-named file read by an unlisted verb
   (`tac secrets/prod.key`);
@@ -196,11 +197,9 @@ the list does not name and when the search was cut short, and they warn when a
 project holds a dotenv file and the sandbox is off. A file counts as named only
 by its own path or a folder above it: an entry with a pattern in it does not
 count, because a wrong guess about what it matches would keep the doctor quiet
-about a readable file. A path is printed only when it is short and has no space
-in it; any other is counted. Since v3.14.0 at most three folders of one word
-each are printed, and a path through `.` or `..` is not written. The list
-names `.env` and `.env.<suffix>`; `.envrc`, `.env-prod` and `.env_x`, which the
-guard refuses, are not on it.
+about a readable file. A printed path has no space, at most three folders and
+four words; any other is counted. A path through `.` or `..` is not written.
+The list names `.env` and `.env.<suffix>`, not `.envrc` or `.env-prod`.
 
 File tools run outside the sandbox. For them the `Read(...)` deny rules decide.
 The settings template denies `Read(./.env)` and `Read(./.env.*)`, the same two

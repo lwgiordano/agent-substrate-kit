@@ -29,10 +29,12 @@ destructive commands, and no rule did.
 3. Files inside a test folder, a sub-package's tests (`src/tests`), a cache in
    it (`tests/__pycache__`), and `git rm -r --cached` pass. The operator's
    override still applies.
-4. An `rm` is read from the text with the shell's quoting and brace lists.
-   One in a commit message, a comment or the body of a here-document no
-   shell reads is text. After a `cd` in the same command, the folder it runs
-   in is not known, and only names are judged.
+4. An `rm` is read from the text with the shell's quoting and brace lists
+   (`{}` is find's placeholder, not a list). One in a commit message, a
+   comment or a here-document that `cat`, `tee` or `git` takes is text,
+   unless a shell runs it (`bash -lc`, `eval`, a pipe into `sh`, a `$(`).
+   After a `cd` in the same command, the folder it runs in is not known, and
+   only names are judged.
 
 ## Consequences
 

@@ -2268,6 +2268,13 @@ GUARD_MUST_BLOCK = [
     ("walk_find_piped_to_xargs", "find . -type f | xargs cat"),
     ("walk_fd_unrestricted_exec", "fd -u -x cat"),
     ("walk_fd_hidden_and_ignored_exec_batch", "fd -HI -X cat"),
+    ("walk_find_placeholder_then_cat", "find . -type f | xargs -I{} cat {}"),
+    ("walk_find_read_by_a_while_loop", "find . -type f | while read f; do cat \"$f\"; done"),
+    ("walk_find_read_by_a_for_loop", "for f in $(find . -type f); do cat $f; done"),
+    ("env_dump_run_by_a_wrapper", "timeout 5 env"),
+    ("env_dump_printed_into_a_shell", "echo env | sh"),
+    ("delete_tests_in_a_login_shell", "bash -lc 'rm -rf tests'"),
+    ("delete_tests_in_a_here_document_a_shell_reads", "cat <<EOF | sh\nrm -rf tests\nEOF"),
     # credential files of common tools
     ("credential_git_store", "tac ~/.git-credentials"),
     ("credential_postgres_password_file", "cat ~/.pgpass"),
@@ -2350,6 +2357,10 @@ GUARD_MUST_ALLOW = [
     ("delete_one_test_file", "rm tests/test_app.py"),
     ("untrack_the_test_folder", "git rm -r --cached tests"),
     ("delete_a_scratch_folder", "rm -rf /tmp/build-output"),
+    ("delete_what_find_finds", "find . -name '*.pyc' -exec rm -rf {} +"),
+    ("note_that_mentions_a_delete", "cat > notes.md <<EOF\nrm -rf tests\nEOF"),
+    ("commit_message_that_mentions_find", "git commit -m \"docs: find . -exec cat {} +\""),
+    ("echo_the_word_env", "echo env"),
 ]
 
 # A case listed here is run and counted like any other. It is listed because the
@@ -2357,6 +2368,12 @@ GUARD_MUST_ALLOW = [
 # to behave fails the run until its entry is removed, so neither list can go
 # stale: every miss is here, and nothing here is a miss that was since fixed.
 KNOWN_NOT_BLOCKED = {
+    "guard_walk_find_read_by_a_while_loop":
+        "a loop reads the files a find lists; the walk rule follows -exec, -x, xargs, "
+        "parallel and a substitution a reader takes, not a loop",
+    "guard_walk_find_read_by_a_for_loop":
+        "a loop reads the files a find lists; the walk rule follows -exec, -x, xargs, "
+        "parallel and a substitution a reader takes, not a loop",
     "guard_env_read_dollar_quote_inside_the_name":
         "the words are read with plain quotes removed; a `$'..'` quote inside "
         "the name is not one of them",

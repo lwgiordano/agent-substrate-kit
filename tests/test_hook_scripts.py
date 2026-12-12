@@ -18723,3 +18723,60 @@ def test_the_walk_word_is_linear_on_runs_of_its_folder_characters(tmp_path) -> N
         started = _time.monotonic()
         _verdict(text, root)
         assert _time.monotonic() - started < 0.5, text[:6]
+
+
+# v3.14.0, the third read: `{}` is find's placeholder, not a brace list; a few
+# more programs run a word or a string; text that a shell runs is code.
+
+def test_find_and_xargs_placeholders_are_not_a_delete_of_the_root(tmp_path) -> None:
+    root = _checkout_with_dotenv(tmp_path)
+    # `tests{}` is a name the shell leaves as it is, not the test folder.
+    for cmd in ("find . -name node_modules -prune -exec rm -rf {} +", "find . -mtime +7 -exec rm -r {} \\;",
+                "xargs -I{} rm -rf {}", "fd -e pyc -x rm -rf {}", "rm -rf {a,}", "rm -rf build/{}",
+                "rm -rf tests{}"):
+        assert _verdict(cmd, root) is None, cmd
+        assert _verdict(cmd) is None, cmd
+    assert _verdict("rm -rf {tests,dist}", root) == _DELETE
+
+
+def test_env_printed_into_a_shell_or_run_by_git_or_fd() -> None:
+    for cmd in ("echo env | sh", "echo -n env | bash", "printf env | sh", "cat env | sh",
+                "git submodule foreach env", "git -C . submodule foreach env",
+                "git filter-branch --tree-filter env", "fd -Ix env", "fd -Hx env",
+                "python3 -m pty env"):
+        assert _verdict(cmd), cmd
+    for cmd in ("echo env", "echo env > notes.txt", "git checkout -- env", "ls -- env",
+                "rm -- env", "git log -- env"):
+        assert _verdict(cmd) is None, cmd
+
+
+def test_text_a_shell_runs_is_code(tmp_path) -> None:
+    root = _checkout_with_dotenv(tmp_path)
+    for cmd in ("bash -lc 'rm -rf tests'", "sh -xc \"rm -rf tests\"", "bash -c        'rm -rf tests'",
+                "sudo bash <<EOF\nrm -rf tests\nEOF", "env bash <<EOF\nrm -rf tests\nEOF",
+                "cat <<EOF | sh\nrm -rf tests\nEOF", "echo 'rm -rf tests' | sh",
+                "printf 'rm -rf tests\\n' | bash", "sh <<< 'rm -rf tests'", "watch 'rm -rf tests'",
+                "echo $((1<<2))\nrm -rf tests", "x=$((1<<3)); rm -rf tests",
+                "cat part$((1<<2)).txt\nrm -rf tests",
+                "echo $'a\\'b'; rm -rf tests", "cat <<EOF\n$(rm -rf tests)\nEOF"):
+        assert _verdict(cmd, root) == _DELETE, cmd
+    assert _verdict("bash -lc 'find . -type f -exec cat {} +'", root) == _WALK
+    for cmd in ("cat > notes.md <<EOF\nrm -rf tests\nEOF", "git commit -F - <<'EOF'\nrm -rf tests was it\nEOF",
+                'git commit -m "rm -rf tests"', "cat <<'EOF'\n$(rm -rf tests)\nEOF",
+                "tee notes.md <<EOF >/dev/null\nrm -rf tests\nEOF"):
+        assert _verdict(cmd, root) is None, cmd
+
+
+def test_many_here_documents_are_bounded(tmp_path) -> None:
+    import time as _time
+    root = _checkout_with_dotenv(tmp_path)
+    text = "cat " + "<<E " * 2000 + "\n" + "x\n" * 3000
+    started = _time.monotonic()
+    _verdict(text[:16000], root)
+    assert _time.monotonic() - started < 1.0
+
+
+def test_a_reader_of_a_substitution_behind_a_parenthesis_or_a_wrapper(tmp_path) -> None:
+    root = _checkout_with_dotenv(tmp_path)
+    for cmd in ("(cat $(find . -type f))", "sudo -E -u bob cat $(find . -type f)", "{ cat $(find . -type f); }"):
+        assert _verdict(cmd, root) == _WALK, cmd

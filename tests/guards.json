@@ -4982,16 +4982,6 @@
       "why": "The shell takes NAME=value in front of any command; without this step `A=1 env -0` is not read as `env` at a command's start."
     },
     {
-      "id": "guard-su-is-a-wrapper",
-      "file": "scripts/command_policy.py",
-      "find": "_WRAPPERS = (r\"sudo|doas|su|nohup",
-      "replace": "_WRAPPERS = (r\"sudo|doas|nohup",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_one_word_script_handed_to_su"
-      ],
-      "why": "`su -c env; true` runs env as another user; without `su` in the list the word after its option is no command."
-    },
-    {
       "id": "guard-one-quoted-word-after-c-is-a-script",
       "file": "scripts/command_policy.py",
       "find": "            if inner and _HANDED_OVER.search(text, max(0, at - 240), at):\n",

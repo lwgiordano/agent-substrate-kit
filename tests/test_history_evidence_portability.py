@@ -16,7 +16,8 @@ def _record_repo(tmp_path):
     scripts.mkdir(parents=True)
     source = Path(__file__).resolve().parents[1] / "scripts"
     for name in ("_doc_common.py", "_substrate_root.py", "_text_safety.py",
-                 "memory_log.py", "append_history.py", "check_history_sha.py"):
+                 "memory_log.py", "append_history.py", "append_rejected.py",
+                 "check_history_sha.py"):
         (scripts / name).write_bytes((source / name).read_bytes())
     (root / "docs").mkdir()
     (root / ".substrate").mkdir()
@@ -165,8 +166,9 @@ def test_union_merge_uses_both_parents_without_double_counting(tmp_path):
     path.write_text(original + _entry(sha, "LOCAL"), encoding="utf-8")
     assert git("commit", "-qam", "local import").returncode == 0
     assert git("merge", "--no-commit", "--no-ff", "side").returncode == 0
-    # Resolve the union as complete entries. Git's line-based union may coalesce
-    # these deliberately identical bodies; that is not the gate under test.
+    # Resolve the union as complete entries. Git's line-based union coalesces these
+    # deliberately identical bodies, and the gate fails on it (see the union-merge
+    # tests below); this test is about counting, so it starts from whole entries.
     path.write_text(original + _entry(sha, "LOCAL") + _entry(sha, "SIDE"), encoding="utf-8")
     result = run("check_history_sha.py")
     assert result.returncode == 0, result.stdout + result.stderr
@@ -296,3 +298,232 @@ def test_editing_an_entry_already_on_the_base_is_a_finding_even_without_a_chain(
     assert git("commit", "-qam", "edit an old entry").returncode == 0
     result = run("check_history_sha.py")
     assert result.returncode == 1 and "never edited" in result.stderr
+
+
+# --- A union merge keeps each entry whole, or the gate fails -------------------
+# Git's union driver merges line by line. When both sides end with the same lines
+# it keeps one copy, so the first side's last entry loses them: observed merging
+# main at d225d94 into a branch, where an entry lost its `**Outcome:**` line and
+# check_history_sha only warned.
+
+_UNION = "docs/HISTORY.md merge=union\ndocs/REJECTED.md merge=union\nAGENT_BUS.md merge=union\n"
+
+
+def _old_layout(sha, token, summary):
+    """An entry as append_history wrote it before the fields were reordered, and
+    as every entry already in a HISTORY reads: its last line is `**Outcome:**`."""
+    return (f"## 2099-01-01T00:00:00Z — {token} — {sha}\n**Summary:** {summary}\n"
+            "**Files:** docs/HISTORY.md\n**Intent:** an intent long enough\n"
+            f"**Knowledge:** what {summary} taught\n**Outcome:** unverified\n\n")
+
+
+def _forked_history(tmp_path):
+    """A base commit with one entry, then branches `side` and `local` that each
+    append an old-layout entry. `local` is checked out."""
+    root, git, memory, run = _record_repo(tmp_path)
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    path = root / "docs" / "HISTORY.md"
+    (root / ".gitattributes").write_text(_UNION, encoding="utf-8")
+    path.write_text("# HISTORY\n\n" + _old_layout(sha, "BASE", "the base"), encoding="utf-8")
+    assert git("add", ".gitattributes", "docs/HISTORY.md").returncode == 0
+    assert git("commit", "-qm", "base").returncode == 0
+    fork = git("rev-parse", "HEAD").stdout.strip()
+    entries = {}
+    for branch in ("side", "local"):
+        assert git("checkout", "-qb", branch, fork).returncode == 0
+        entries[branch] = _old_layout(sha, branch.upper(), f"the {branch} change")
+        path.write_text(path.read_text(encoding="utf-8") + entries[branch], encoding="utf-8")
+        assert git("commit", "-qam", f"{branch} entry").returncode == 0
+    return root, git, run, path, entries
+
+
+@pytest.mark.parametrize("how", ["merge", "merge-in-progress", "rebase"])
+def test_a_union_merge_that_damages_an_entry_fails_and_repair_restores_it(tmp_path, how):
+    root, git, run, path, entries = _forked_history(tmp_path)
+    if how == "merge":
+        assert git("merge", "-q", "--no-edit", "side").returncode == 0
+        where = "commit " + git("rev-parse", "HEAD").stdout.strip()[:12] + ", a merge"
+    elif how == "merge-in-progress":
+        assert git("merge", "-q", "--no-commit", "--no-ff", "side").returncode == 0
+        where = "the merge in progress"
+    else:
+        # A rebase replays each commit through the same driver; here the upstream
+        # entry is the first side, and the damage lands in an ordinary commit.
+        assert git("rebase", "-q", "side").returncode == 0
+        where = "commit " + git("rev-parse", "HEAD").stdout.strip()[:12] + "\n"
+    text = path.read_text(encoding="utf-8")
+    # What git produces: the first side's entry lost its last lines, and the
+    # next entry's header follows its Knowledge line directly.
+    first = entries["side" if how == "rebase" else "local"]
+    assert first not in text
+    assert first.split("**Outcome:**")[0] + "## 2099" in text
+    result = run("check_history_sha.py")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert first.split("\n", 1)[0][3:] + "' was lost or changed by " + where in result.stderr
+    assert "--repair" in result.stderr
+
+    result = run("check_history_sha.py", "--repair")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "put back 1 committed entry and removed 1 damaged copy" in result.stdout
+    text = path.read_text(encoding="utf-8")
+    assert entries["local"] in text and entries["side"] in text
+    # A later commit may carry the repair: only the working file must be whole.
+    assert git("commit", "-qam", "put the HISTORY entry back").returncode == 0
+    result = run("check_history_sha.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_restoring_an_entry_but_keeping_its_damaged_copy_still_fails(tmp_path):
+    root, git, run, path, entries = _forked_history(tmp_path)
+    assert git("merge", "-q", "--no-edit", "side").returncode == 0
+    path.write_text(path.read_text(encoding="utf-8") + entries["local"], encoding="utf-8")
+    result = run("check_history_sha.py")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "damaged copy, made by commit" in result.stderr
+    result = run("check_history_sha.py", "--repair")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert path.read_text(encoding="utf-8").count("## 2099-01-01T00:00:00Z — LOCAL") == 1
+
+
+def test_an_uncommitted_edit_of_any_entry_fails_not_only_a_success_claim(tmp_path):
+    root, git, run, path, entries = _forked_history(tmp_path)
+    path.write_text(path.read_text(encoding="utf-8").replace("the local change", "another"),
+                    encoding="utf-8")
+    result = run("check_history_sha.py")
+    assert result.returncode == 1 and "lost or changed by the working file" in result.stderr
+
+
+def test_entries_append_history_writes_survive_a_union_merge_whole(tmp_path):
+    """The fields are ordered so an entry ends with its own Knowledge text: two
+    branches' entries share no last line even with the same files, intent and
+    outcome. One side appends two entries, the other one."""
+    root, git, _, run = _record_repo(tmp_path)
+    (root / ".gitattributes").write_text(_UNION, encoding="utf-8")
+    assert git("add", ".gitattributes").returncode == 0
+    assert git("commit", "-qm", "union").returncode == 0
+    fork = git("rev-parse", "HEAD").stdout.strip()
+    path = root / "docs" / "HISTORY.md"
+    for branch, n in (("side", 1), ("local", 2)):
+        assert git("checkout", "-qb", branch, fork).returncode == 0
+        for i in range(n):
+            (root / f"{branch}{i}.txt").write_text("change\n", encoding="utf-8")
+            assert git("add", f"{branch}{i}.txt").returncode == 0
+            assert git("commit", "-qm", f"{branch} change {i}").returncode == 0
+            sha = git("rev-parse", "--short", "HEAD").stdout.strip()
+            result = run("append_history.py", "--commit-hash", sha,
+                         "--summary", f"the {branch} change number {i}",
+                         "--files", "docs/HISTORY.md", "--intent", "the same intent on both sides",
+                         "--knowledge", f"what the {branch} change number {i} taught")
+            assert result.returncode == 0, result.stderr
+            assert git("add", "docs/HISTORY.md").returncode == 0
+            assert git("commit", "-qm", f"HISTORY for {sha}").returncode == 0
+    parents = [git("show", f"{b}:docs/HISTORY.md").stdout for b in ("local", "side")]
+    assert all(p.rstrip("\n").splitlines()[-1].startswith("**Knowledge:** what") for p in parents)
+    assert git("merge", "-q", "--no-edit", "side").returncode == 0
+    merged = path.read_text(encoding="utf-8")
+    for parent in parents:
+        for entry in parent.split("\n\n")[1:]:
+            if entry.strip():
+                assert entry.strip() + "\n" in merged, entry
+    result = run("check_history_sha.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "3 outcome-labelled" in result.stdout
+
+
+def test_a_union_merge_keeps_one_line_rejected_and_bus_entries_whole(tmp_path):
+    """REJECTED and AGENT_BUS entries are one line each. A line-based merge never
+    splits a line; it keeps one copy only of a line both sides added, which is the
+    same entry. So no gate reads these files, and none is needed for this."""
+    root, git, _, run = _record_repo(tmp_path)
+    (root / ".gitattributes").write_text(_UNION, encoding="utf-8")
+    (root / "AGENT_BUS.md").write_text("# Bus\n\n", encoding="utf-8")
+    assert git("add", ".gitattributes", "AGENT_BUS.md").returncode == 0
+    assert git("commit", "-qm", "union").returncode == 0
+    fork = git("rev-parse", "HEAD").stdout.strip()
+    added = {}
+    for branch in ("side", "local"):
+        assert git("checkout", "-qb", branch, fork).returncode == 0
+        for i in range(2):
+            result = run("append_rejected.py", "--what", f"the {branch} approach {i}",
+                         "--why", "it fails the same way on every branch")
+            assert result.returncode == 0, result.stderr
+        bus = f"- [2099-01-01T00:00:00Z] **{branch}**: RELEASE v9.9.9 — the same words\n\n"
+        (root / "AGENT_BUS.md").write_text(
+            (root / "AGENT_BUS.md").read_text(encoding="utf-8") + bus, encoding="utf-8")
+        assert git("add", "docs/REJECTED.md", "AGENT_BUS.md").returncode == 0
+        assert git("commit", "-qm", f"{branch} entries").returncode == 0
+        added[branch] = [ln for ln in (root / "docs" / "REJECTED.md").read_text(
+            encoding="utf-8").splitlines() if ln.startswith("- [")] + [bus.strip()]
+    assert git("merge", "-q", "--no-edit", "side").returncode == 0
+    lines = ((root / "docs" / "REJECTED.md").read_text(encoding="utf-8").splitlines()
+             + (root / "AGENT_BUS.md").read_text(encoding="utf-8").splitlines())
+    for entry in added["side"] + added["local"]:
+        assert lines.count(entry) == 1, entry
+
+
+def test_a_lost_history_object_is_an_error_not_an_empty_file(tmp_path):
+    """`cat-file --batch-check` says "missing" for a lost object as for an absent
+    path. Read as "no HISTORY at HEAD", the working file's entries would all look
+    new and nothing could be found lost."""
+    root, git, run, path, entries = _forked_history(tmp_path)
+    oid = git("rev-parse", "HEAD:docs/HISTORY.md").stdout.strip()
+    (root / ".git" / "objects" / oid[:2] / oid[2:]).unlink()
+    result = run("check_history_sha.py")
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "committed HISTORY blob" in result.stderr
+
+
+def test_entries_that_share_four_lines_in_a_row_still_fail_loudly(tmp_path):
+    """Git folds a run of up to three lines both sides share back into the
+    conflict, so entries stay whole; four or more in a row it keeps once, and the
+    two entries interleave. The field order cannot prevent that; the gate fails."""
+    root, git, _, run = _record_repo(tmp_path)
+    (root / ".gitattributes").write_text(_UNION, encoding="utf-8")
+    assert git("add", ".gitattributes").returncode == 0
+    assert git("commit", "-qm", "union").returncode == 0
+    fork = git("rev-parse", "HEAD").stdout.strip()
+    for branch in ("side", "local"):
+        assert git("checkout", "-qb", branch, fork).returncode == 0
+        # Each entry documents its own commit, so the headers differ even when both
+        # entries are written in the same second.
+        (root / f"{branch}.txt").write_text("change\n", encoding="utf-8")
+        assert git("add", f"{branch}.txt").returncode == 0
+        assert git("commit", "-qm", f"{branch} change").returncode == 0
+        sha = git("rev-parse", "--short", "HEAD").stdout.strip()
+        result = run("append_history.py", "--commit-hash", sha, "--summary", "the same summary",
+                     "--files", "docs/HISTORY.md", "--intent", "the same intent on both sides",
+                     "--knowledge", f"what the {branch} change taught")
+        assert result.returncode == 0, result.stderr
+        assert git("add", "docs/HISTORY.md").returncode == 0
+        assert git("commit", "-qm", f"{branch} entry").returncode == 0
+    assert git("merge", "-q", "--no-edit", "side").returncode == 0
+    assert "**Knowledge:** what the local change taught\n**Knowledge:** what the side" in (
+        root / "docs" / "HISTORY.md").read_text(encoding="utf-8")
+    result = run("check_history_sha.py")
+    assert result.returncode == 1 and result.stderr.count("was lost or changed by commit") == 2
+    result = run("check_history_sha.py", "--repair")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "put back 2 committed entries and removed 2 damaged copies" in result.stdout
+
+
+@pytest.mark.parametrize("missing", ["no-base-in-ci", "unrelated-base"])
+def test_no_usable_base_is_an_error_even_with_no_success_claim(tmp_path, missing):
+    """The commits compared are those not on the base branch. Without a base in
+    CI, or with one HEAD shares no history with, a narrower window would be a
+    weaker check that still exits 0."""
+    root, git, run, path, entries = _forked_history(tmp_path)
+    extra = {}
+    if missing == "no-base-in-ci":
+        extra = {"GITHUB_ACTIONS": "true"}
+        expected = "SUBSTRATE_HISTORY_BASE"
+    else:
+        assert git("checkout", "-q", "--orphan", "other").returncode == 0
+        assert git("commit", "-qm", "unrelated root").returncode == 0
+        assert git("update-ref", "refs/remotes/origin/main", "HEAD").returncode == 0
+        assert git("checkout", "-qf", "local").returncode == 0
+        expected = "shares no history"
+    result = subprocess.run([sys.executable, "-I", str(root / "scripts" / "check_history_sha.py")],
+                            cwd=root, capture_output=True, text=True, timeout=60,
+                            env=_clean_env(root, **extra))
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert expected in result.stderr

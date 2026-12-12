@@ -1,6 +1,6 @@
 ---
 purpose: Lessons with evidence, the record the chain attests, outcome labels, and recall.
-last_human_reviewed: 2026-12-09
+last_human_reviewed: 2026-12-12
 covers:
   - scripts/check_lessons.py
   - scripts/recall.py
@@ -68,7 +68,9 @@ every append, through `_doc_common.record_in_chain`, pinned to the repository
 they wrote. `verify` then requires every recorded entry to be present, so
 editing or deleting one is a `RECORD MISMATCH`. Entries are hashed one by one,
 whitespace-normalized, because HISTORY and REJECTED are `merge=union` and a
-whole-file hash would break on every legitimate merge. A lesson's unit is its
+whole-file hash would break on every merge; a merge that damages an entry
+fails `check_history_sha.py` ([deterministic validators](09_deterministic_validators.md#a-merge-keeps-every-entry-whole)).
+A lesson's unit is its
 id and rule text: `status` and `last_confirmed` may move, while a reworded
 rule is a mismatch. Change a rule by superseding it. An unrecorded insertion is
 not detected by the chain; git history shows it.

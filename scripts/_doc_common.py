@@ -1203,6 +1203,30 @@ HISTORY_OUTCOME_REF_RE = re.compile(r"^(?:reverts|supersedes):([0-9a-f]{7,40})$"
 HISTORY_OUTCOME_LINE_RE = re.compile(r"^\*\*Outcome:\*\*\s*(\S*)\s*$", re.MULTILINE)
 
 
+def history_entries(text: str) -> tuple[str, list[str]]:
+    """(preamble, entries) of a HISTORY file, as written: the text before the
+    first `## ` line, then each entry from its `## ` line up to the next one.
+    Joined back together they give `text` unchanged."""
+    preamble: list[str] = []
+    entries: list[list[str]] = []
+    for line in text.splitlines(keepends=True):
+        if line.startswith("## "):
+            entries.append([line])
+        elif entries:
+            entries[-1].append(line)
+        else:
+            preamble.append(line)
+    return "".join(preamble), ["".join(e) for e in entries]
+
+
+def history_unit(entry: str) -> str:
+    """One entry whitespace-normalized: trailing spaces off each line and blank
+    lines off both ends. The memory chain hashes this unit and check_history_sha
+    compares it across commits, so a blank separator line that a union merge
+    drops changes no unit."""
+    return "\n".join(ln.rstrip() for ln in entry.splitlines()).strip()
+
+
 def history_entry_outcome(body: str) -> str | None:
     """The outcome a HISTORY entry CLAIMS (v3.9.3). Its one **Outcome:** label, or
     `unverified` when it has none: an entry written by hand or by a pre-3.9 tool claims

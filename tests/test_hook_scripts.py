@@ -1743,7 +1743,8 @@ def test_append_history_before_the_first_commit_needs_no_commit_hash(tmp_path) -
         (repo / "scripts" / name).write_text(
             (SCRIPTS / name).read_text(encoding="utf-8"), encoding="utf-8")
     sha = subprocess.run([sys.executable, "-I", str(repo / "scripts" / "check_history_sha.py")],
-                         cwd=repo, capture_output=True, text=True, timeout=60)
+                         cwd=repo, capture_output=True, text=True, timeout=60,
+                         env=_history_gate_env())
     assert sha.returncode == 0, (sha.returncode, sha.stdout[-300:], sha.stderr[-300:])
     assert "1 bootstrap" in sha.stdout + sha.stderr, sha.stdout[-300:] + sha.stderr[-300:]
     plain = tmp_path / "not_a_repo"
@@ -12861,6 +12862,15 @@ def test_exfil_scp_rsync_direction() -> None:
 
 
 # --- check_history_sha: the append-only correction hatch (v3.8.49) ----------
+
+
+def _history_gate_env() -> dict:
+    """The caller's environment without the variables that pick the HISTORY base.
+    Under Actions an inherited GITHUB_ACTIONS made these origin-less fixtures CI
+    runs with no base, which the gate refuses (exit 2)."""
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith("GITHUB_") and k != "SUBSTRATE_HISTORY_BASE"}
+
 # This gate had NO regression coverage before v3.8.49, which is a large part of
 # why it printed remediation advice it did not implement for so long.
 
@@ -12917,7 +12927,7 @@ def _run_history_sha(tmp_path, entries):
         )
     proc = subprocess.run(
         [sys.executable, "-I", str(repo / "scripts" / "check_history_sha.py")],
-        capture_output=True, text=True, cwd=str(repo),
+        capture_output=True, text=True, cwd=str(repo), env=_history_gate_env(),
     )
     return proc.returncode, proc.stdout + proc.stderr, real
 
@@ -13197,7 +13207,7 @@ def _shallow_clone_of(tmp_path):
 def _run_gate_in(repo):
     return subprocess.run(
         [sys.executable, "-I", str(repo / "scripts" / "check_history_sha.py")],
-        capture_output=True, text=True, cwd=str(repo),
+        capture_output=True, text=True, cwd=str(repo), env=_history_gate_env(),
     )
 
 

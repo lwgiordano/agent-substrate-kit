@@ -388,9 +388,9 @@
     },
     {
       "id": "record-normalize",
-      "file": "scripts/memory_log.py",
-      "find": "cur.append(ln.rstrip())",
-      "replace": "cur.append(ln)",
+      "file": "scripts/_doc_common.py",
+      "find": "    return \"\\n\".join(ln.rstrip() for ln in entry.splitlines()).strip()\n",
+      "replace": "    return \"\\n\".join(entry.splitlines()).strip()\n",
       "tests": [
         "tests/test_hook_scripts.py::test_record_whitespace_and_union_merge_tolerant"
       ],
@@ -3985,6 +3985,57 @@
         "tests/test_hook_scripts.py::test_a_spent_budget_lists_no_more_directories"
       ],
       "why": "900 searches after the budget is spent each list a large directory in full: 16 seconds for one command"
+    },
+    {
+      "id": "history-merge-damage-fails",
+      "file": "scripts/check_history_sha.py",
+      "find": "    findings: list[str] = list(damage_findings)\n",
+      "replace": "    findings: list[str] = []\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_a_union_merge_that_damages_an_entry_fails_and_repair_restores_it",
+        "tests/test_history_evidence_portability.py::test_an_uncommitted_edit_of_any_entry_fails_not_only_a_success_claim"
+      ],
+      "why": "a union merge, rebase or edit strips an entry's last lines and CI and fresh clones, which have no memory chain, pass it"
+    },
+    {
+      "id": "history-outcome-before-knowledge",
+      "file": "scripts/append_history.py",
+      "find": "        + (f\"**Outcome:** {outcome}\\n\" if outcome is not None else \"\")\n        + f\"**Knowledge:** {knowledge}\\n\"\n",
+      "replace": "        + f\"**Knowledge:** {knowledge}\\n\"\n        + (f\"**Outcome:** {outcome}\\n\" if outcome is not None else \"\")\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_entries_append_history_writes_survive_a_union_merge_whole"
+      ],
+      "why": "two branches that each append an entry merge into a HISTORY whose first entry lost its outcome label"
+    },
+    {
+      "id": "history-damaged-copy-must-go",
+      "file": "scripts/check_history_sha.py",
+      "find": "    damage.left = Counter({u: final[u] for u in altered if u not in originals and final[u]})\n",
+      "replace": "    damage.left = Counter()\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_restoring_an_entry_but_keeping_its_damaged_copy_still_fails"
+      ],
+      "why": "an entry put back beside its damaged copy leaves two entries under one header, one of them written by no one"
+    },
+    {
+      "id": "history-lost-object-is-an-error",
+      "file": "scripts/check_history_sha.py",
+      "find": "            if _git(\"ls-tree\", c, \"--\", \"docs/HISTORY.md\").strip():\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_a_lost_history_object_is_an_error_not_an_empty_file"
+      ],
+      "why": "a lost HISTORY object reads as no HISTORY at that commit, so every entry looks new and nothing is found lost"
+    },
+    {
+      "id": "history-window-needs-a-base",
+      "file": "scripts/check_history_sha.py",
+      "find": "    base = _base_commit(_git_try)\n",
+      "replace": "    base = None\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_no_usable_base_is_an_error_even_with_no_success_claim"
+      ],
+      "why": "CI with no base, or a base HEAD shares no history with, compares only the last 50 commits and exits 0"
     }
   ]
 }

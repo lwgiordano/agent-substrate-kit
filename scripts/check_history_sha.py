@@ -45,11 +45,31 @@ document. The structural fix lives at the AUTHORING layer (the
 --commit-hash flag in append_history.py + the AGENTS.md
 "commit first, then append HISTORY" workflow rule), not here.
 
+ENTRIES ARE KEPT WHOLE. `.gitattributes` merges HISTORY with git's union
+driver, and that driver works line by line, not by entry: when both sides of a
+merge end with the same lines (every entry written before the fields were
+reordered ends with `**Outcome:** <label>` and a blank line) it keeps one copy,
+so the first side's last entry loses those lines. A rebase or cherry-pick
+replays commits through the same driver. Only a checkout with a memory chain
+noticed (RECORD MISMATCH); CI and a fresh clone have none, and the outcome check
+only warned about the missing label. So every entry that the base branch
+has, or that a commit on this branch added, must still be in the working file
+with its committed text, and no damaged copy of one may remain. The commits
+compared are those not on the base branch (see _base_commit), or the last
+_NO_BASE_WINDOW commits when a checkout has no base at all; in CI with no base,
+or with a base HEAD shares no history with, the check stops with exit 2, as
+the provenance check does. The working file counts
+as a merge of HEAD and MERGE_HEAD while a merge is in progress. A commit that
+drops an entry can be repaired by a later one: only the working file has to be
+whole. `--repair` rewrites it that way, putting each entry back as committed
+where its damaged copy stood, and then runs the check.
+
 Exit codes: 0 ok | 1 drift detected | 2 environment problem.
 
 Usage (prefix with `uv run` / `poetry run` per your dep manager):
     python scripts/check_history_sha.py
     python scripts/check_history_sha.py --verbose
+    python scripts/check_history_sha.py --repair
 """
 
 from __future__ import annotations
@@ -78,7 +98,9 @@ except Exception:  # pragma: no cover - stripped install
 # imported, not restated. No fallback: a validator that cannot load the rule must
 # not pass labelled entries unchecked.
 from _doc_common import HISTORY_OUTCOME_LINE_RE as _OUTCOME_LINE_RE  # noqa: E402
+from _doc_common import history_entries as _history_entries  # noqa: E402
 from _doc_common import history_entry_outcome as _entry_outcome  # noqa: E402
+from _doc_common import history_unit as _history_unit  # noqa: E402
 from _doc_common import history_malformed_outcome_lines as _malformed  # noqa: E402
 from _doc_common import history_outcome_problem as _outcome_problem  # noqa: E402
 from _doc_common import release_evidence_status as _release_evidence_status  # noqa: E402
@@ -109,6 +131,58 @@ def _entry_units(text: str) -> list[str]:
     headers = list(_HEADER_RE.finditer(text))
     return [text[m.start():(headers[i + 1].start() if i + 1 < len(headers) else len(text))]
             .rstrip("\n") for i, m in enumerate(headers)]
+
+
+_GIT_ENV: dict | None = None
+
+
+def _git_env() -> dict:
+    """os.environ without git's repo-routing and config-injection variables, so
+    every read below sees this repository's own objects."""
+    global _GIT_ENV
+    if _GIT_ENV is None:
+        try:
+            from memory_log import _clean_env
+            env = _clean_env()
+        except ImportError:  # a copy without the memory chain: drop every GIT_ variable
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0")
+        _GIT_ENV = env
+    return _GIT_ENV
+
+
+def _git_run(*args: str, stdin: bytes | None = None, check: bool = True):
+    return subprocess.run(["git", "-c", "core.fsmonitor=false", *args], cwd=_REPO,
+                          env=_git_env(), input=stdin, capture_output=True, timeout=30,
+                          check=check)
+
+
+def _git(*args: str) -> str:
+    return _git_run(*args).stdout.decode("utf-8")
+
+
+def _git_try(*args: str) -> str | None:
+    p = _git_run(*args, check=False)
+    return p.stdout.decode("utf-8") if p.returncode == 0 else None
+
+
+def _merge_heads() -> list[str]:
+    """Full ids of the commits an in-progress merge brings in. Git worktrees keep
+    MERGE_HEAD in their own administration directory. Unreadable is an error,
+    never "no merge"."""
+    admin = Path(_git("rev-parse", "--absolute-git-dir").strip())
+    merge_path = admin / "MERGE_HEAD"
+    if not os.path.lexists(merge_path):
+        return []
+    raw = _safe_read_text(merge_path, admin, max_bytes=65536)
+    if not raw or not raw.strip():
+        raise ValueError("unreadable MERGE_HEAD")
+    heads = []
+    for sha in raw.splitlines():
+        if not re.fullmatch(r"[0-9a-f]{40,64}", sha):
+            raise ValueError("malformed MERGE_HEAD")
+        heads.append(_git("rev-parse", "--verify", f"{sha}^{{commit}}").strip())
+    return heads
 
 
 def _base_commit(git_try) -> tuple[str, str] | None:
@@ -149,32 +223,8 @@ def _committed_history_entries() -> tuple[Counter, Counter | None, str | None]:
     takes the maximum multiplicity across parents, not their sum: the common
     ancestor must not authorize an extra identical success entry.
     """
-    from memory_log import _clean_env
-    env = _clean_env()
-    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0")
-
-    def git(*args):
-        p = subprocess.run(["git", "-c", "core.fsmonitor=false", *args], cwd=_REPO,
-                           env=env, capture_output=True, timeout=30, check=True)
-        return p.stdout.decode("utf-8")
-
-    def git_try(*args):
-        p = subprocess.run(["git", "-c", "core.fsmonitor=false", *args], cwd=_REPO,
-                           env=env, capture_output=True, timeout=30, check=False)
-        return p.stdout.decode("utf-8") if p.returncode == 0 else None
-
-    refs = [git("rev-parse", "--verify", "HEAD^{commit}").strip()]
-    # git worktrees keep MERGE_HEAD in their own administration directory.
-    admin = Path(git("rev-parse", "--absolute-git-dir").strip())
-    merge_path = admin / "MERGE_HEAD"
-    if os.path.lexists(merge_path):
-        raw = _safe_read_text(merge_path, admin, max_bytes=65536)
-        if not raw or not raw.strip():
-            raise ValueError("unreadable MERGE_HEAD")
-        for sha in raw.splitlines():
-            if not re.fullmatch(r"[0-9a-f]{40,64}", sha):
-                raise ValueError("malformed MERGE_HEAD")
-            refs.append(git("rev-parse", "--verify", f"{sha}^{{commit}}").strip())
+    git, git_try = _git, _git_try
+    refs = [git("rev-parse", "--verify", "HEAD^{commit}").strip(), *_merge_heads()]
 
     def entries_at(commits):
         entries = Counter()
@@ -200,6 +250,278 @@ def _committed_history_entries() -> tuple[Counter, Counter | None, str | None]:
     bases = [base[0]] + [mb.strip() for mb in (git_try("merge-base", r, base[0]) for r in refs[1:])
                          if mb]
     return entries_at(bases), at_head, base[1]
+
+
+# --- Entries are kept whole (see the module docstring) ------------------------
+_NO_BASE_WINDOW = 50
+_WORKTREE = "WORKTREE"  # the node that stands for the working file
+
+
+def _history_oids(commits: list[str]) -> dict[str, str | None]:
+    """Blob id of docs/HISTORY.md at each commit, None where the commit has none.
+    `cat-file --batch-check` says "missing" both for a path the tree lacks and for
+    a blob whose object is gone, so each such answer is checked against the tree:
+    a lost object is an error, never "no HISTORY here"."""
+    if not commits:
+        return {}
+    names = "".join(f"{c}:docs/HISTORY.md\n" for c in commits).encode()
+    lines = _git_run("cat-file", "--batch-check", stdin=names).stdout.decode().splitlines()
+    if len(lines) != len(commits):
+        raise ValueError("git cat-file answered out of step")
+    oids: dict[str, str | None] = {}
+    for c, line in zip(commits, lines):
+        parts = line.split()
+        if len(parts) == 2 and parts[1] == "missing":
+            if _git("ls-tree", c, "--", "docs/HISTORY.md").strip():
+                raise ValueError(f"committed HISTORY blob at {c[:12]} is missing")
+            oids[c] = None
+            continue
+        if len(parts) != 3 or parts[1] != "blob":
+            raise ValueError("committed HISTORY is not a regular blob")
+        if int(parts[2]) > 64 << 20:
+            raise ValueError("committed HISTORY exceeds read limit")
+        oids[c] = parts[0]
+    return oids
+
+
+_READ_CAP = 128 << 20  # bytes of committed HISTORY one run may compare
+
+
+def _history_texts(oids) -> dict[str, str]:
+    """Text of each blob id, read in one `cat-file --batch`. More than _READ_CAP
+    bytes in all is an error, so a pre-commit run cannot be made to hang."""
+    want = sorted({o for o in oids if o})
+    if not want:
+        return {}
+    sizes = _git_run("cat-file", "--batch-check=%(objectsize)",
+                     stdin="".join(o + "\n" for o in want).encode()).stdout.split()
+    if len(sizes) != len(want) or not all(s.isdigit() for s in sizes):
+        raise ValueError("unreadable committed HISTORY blob")
+    if sum(int(s) for s in sizes) > _READ_CAP:
+        raise ValueError(f"the HISTORY versions to compare exceed {_READ_CAP >> 20} MiB")
+    raw = _git_run("cat-file", "--batch", stdin="".join(o + "\n" for o in want).encode()).stdout
+    texts: dict[str, str] = {}
+    pos = 0
+    for o in want:
+        nl = raw.index(b"\n", pos)
+        head = raw[pos:nl].decode().split()
+        if len(head) != 3 or head[0] != o or head[1] != "blob":
+            raise ValueError("unreadable committed HISTORY blob")
+        start = nl + 1
+        size = int(head[2])
+        texts[o] = raw[start:start + size].decode("utf-8", errors="replace")
+        pos = start + size + 1
+    return texts
+
+
+def _first_line(unit: str) -> str:
+    return unit.split("\n", 1)[0]
+
+
+class _Damage:
+    """What the working file lost: `missing` entries it must hold again, `left`
+    damaged copies it must not hold, the node that lost or made each, and the
+    committed text of every entry seen, for --repair."""
+
+    def __init__(self):
+        self.missing: Counter = Counter()
+        self.left: Counter = Counter()
+        self.lost_at: dict[str, str] = {}
+        self.made_at: dict[str, str] = {}
+        self.raw: dict[str, str] = {}
+        self.rank: dict[str, int] = {}
+        self.parents: dict[str, list[str]] = {}
+        self.merging = False
+
+    def __bool__(self):
+        return bool(self.missing or self.left)
+
+
+def _window():
+    """(commits oldest first, their parents, HEAD, MERGE_HEADs), or None when
+    nothing is committed yet. The commits are those not on the base branch,
+    or the last _NO_BASE_WINDOW from HEAD when no base branch can be found."""
+    head = _git_try("rev-parse", "--verify", "-q", "HEAD^{commit}")
+    if not head:
+        if not _git("for-each-ref", "--count=1").strip():
+            return None  # nothing committed: there is no committed entry to lose
+        raise ValueError("HEAD does not resolve to a commit")
+    head = head.strip()
+    merging = _merge_heads()
+    # In CI with no base, or with a base HEAD shares no history with, this raises:
+    # a narrower window there would be a weaker check that still exits 0.
+    base = _base_commit(_git_try)
+    if base is not None:
+        spec = [head, *merging, "--not", base[0]]
+    else:
+        spec = [f"--max-count={_NO_BASE_WINDOW}", head]
+    rows = [r.split() for r in _git("rev-list", "--parents", "--topo-order", *spec).splitlines()]
+    nodes = [r[0] for r in reversed(rows) if r]
+    parents = {r[0]: r[1:] for r in rows if r}
+    return nodes, parents, head, merging
+
+
+def _entry_damage(final_text: str) -> _Damage:
+    """Compare the working file with the committed versions of HISTORY.
+
+    An entry is original when a commit outside the window has it (it is on the
+    base) or when a commit in the window adds it under a header no entry it lost
+    had. An entry a commit adds under the header of one it lost is a damaged
+    copy. Every original must be in the working file as often as any one commit
+    holds it; no damaged copy may be."""
+    damage = _Damage()
+    window = _window()
+    if window is None:
+        return damage
+    nodes, parents, head, merging = window
+    damage.merging = bool(merging)
+    parents[_WORKTREE] = [head, *merging]
+    damage.parents = parents
+    inside = set(nodes) | {_WORKTREE}
+    boundary = sorted({p for n in [*nodes, _WORKTREE] for p in parents[n] if p not in inside})
+    oids = _history_oids([*nodes, *[b for b in boundary if b not in nodes]])
+
+    def changed(n):
+        if not parents[n]:
+            return oids[n] is not None
+        return any(oids[p] != oids[n] for p in parents[n])
+
+    touched = [n for n in nodes if changed(n)]
+    texts = _history_texts([oids[n] for n in [*boundary, *touched, *parents[_WORKTREE]]]
+                           + [oids[p] for n in touched for p in parents[n]])
+    worktree_changed = (any(oids[p] != oids[head] for p in parents[_WORKTREE])
+                        or texts.get(oids[head]) != final_text)
+    if not touched and not worktree_changed:
+        return damage  # no commit in the window changed HISTORY, nor did the working file
+
+    cache: dict[str | None, Counter] = {}
+
+    def units_of(key, text=None):
+        if key not in cache:
+            if text is None:
+                text = texts.get(key, "") if key else ""
+            units = Counter()
+            for raw in _history_entries(text)[1]:
+                u = _history_unit(raw)
+                units[u] += 1
+                damage.raw.setdefault(u, raw)
+                damage.rank.setdefault(u, len(damage.rank))
+            cache[key] = units
+        return cache[key]
+
+    originals = Counter()
+    for b in boundary:
+        originals |= units_of(oids[b])
+    altered = Counter()
+    for n in [*touched, *([_WORKTREE] if worktree_changed else [])]:
+        inherited = Counter()
+        for p in parents[n]:
+            inherited |= units_of(oids[p])
+        mine = units_of(_WORKTREE, final_text) if n == _WORKTREE else units_of(oids[n])
+        dropped = inherited - mine
+        lost_heads = {_first_line(u) for u in dropped}
+        for u in dropped:
+            damage.lost_at.setdefault(u, n)
+        for u, k in (mine - inherited).items():
+            if _first_line(u) in lost_heads:
+                altered[u] = max(altered[u], k)
+                damage.made_at.setdefault(u, n)
+            else:
+                originals[u] = max(originals[u], mine[u])
+    final = units_of(_WORKTREE, final_text)
+    damage.missing = originals - final
+    damage.left = Counter({u: final[u] for u in altered if u not in originals and final[u]})
+    return damage
+
+
+_FINDINGS_SHOWN = 20
+
+
+def _damage_findings(damage: _Damage) -> list[str]:
+    """One finding per damaged entry, by header, the first _FINDINGS_SHOWN shown."""
+    def where(node):
+        if node is None:
+            return "a commit on this branch"
+        if node == _WORKTREE:
+            return "the merge in progress" if damage.merging else "the working file"
+        kind = ", a merge" if len(damage.parents.get(node, [])) > 1 else ""
+        return f"commit {node[:12]}{kind}"
+
+    seen: dict[str, str] = {}
+    for u in sorted(damage.missing, key=lambda u: damage.rank.get(u, 0)):
+        seen.setdefault(_first_line(u), f"was lost or changed by {where(damage.lost_at.get(u))}")
+    for u in sorted(damage.left, key=lambda u: damage.rank.get(u, 0)):
+        seen.setdefault(_first_line(u), "has a damaged copy, made by "
+                                        f"{where(damage.made_at.get(u))}, still in the file")
+    out = []
+    for header, what in list(seen.items())[:_FINDINGS_SHOWN]:
+        m = _HEADER_RE.match(header)
+        label = m.group("ts") if m else header[:40]
+        label = label if label.isprintable() else repr(label)
+        out.append(f"{label}: the entry {header[3:][:120]!r} {what}")
+    if len(seen) > _FINDINGS_SHOWN:
+        out.append(f"... and {len(seen) - _FINDINGS_SHOWN} more entries lost or changed")
+    return out
+
+
+def _repaired(text: str, damage: _Damage) -> str:
+    """`text` with each damaged copy replaced by the committed entries that share
+    its header, and any other lost entry appended, each ending in one blank line
+    as append_history writes it. Every other entry is kept as it stands."""
+    preamble, entries = _history_entries(text)
+    restore: dict[str, list[str]] = {}
+    for u in sorted(damage.missing.elements(), key=lambda u: damage.rank.get(u, 0)):
+        restore.setdefault(_first_line(u), []).append(u)
+    drop = Counter(damage.left)
+    out = []
+    for raw in entries:
+        u = _history_unit(raw)
+        if drop[u] > 0:
+            drop[u] -= 1
+            out.extend(damage.raw[m] for m in restore.pop(_first_line(u), []))
+        else:
+            out.append(raw)
+    for units in restore.values():
+        out.extend(damage.raw[m] for m in units)
+    return preamble + "".join(e if e.endswith("\n\n") else e.rstrip("\n") + "\n\n" for e in out)
+
+
+_DAMAGE_REMEDY = (
+    "\nHISTORY entries are never edited, and a merge must keep each one whole. Git's "
+    "union merge works line by line: when both sides end with the same lines it keeps "
+    "one copy, so the first side's last entry loses them. Run `python "
+    "scripts/check_history_sha.py --repair` to put every entry back as committed and "
+    "remove its damaged copy, then commit docs/HISTORY.md.")
+
+
+def _print_findings(findings: list[str], counts: str) -> None:
+    print("check-history-sha: HISTORY SHA DRIFT DETECTED", file=sys.stderr)
+    print("=" * 72, file=sys.stderr)
+    for f in findings:
+        # HISTORY text is repository data: `::` would start a workflow
+        # command in an Actions log (v3.10.5).
+        print(f"  {f}".replace("::", ": :"), file=sys.stderr)
+    print(f"\n{len(findings)} drift issue(s){counts}.", file=sys.stderr)
+
+
+def _repair(text: str, damage: _Damage) -> tuple[str, _Damage]:
+    """Write the repaired file, if the repair leaves nothing lost or damaged."""
+    if not damage:
+        print("check-history-sha: --repair: every committed entry is whole; nothing to repair.")
+        return text, damage
+    fixed = _repaired(text, damage)
+    after = _entry_damage(fixed)
+    if after:
+        print("check-history-sha: --repair could not put every entry back; "
+              "docs/HISTORY.md was not changed.", file=sys.stderr)
+        return text, damage
+    from _doc_common import safe_atomic_write
+    safe_atomic_write(_HISTORY, fixed, root=_REPO, tmp_prefix=".HISTORY.")
+    put, gone = sum(damage.missing.values()), sum(damage.left.values())
+    print(f"check-history-sha: --repair put back {put} committed entr{'y' if put == 1 else 'ies'} "
+          f"and removed {gone} damaged cop{'y' if gone == 1 else 'ies'}. Review "
+          "`git diff docs/HISTORY.md`, then commit it.")
+    return fixed, after
 
 
 def _all_commits() -> dict[str, str]:
@@ -285,6 +607,11 @@ def main() -> int:
         "--verbose", "-v", action="store_true",
         help="print every checked entry, not just findings",
     )
+    parser.add_argument(
+        "--repair", action="store_true",
+        help="put back every committed entry a merge, rebase or edit lost or changed, "
+             "remove its damaged copy, then check",
+    )
     args = parser.parse_args()
 
     # v3.8.51 (self-audit P2): in a SHALLOW clone every SHA older than the
@@ -316,7 +643,22 @@ def main() -> int:
         print(f"check-history-sha: {_HISTORY} is unreadable or not a private "
               "regular file", file=sys.stderr)
         return 2
+    # ENTRIES ARE KEPT WHOLE (module docstring). Checked before the headers are
+    # read, because a file that lost every entry has no header left to check.
+    try:
+        damage = _entry_damage(text)
+        if args.repair:
+            text, damage = _repair(text, damage)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print("check-history-sha: cannot read committed HISTORY "
+              f"({type(exc).__name__}: {str(exc)[:200]})".replace("::", ": :"), file=sys.stderr)
+        return 2
+    damage_findings = _damage_findings(damage)
     headers = list(_HEADER_RE.finditer(text))
+    if not headers and damage_findings:
+        _print_findings(damage_findings, "")
+        print(_DAMAGE_REMEDY, file=sys.stderr)
+        return 1
     if not headers:
         # Two indistinguishable cases: a bootstrapped repo with no
         # HISTORY entries yet, or a HISTORY whose entry headers have
@@ -398,7 +740,7 @@ def main() -> int:
                 return j
         return None
 
-    findings: list[str] = []
+    findings: list[str] = list(damage_findings)
     n_sha = n_working = n_correction = 0
     for entry_i, m in enumerate(headers):
         ts = m.group("ts")
@@ -578,19 +920,12 @@ def main() -> int:
             n_outcome += 1
 
     if findings:
-        print("check-history-sha: HISTORY SHA DRIFT DETECTED", file=sys.stderr)
-        print("=" * 72, file=sys.stderr)
-        for f in findings:
-            # HISTORY text is repository data: `::` would start a workflow
-            # command in an Actions log (v3.10.5).
-            print(f"  {f}".replace("::", ": :"), file=sys.stderr)
-        print(
-            f"\n{len(findings)} drift issue(s) "
-            f"({n_sha} sha-verified / {n_working} bootstrap / "
+        _print_findings(findings, (
+            f" ({n_sha} sha-verified / {n_working} bootstrap / "
             f"{n_correction} correction; {n_unverifiable} imported-unverified / "
-            f"{n_locally_verified} locally-verified / {n_invalid} invalid outcome).",
-            file=sys.stderr,
-        )
+            f"{n_locally_verified} locally-verified / {n_invalid} invalid outcome)"))
+        if damage_findings:
+            print(_DAMAGE_REMEDY, file=sys.stderr)
         return 1
 
     total = n_sha + n_working + n_correction

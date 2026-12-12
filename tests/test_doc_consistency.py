@@ -101,6 +101,9 @@ KNOWLEDGE_ASSERTS = {
     "scripts/substrate_upgrade.py::_exec_module_from_source",
     # The shell guard: a read-denied path is refused by name, and what stays open is listed.
     "scripts/command_policy.py::def _dumps_environment(full: str, cmd: str) -> str:",
+    "scripts/command_policy.py::def _env_word_dumps(full: str) -> bool:",
+    "scripts/command_policy.py::def _destroys_project(cmd: str, cwd: str | None) -> bool:",
+    "scripts/command_policy.py::def _walk_gives_secret_to_reader(cmd: str, cwd: str) -> bool | None:",
     "scripts/command_policy.py::def _command_text(text: str) -> tuple[str, list]:",
     "scripts/command_policy.py::POLICY_SECONDS = 5.0",
     "scripts/sandbox_detect.py::def secret_env_files(root: Path) -> dict:",

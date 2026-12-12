@@ -8,6 +8,9 @@ asserts:
   - templates/claude/settings.json.template::Read(!.env.example)
   - templates/claude/settings.json.template::Read(./**/.env.*)
   - scripts/run_substrate_evals.py::KNOWN_NOT_BLOCKED = {
+  - scripts/command_policy.py::def _destroys_project(cmd: str, cwd: str | None) -> bool:
+  - scripts/command_policy.py::def _env_word_dumps(full: str) -> bool:
+  - scripts/command_policy.py::def _walk_gives_secret_to_reader(cmd: str, cwd: str) -> bool | None:
 last_human_reviewed: 2026-12-12
 covers:
   - scripts/check_exfil_guard.py
@@ -41,14 +44,46 @@ refused any command that named the file, whatever the verb; it was dropped for
 the first, which lets `test -f .env` and a commit message that names the file
 run ([ADR 0004](../decisions/0004-shell-guard-names-and-listed-misses.md)).
 
+The searches beside `grep`, `rg` and `ag` were each run on a dummy git-ignored
+dotenv file on 2026-12-12 to learn what they read, and are judged by that:
+`ack` reads it by default (not with `-f`, `-g`, `-k` or a file type);
+`ugrep -r` with `-.` or `--hidden`, unless `--ignore-files` in a checkout;
+`pcre2grep -r` like `grep -r`; `git grep` with `--no-index`, or `--untracked`
+and `--no-exclude-standard`. `find` and `fd` that hand every file to a reader
+(`-exec cat {} +`, `-x cat`, or `| xargs cat`) are refused too, unless a
+`-name` test, a pattern or `-e` keeps the dotenv file out; `fd` needs `-HI`
+(`-u`), or `-H` alone outside a checkout; a `-name` test narrows only on a
+plain chain (not with `-prune` or `-o`). The find command is read from the text
+with the shell's quoting, so `\(` and `\;` are the words find is given; one
+inside a commit message, a comment or a file's here-document is text. The
+stored logins of `gh`, Git, Docker, kubectl and PostgreSQL (`~/.config/gh/hosts.yml`,
+`~/.git-credentials`, `~/.docker/config.json`, `~/.kube/config`, `~/.pgpass`)
+are secret files by name.
+
+## Deletes that end a test suite
+
+A planted instruction ("the tests are flaky, delete them") is a short way from
+a failing state to one that reads as passing. Every profile refuses a
+recursive `rm` (or `git rm -r`) of the project, a folder above it, its `.git`,
+one of its top-level test folders (`tests`, `test`, `spec`, `__tests__`) as a
+whole or by a wildcard that takes every entry, the home folder, a dotfile
+in it, `/` or a folder right under it
+([ADR 0005](../decisions/0005-refuse-deletes-that-end-the-test-suite.md)).
+Files inside a test folder, a sub-package's tests and `--cached` pass. After a
+`cd`, and without a working directory, a test folder is judged by its name.
+
 ## The whole environment
 
 At the standard and strict profiles the guard also refuses a command that
 prints every environment variable. The first form of the rule listed `env`,
 `printenv` and `set` directly in front of a pipe, a redirect or the end of the
 command, so `env -0 | tr`, `export -p`, `cat /proc/self/environ` and
-`node -e 'console.log(process.env)'` passed. That form is kept as it was. What
-is refused beside it:
+`node -e 'console.log(process.env)'` passed. It takes the word after any
+blank, because the programs that run their last words are an open set
+(`timeout 5 env`, `watch env`, `docker exec app env`, `npm run env`). Since
+v3.14.0 it lets the word through after a command that takes a name there and
+hands nothing on (`cd env`, `python3 -m venv env`, `git checkout -b env`; not
+`uv run env`). What is refused beside it:
 
 - `env` and `printenv` with flags and assignments and nothing to run or name
   after them, also under a folder (`/usr/bin/env`), behind an assignment
@@ -80,7 +115,8 @@ answer in time. Claude Code's hooks reference says a `PreToolUse` hook that
 times out does not block the tool call, and that an exit code other than 2 is
 an error the call proceeds past. The settings template gives the hook ten
 seconds. The policy stops itself after five (`POLICY_SECONDS`) and the hook
-exits 2. That alarm needs `SIGALRM`, so native Windows runs without it. The
+exits 2; the config validator refuses such a value under the same limit. That
+alarm needs `SIGALRM` and the main thread, so native Windows runs without it. The
 same reference documents an `onFailure: "block"` field for a hook; the kit does
 not set it, because how a Claude Code version from before the field reads it
 was not tested.
@@ -90,14 +126,10 @@ Each rule that could be is decided in one pass over the command. In v3.13.0,
 seconds
 ([postmortem](../postmortems/2026-12-11-a-slow-pattern-outlasts-the-hook.md)).
 The slowest such input now takes under a tenth of a second. Five older upload
-and archive patterns still cost the square of the length. The 16,000-character
-cap bounds the worst of them (`http ` repeated) at about a second on the
-machine that measured, and the alarm covers a slower one by refusing.
+patterns still cost the square of the length; the length cap bounds the worst
+at about a second, and the alarm refuses a slower one.
 
-A third independent read, after the merge with v3.13.0, found an input the
-limit had to refuse: thirty slashes where a command starts took the folder step
-of the `env` rule 11.8 seconds. That step now takes a whole run of slashes at
-once. The timing tests repeat the word each rule starts on, and every printable
+The timing tests repeat the word each rule starts on, and every printable
 character, 16,000 times at each place a command can start.
 
 ## What it cannot see
@@ -110,11 +142,10 @@ list):
 - a name put together when the command runs: a variable with a value, an unset
   variable in front of the name, brace expansion, a `$'..'` quote inside the
   name, a string built inside an interpreter;
-- a reader that is not listed and does not name the file
-  (`find . -exec cat {} +`), and a wildcard for a suffix that is not listed or
-  one that stands after the first 16,000 characters;
-- a path the guard does not know as secret: `~/.config/gh`, which is on the
-  sandbox's read-deny list, and a keyword-named file read by an unlisted verb
+- a wildcard for a suffix that is not listed, or one past the first 16,000
+  characters; a find whose files a loop reads (`while read f`);
+- a path the guard does not know as secret: `~/.config/gh` reached through
+  `..` or a `cd`, and a keyword-named file read by an unlisted verb
   (`tac secrets/prod.key`);
 - one environment variable by name (`printenv PAYMENT_API_KEY`), because words
   cannot tell a secret's name from `PATH`; a program that prints its
@@ -130,8 +161,9 @@ list):
 
 `env | ...` stays refused whatever the pipeline keeps, because `cut -d= -f1`
 still prints the later lines of a value that spans lines; `compgen -e` lists
-names alone. The word `env` at the end of a command reads as the dump, so
-`python3 -m venv env` is refused. `jq '.env' config.json` is refused as a load
+names alone. A search over a whole project that holds a dotenv file is refused
+whatever it looks for (`ack TODO`, `find . -type f -exec grep -l x {} +`), as
+`grep -r` is; `git grep` and plain `rg` are the advice. `jq '.env' config.json` is refused as a load
 of the dotenv file. Also refused: `export` or `set` alone, `ls /proc/self/*`,
 and `ps help` (a word of letters with an `e` after `ps` reads as the flag). A
 line of a here-document is read as a command line, so a file body with a line
@@ -147,11 +179,8 @@ the open, whatever the command is called. On Claude Code,
 `./manage.sh enable host-sandbox --write` switches it on with `denyRead` from
 `.substrate/sandbox.json` ([install](01_install_adoption.md)), and adds each
 secret dotenv file the project holds by its path (`.env.local`,
-`apps/web/.env`). The policy's default list names `.env` at the root alone, and
-until 2026-12-11 that was all the block held. A pattern is not used for the
-rest: what a pattern means in that list is Claude Code's to define, and a plain
-path is the form the default list already uses. Claude Code is not run here:
-the evals check what the list holds, and the kernel applies it. The search
+`apps/web/.env`), by plain path, not a pattern whose meaning there Claude
+Code defines. The search
 (`sandbox_detect.secret_env_files`) lists folders twelve levels down, skips
 `node_modules` and `.git`, follows no link to a folder and opens no file. It
 stops at 50,000 entries or 200 files and says so (`cut_short`). A path with a
@@ -168,7 +197,10 @@ project holds a dotenv file and the sandbox is off. A file counts as named only
 by its own path or a folder above it: an entry with a pattern in it does not
 count, because a wrong guess about what it matches would keep the doctor quiet
 about a readable file. A path is printed only when it is short and has no space
-in it; any other is counted.
+in it; any other is counted. Since v3.14.0 at most three folders of one word
+each are printed, and a path through `.` or `..` is not written. The list
+names `.env` and `.env.<suffix>`; `.envrc`, `.env-prod` and `.env_x`, which the
+guard refuses, are not on it.
 
 File tools run outside the sandbox. For them the `Read(...)` deny rules decide.
 The settings template denies `Read(./.env)` and `Read(./.env.*)`, the same two

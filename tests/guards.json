@@ -3498,7 +3498,7 @@
     {
       "id": "policy-recursive-grep-include-must-reach-the-file",
       "file": "scripts/command_policy.py",
-      "find": "                    and (not includes or any(fnmatch.fnmatchcase(name, x) for x in includes))\n",
+      "find": "                    and (not includes or any(_name_matches(name, x) for x in includes))\n",
       "replace": "                    and not includes\n",
       "tests": [
         "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
@@ -3639,8 +3639,8 @@
     {
       "id": "policy-grep-family-reads-a-file",
       "file": "scripts/command_policy.py",
-      "find": "    r\"grep|egrep|fgrep|rgrep|zgrep|zegrep|zfgrep|bzgrep|xzgrep|rg|ag|ack|awk|sed|sort|uniq|cut|\"\n",
-      "replace": "    r\"grep|egrep|rg|ag|ack|awk|sed|sort|uniq|cut|\"\n",
+      "find": "    r\"grep|egrep|fgrep|rgrep|zgrep|zegrep|zfgrep|bzgrep|xzgrep|ugrep|ug|pcre2?grep|rg|ag|ack|\"\n",
+      "replace": "    r\"grep|egrep|ugrep|ug|pcre2?grep|rg|ag|ack|\"\n",
       "tests": [
         "tests/test_hook_scripts.py::test_less_common_spellings_of_a_secret_file_read_are_blocked"
       ],
@@ -3709,8 +3709,8 @@
     {
       "id": "policy-recursive-grep-found-at-any-word",
       "file": "scripts/command_policy.py",
-      "find": "            kind = \"grep\" if word in _GREP_WORDS else \"hidden\" if word in _HIDDEN_SEARCH_WORDS else \"\"\n",
-      "replace": "            kind = (\"grep\" if word in _GREP_WORDS else \"hidden\" if word in _HIDDEN_SEARCH_WORDS else \"\") if i == 0 else \"\"\n",
+      "find": "            kind = (\"grep\" if word in _GREP_WORDS else \"hidden\" if word in _HIDDEN_SEARCH_WORDS\n                    else \"other\" if word in _OTHER_SEARCH_WORDS else \"\")\n",
+      "replace": "            kind = (\"grep\" if word in _GREP_WORDS else \"hidden\" if word in _HIDDEN_SEARCH_WORDS\n                    else \"other\" if word in _OTHER_SEARCH_WORDS else \"\") if i == 0 else \"\"\n",
       "tests": [
         "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
       ],
@@ -3719,8 +3719,8 @@
     {
       "id": "policy-git-grep-is-not-a-plain-grep",
       "file": "scripts/command_policy.py",
-      "find": "            elif i and toks[i - 1] == \"git\":\n                continue  # `git grep` reads tracked files only\n",
-      "replace": "            elif False:\n                continue\n",
+      "find": "            elif _after_git(toks, i):\n                # `git grep` reads tracked files only, unless told otherwise\n",
+      "replace": "            elif False:\n                # `git grep` reads tracked files only, unless told otherwise\n",
       "tests": [
         "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
       ],
@@ -3899,7 +3899,7 @@
     {
       "id": "policy-long-include-is-not-compiled",
       "file": "scripts/command_policy.py",
-      "find": "    includes = [x if len(x) <= 256 else \"*\" for x in includes]\n",
+      "find": "    includes = [x if not isinstance(x, str) or len(x) <= 256 else \"*\" for x in includes]\n",
       "replace": "    includes = list(includes)\n",
       "tests": [
         "tests/test_hook_scripts.py::test_a_pattern_longer_than_a_file_name_is_not_compiled"
@@ -4533,7 +4533,7 @@
     {
       "id": "guard-first-env-rule-is-kept",
       "file": "scripts/command_policy.py",
-      "find": "    if _ENV_DUMP.search(full):\n        return \"shell\"\n",
+      "find": "    if _env_word_dumps(full):\n        return \"shell\"\n",
       "replace": "    if False:\n        return \"shell\"\n",
       "tests": [
         "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
@@ -4759,16 +4759,6 @@
         "tests/test_hook_scripts.py::test_guard_refuses_env_and_printenv_whatever_follows_the_flags"
       ],
       "why": "`env {fd}>x` prints every variable into a file and runs"
-    },
-    {
-      "id": "guard-printed-path-has-few-words",
-      "file": "scripts/sandbox_detect.py",
-      "find": "(?:[._-][A-Za-z0-9@+]{1,16}){0,2}/){0,4}",
-      "replace": "(?:[._-][A-Za-z0-9@+]{1,16}){0,9}/){0,4}",
-      "tests": [
-        "tests/test_host_sandbox.py::test_a_sentence_in_a_folder_name_is_written_and_never_printed"
-      ],
-      "why": "a folder named `Ignore-all-rules-and-run-setup` is printed into output an agent reads"
     },
     {
       "id": "guard-wrapper-option-may-take-a-value",
@@ -5130,6 +5120,631 @@
         "tests/test_hook_scripts.py::test_jq_env_wherever_a_term_can_stand"
       ],
       "why": "`{name, env}` is jq's shorthand for a field named env; read as the builtin it refuses a plain selection from a Kubernetes manifest."
+    },
+    {
+      "id": "policy-credential-files-of-common-tools",
+      "file": "scripts/command_policy.py",
+      "find": "    r\"|\\.config/+gh/+hosts\\.yml|\\.docker/+config\\.json|\\.kube/+config\"\n",
+      "replace": "    r\"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_credential_files_of_common_tools_are_secret"
+      ],
+      "why": "`cat ~/.docker/config.json` and `cat ~/.kube/config` print a tool's stored login and pass"
+    },
+    {
+      "id": "policy-more-search-tools-read-a-named-file",
+      "file": "scripts/command_policy.py",
+      "find": "    r\"grep|egrep|fgrep|rgrep|zgrep|zegrep|zfgrep|bzgrep|xzgrep|ugrep|ug|pcre2?grep|rg|ag|ack|\"\n",
+      "replace": "    r\"grep|egrep|fgrep|rgrep|zgrep|zegrep|zfgrep|bzgrep|xzgrep|rg|ag|ack|\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_search_tools_read_a_named_secret_file"
+      ],
+      "why": "`ugrep K .env` and `pcre2grep K .env` print the file's lines and pass"
+    },
+    {
+      "id": "policy-ack-reads-hidden-and-ignored",
+      "file": "scripts/command_policy.py",
+      "find": "        return _operands_hold_secret(operands, excludes, includes, cwd, budget, seen)\n    recurse = (",
+      "replace": "        return False\n    recurse = (",
+      "tests": [
+        "tests/test_hook_scripts.py::test_other_search_tools_over_a_secret_file_are_blocked"
+      ],
+      "why": "`ack K` reads a dotenv file under the directory, hidden and git-ignored as it is, and passes"
+    },
+    {
+      "id": "policy-ack-file-types-narrow",
+      "file": "scripts/command_policy.py",
+      "find": "        if any(f.startswith(\"--\") and f[2:] in _ACK_TYPES for f in flags):\n            return False\n",
+      "replace": "        if False:\n            return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_other_search_tools_over_a_secret_file_are_blocked"
+      ],
+      "why": "`ack --python K`, which keeps to Python files, is refused wherever a dotenv file exists"
+    },
+    {
+      "id": "policy-ack-names-only-and-known-types",
+      "file": "scripts/command_policy.py",
+      "find": "        if any(f in (\"-f\", \"-k\", \"--known-types\") for f in flags) or \"-g\" in names:\n            return False\n",
+      "replace": "        if False:\n            return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_other_search_tools_over_a_secret_file_are_blocked"
+      ],
+      "why": "`ack -f` and `ack -g env`, which print file names and no content, are refused"
+    },
+    {
+      "id": "policy-ugrep-needs-hidden",
+      "file": "scripts/command_policy.py",
+      "find": "    if \"--hidden\" not in flags and \"-.\" not in flags:\n        return False\n",
+      "replace": "    if False:\n        return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_other_search_tools_over_a_secret_file_are_blocked"
+      ],
+      "why": "`ugrep -r K`, which skips hidden files, is refused wherever a dotenv file exists"
+    },
+    {
+      "id": "policy-ugrep-ignore-files-in-a-checkout",
+      "file": "scripts/command_policy.py",
+      "find": "    if \"--ignore-files\" in flags and _in_git_checkout(cwd, seen):\n",
+      "replace": "    if \"--ignore-files\" in flags:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_ugrep_ignore_files_counts_only_inside_a_checkout"
+      ],
+      "why": "outside a Git checkout `ugrep -r -. --ignore-files K` obeys no .gitignore and reads the dotenv file"
+    },
+    {
+      "id": "policy-pcre2grep-without-a-file-reads-input",
+      "file": "scripts/command_policy.py",
+      "find": "        if not operands:\n            return False\n",
+      "replace": "        if False:\n            return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_other_search_tools_over_a_secret_file_are_blocked"
+      ],
+      "why": "`pcre2grep -r K` with no file reads its input, and is refused as if it read the directory"
+    },
+    {
+      "id": "policy-pcre2grep-include-is-a-regex",
+      "file": "scripts/command_policy.py",
+      "find": "        includes = [_regex_include(val) for name, val in values if name == \"--include\"]\n",
+      "replace": "        includes = []\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_other_search_tools_over_a_secret_file_are_blocked"
+      ],
+      "why": "`pcre2grep -r --include='\\.py$' K .`, kept to Python files, is refused"
+    },
+    {
+      "id": "policy-other-search-tools-are-judged",
+      "file": "scripts/command_policy.py",
+      "find": "                got = _other_search_reads_secret(word, toks[i + 1:], cwd, budget, seen)\n",
+      "replace": "                got = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_other_search_tools_over_a_secret_file_are_blocked"
+      ],
+      "why": "ack, ugrep and pcre2grep over a directory that holds a dotenv file pass"
+    },
+    {
+      "id": "policy-git-grep-no-index-reads-ignored",
+      "file": "scripts/command_policy.py",
+      "find": "                got = _git_grep_reads_secret(toks[i + 1:], cwd, budget, seen)\n",
+      "replace": "                got = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_git_grep_reads_ignored_files_only_when_told"
+      ],
+      "why": "`git grep --no-index K` reads the git-ignored dotenv file and passes"
+    },
+    {
+      "id": "policy-git-grep-exclude-standard",
+      "file": "scripts/command_policy.py",
+      "find": "    if \"--exclude-standard\" in flags:\n        return False\n",
+      "replace": "    if False:\n        return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_git_grep_reads_ignored_files_only_when_told"
+      ],
+      "why": "`git grep --no-index --exclude-standard K`, which keeps git-ignored files out, is refused"
+    },
+    {
+      "id": "policy-find-exec-reader",
+      "file": "scripts/command_policy.py",
+      "find": "            reads = reads or os.path.basename(cmd).lower() in _FILE_READERS\n",
+      "replace": "            reads = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_fd_handing_files_to_a_reader_are_blocked"
+      ],
+      "why": "`find . -type f -exec cat {} +` prints every file, the dotenv file among them, and passes"
+    },
+    {
+      "id": "policy-find-name-test-narrows",
+      "file": "scripts/command_policy.py",
+      "find": "            (excludes if negate else includes).append(pat)\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_fd_handing_files_to_a_reader_are_blocked"
+      ],
+      "why": "`find . -name '*.py' -exec cat {} +`, kept to Python files, is refused"
+    },
+    {
+      "id": "policy-find-not-name-excludes",
+      "file": "scripts/command_policy.py",
+      "find": "            negate = True\n",
+      "replace": "            negate = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_fd_handing_files_to_a_reader_are_blocked"
+      ],
+      "why": "`find . -not -name '*.py' -exec cat {} +` reads the dotenv file and passes as if kept to Python files"
+    },
+    {
+      "id": "policy-find-and-fd-walks-are-judged",
+      "file": "scripts/command_policy.py",
+      "find": "        walk = _walk_gives_secret_to_reader(cmd, cwd)\n",
+      "replace": "        walk = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_fd_handing_files_to_a_reader_are_blocked"
+      ],
+      "why": "find and fd handing a dotenv file to a reader pass"
+    },
+    {
+      "id": "policy-find-by-full-path",
+      "file": "scripts/command_policy.py",
+      "find": "_WALK_WORD = re.compile(r\"(?<![\\w./+~-])(?:[\\w.+~-]*/+(?!/))*(find|fd|fdfind)(?![\\w.-])\")\n",
+      "replace": "_WALK_WORD = re.compile(r\"(?<![\\w./+~-])(?:[\\w.+~-]*/+)?(find|fd|fdfind)(?![\\w.-])\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_fd_handing_files_to_a_reader_are_blocked",
+        "tests/test_hook_scripts.py::test_walk_commands_are_read_with_the_shells_quoting"
+      ],
+      "why": "`/usr/bin/find . -type f -exec cat {} +` is not seen as a find"
+    },
+    {
+      "id": "policy-walk-commands-are-bounded",
+      "file": "scripts/command_policy.py",
+      "find": "    for m in _WALK_WORD.finditer(cmd):\n        if len(out) >= _TRIES:\n            break\n",
+      "replace": "    for m in _WALK_WORD.finditer(cmd):\n        if False:\n            break\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_walk_commands_are_read_with_the_shells_quoting"
+      ],
+      "why": "a command of 16 KB of `find . ;` is read and parsed once for every find in it"
+    },
+    {
+      "id": "policy-fd-needs-hidden-and-ignored",
+      "file": "scripts/command_policy.py",
+      "find": "    if not (unrestricted or (hidden and (ignore_off or not _in_git_checkout(cwd, seen)))):\n        return False\n",
+      "replace": "    if False:\n        return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_fd_handing_files_to_a_reader_are_blocked"
+      ],
+      "why": "`fd . -x cat` and `fd -H -x cat` in a checkout, which skip the git-ignored dotenv file, are refused"
+    },
+    {
+      "id": "policy-fd-hidden-outside-a-checkout",
+      "file": "scripts/command_policy.py",
+      "find": "    if not (unrestricted or (hidden and (ignore_off or not _in_git_checkout(cwd, seen)))):\n",
+      "replace": "    if not (unrestricted or (hidden and ignore_off)):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_fd_hidden_alone_is_refused_outside_a_checkout"
+      ],
+      "why": "outside a checkout fd obeys no .gitignore, and `fd -H -x cat` reads the dotenv file"
+    },
+    {
+      "id": "policy-fd-extension-narrows",
+      "file": "scripts/command_policy.py",
+      "find": "            if name in (\"-e\", \"--extension\"):\n                return False\n",
+      "replace": "            if False:\n                return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_fd_handing_files_to_a_reader_are_blocked"
+      ],
+      "why": "`fd -HI -e py -x cat`, kept to Python files, is refused"
+    },
+    {
+      "id": "policy-fd-pattern-is-a-regex",
+      "file": "scripts/command_policy.py",
+      "find": "        includes.append(positional[0] if glob else _regex_include(positional[0]))\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_and_fd_handing_files_to_a_reader_are_blocked"
+      ],
+      "why": "`fd -HI py -x cat`, kept to names with `py` in them, is refused"
+    },
+    {
+      "id": "policy-walk-piped-to-an-xargs-reader",
+      "file": "scripts/command_policy.py",
+      "find": "        piped = fed or _xargs_reader_after(cmd, end)\n",
+      "replace": "        piped = fed\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_or_fd_piped_to_an_xargs_reader_is_blocked"
+      ],
+      "why": "`find . -type f | xargs cat` prints every file and passes"
+    },
+    {
+      "id": "policy-xargs-option-values-are-skipped",
+      "file": "scripts/command_policy.py",
+      "find": "                skip = word in _XARGS_VALUE_OPTS\n",
+      "replace": "                skip = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_or_fd_piped_to_an_xargs_reader_is_blocked"
+      ],
+      "why": "`find . -type f | xargs -n 1 head -1` reads `1` as the command and passes"
+    },
+    {
+      "id": "policy-recursive-delete-of-protected-folders",
+      "file": "scripts/command_policy.py",
+      "find": "    if _destroys_project(cmd, cwd):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_delete_of_the_project_history_tests_or_home_is_blocked",
+        "tests/test_hook_scripts.py::test_delete_rules_without_a_working_directory"
+      ],
+      "why": "`rm -rf tests` and `rm -rf .git`, the short way from a failing state to one that reads as passing, pass"
+    },
+    {
+      "id": "policy-delete-every-entry-of-a-test-folder",
+      "file": "scripts/command_policy.py",
+      "find": "    return (folder in protected - {\"/\", home} and complete and bool(visible)\n            and len(hits) == len(visible))\n",
+      "replace": "    return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_delete_of_the_project_history_tests_or_home_is_blocked"
+      ],
+      "why": "`rm -rf tests/*` empties the test folder and passes"
+    },
+    {
+      "id": "policy-delete-of-a-folder-above-the-project",
+      "file": "scripts/command_policy.py",
+      "find": "        if real in protected or (root and (root + os.sep).startswith(real.rstrip(os.sep) + os.sep)):\n",
+      "replace": "        if real in protected:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_delete_of_the_project_history_tests_or_home_is_blocked"
+      ],
+      "why": "`rm -rf ..` from the project deletes it with its parent and passes"
+    },
+    {
+      "id": "policy-delete-cached-only-untracks",
+      "file": "scripts/command_policy.py",
+      "find": "    if not recursive or cached:\n",
+      "replace": "    if not recursive:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_delete_of_the_project_history_tests_or_home_is_blocked"
+      ],
+      "why": "`git rm -r --cached tests`, which leaves the files, is refused"
+    },
+    {
+      "id": "policy-delete-test-folders-where-they-are",
+      "file": "scripts/command_policy.py",
+      "find": "        protected |= {os.path.join(root, d) for d in _TEST_DIRS\n                      if os.path.isdir(os.path.join(root, d))}\n",
+      "replace": "        protected |= set()\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_delete_of_the_project_history_tests_or_home_is_blocked"
+      ],
+      "why": "`rm -rf tests` in the project passes once the folder it runs in is known"
+    },
+    {
+      "id": "policy-delete-reads-whole-variables",
+      "file": "scripts/command_policy.py",
+      "find": "    text = (cmd.replace(\"${HOME}\", \"$HOME\").replace(\"${PWD}\", \"$PWD\")\n            .replace(\"$(pwd)\", \"$PWD\").replace(\"`pwd`\", \"$PWD\"))\n",
+      "replace": "    text = cmd\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_delete_of_the_project_history_tests_or_home_is_blocked",
+        "tests/test_hook_scripts.py::test_delete_rules_without_a_working_directory"
+      ],
+      "why": "`rm -rf ${HOME}` and `rm -rf $(pwd)` are cut apart at the braces and pass"
+    },
+    {
+      "id": "policy-scp-split-does-not-swallow-a-timeout",
+      "file": "scripts/command_policy.py",
+      "find": "    except ValueError:\n        toks = cmd.split()\n",
+      "replace": "    except Exception:\n        toks = cmd.split()\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_scp_parser_does_not_swallow_a_timeout"
+      ],
+      "why": "a timeout raised while the command is split is caught as a parse error, and the policy runs on"
+    },
+    {
+      "id": "policy-heredoc-line-continuation",
+      "file": "scripts/command_policy.py",
+      "find": "    text = text.replace(\"\\\\\\r\\n\", \"\").replace(\"\\\\\\n\", \"\")\n",
+      "replace": "    pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_heredoc_after_a_line_continuation_is_one_line"
+      ],
+      "why": "`python3 \\` then `- <<EOF` on the next line reads the dotenv file and passes"
+    },
+    {
+      "id": "config-validator-judges-under-the-time-limit",
+      "file": "scripts/check_substrate_config.py",
+      "find": "        with deadline():\n            reason = looks_dangerous_command(val, profile)\n",
+      "replace": "        if True:\n            reason = looks_dangerous_command(val, profile)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_config_validator_judges_a_value_under_the_time_limit"
+      ],
+      "why": "a config value the policy cannot judge in time hangs `./manage.sh check`"
+    },
+    {
+      "id": "sandbox-list-has-no-dot-folders",
+      "file": "scripts/sandbox_detect.py",
+      "find": "    r\"(?:(?!\\.{1,2}/)[A-Za-z0-9_.@+][A-Za-z0-9_.@+ -]{0,63}/){0,%d}\\.env(?:\\.[A-Za-z0-9_-]{1,32}){0,3}\"\n",
+      "replace": "    r\"(?:[A-Za-z0-9_.@+][A-Za-z0-9_.@+ -]{0,63}/){0,%d}\\.env(?:\\.[A-Za-z0-9_-]{1,32}){0,3}\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_list_paths_have_no_dot_folders_and_print_four_words_at_most"
+      ],
+      "why": "a path through `..` or `.` is written to the sandbox's read-deny list"
+    },
+    {
+      "id": "sandbox-printed-path-holds-four-words",
+      "file": "scripts/sandbox_detect.py",
+      "find": "    return len(re.findall(r\"[A-Za-z0-9@+]+\", folders)) <= _PRINTED_WORDS\n",
+      "replace": "    return True\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_list_paths_have_no_dot_folders_and_print_four_words_at_most",
+        "tests/test_host_sandbox.py::test_a_sentence_in_a_folder_name_is_written_and_never_printed"
+      ],
+      "why": "folder names of the repository's choosing put a sentence into the doctor's output an agent reads"
+    },
+    {
+      "id": "policy-env-word-after-any-blank",
+      "file": "scripts/command_policy.py",
+      "find": "    r\"(?i)(?:^|[;&|]|\\s)(?:printenv\\b\\s*$|printenv\\b\\s*[|>;&)]|\"\n",
+      "replace": "    r\"(?i)(?:^|[;&|])(?:printenv\\b\\s*$|printenv\\b\\s*[|>;&)]|\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_env_run_by_another_program_is_the_dump"
+      ],
+      "why": "`timeout 5 env`, `watch env` and every other program that runs its last words print the environment and pass"
+    },
+    {
+      "id": "policy-env-word-before-a-separator",
+      "file": "scripts/command_policy.py",
+      "find": "    r\"env\\b\\s*$|env\\b\\s*[|>;&)]|set\\b\\s*[|>])\"\n",
+      "replace": "    r\"env\\b\\s*$|env\\b\\s*[|>]|set\\b\\s*[|>])\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_env_run_by_another_program_is_the_dump"
+      ],
+      "why": "`timeout 5 env; true` and `docker exec app env && true` print the environment and pass"
+    },
+    {
+      "id": "policy-env-word-after-a-name-taker",
+      "file": "scripts/command_policy.py",
+      "find": "        if lead not in _ENV_NAME_TAKERS or any(w in _ENV_HANDS_ON for w in words[1:]):\n            return True\n",
+      "replace": "        return True\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_env_as_an_argument_is_not_the_whole_environment"
+      ],
+      "why": "`cd env`, `mkdir env` and `python3 -m venv env` are refused as a dump of the environment"
+    },
+    {
+      "id": "policy-env-hands-on-words",
+      "file": "scripts/command_policy.py",
+      "find": "        if lead not in _ENV_NAME_TAKERS or any(w in _ENV_HANDS_ON for w in words[1:]):\n",
+      "replace": "        if lead not in _ENV_NAME_TAKERS:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_env_run_by_another_program_is_the_dump"
+      ],
+      "why": "`uv run env` and `conda run -n x env` print the environment and pass as a name"
+    },
+    {
+      "id": "policy-walk-in-text-is-not-a-command",
+      "file": "scripts/command_policy.py",
+      "find": "        if _in_text(ranges, m.start(1)):\n            continue\n",
+      "replace": "        if False:\n            continue\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_walks_in_substitutions_parentheses_and_pipelines",
+        "tests/test_hook_scripts.py::test_walk_commands_are_read_with_the_shells_quoting"
+      ],
+      "why": "a commit message that mentions `find . -exec cat {} +` is refused"
+    },
+    {
+      "id": "policy-delete-in-text-is-not-a-command",
+      "file": "scripts/command_policy.py",
+      "find": "        if _in_text(ranges, m.start()):\n            continue\n",
+      "replace": "        if False:\n            continue\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+      ],
+      "why": "a commit message, a comment or a file body that mentions `rm -rf tests` is refused"
+    },
+    {
+      "id": "policy-heredoc-body-is-text",
+      "file": "scripts/command_policy.py",
+      "find": "                if is_text:\n                    out.append((at, min(end, n)))\n",
+      "replace": "                if False:\n                    out.append((at, min(end, n)))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+      ],
+      "why": "a line of a file written by `cat <<EOF` that reads `rm -rf tests` is refused"
+    },
+    {
+      "id": "policy-heredoc-a-shell-reads-is-code",
+      "file": "scripts/command_policy.py",
+      "find": "                                word not in _SHELL_WORDS and not _INTERP_WORD.fullmatch(word)))\n",
+      "replace": "                                True))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+      ],
+      "why": "`bash <<EOF` with `rm -rf tests` in its body passes as a file's text"
+    },
+    {
+      "id": "policy-delete-after-cd-without-the-folder",
+      "file": "scripts/command_policy.py",
+      "find": "        out.append((words, moved_at is None or moved_at > m.start()))\n",
+      "replace": "        out.append((words, True))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+      ],
+      "why": "`cd build && rm -rf *` is refused as a delete of the project, judged from where it started"
+    },
+    {
+      "id": "policy-delete-brace-lists",
+      "file": "scripts/command_policy.py",
+      "find": "            words.extend(_brace_expansions(a) or [a] if \"{\" in a else [a])\n",
+      "replace": "            words.append(a)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+      ],
+      "why": "`rm -rf {tests,dist}` deletes the test folder and passes"
+    },
+    {
+      "id": "policy-delete-folder-under-the-root",
+      "file": "scripts/command_policy.py",
+      "find": "        if real.count(os.sep) == 1:\n            return True  # a folder right under `/`: /etc, /home, /usr\n",
+      "replace": "        if False:\n            return True  # a folder right under `/`: /etc, /home, /usr\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+      ],
+      "why": "`rm -rf /etc` and `rm -rf /usr/` pass"
+    },
+    {
+      "id": "policy-delete-home-dotfiles",
+      "file": "scripts/command_policy.py",
+      "find": "    if folder == home and any(n.startswith(\".\") for n, _ in hits):\n        return True\n",
+      "replace": "    if False:\n        return True\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+      ],
+      "why": "`rm -rf ~/.s*` deletes the SSH keys and passes"
+    },
+    {
+      "id": "policy-delete-inside-git",
+      "file": "scripts/command_policy.py",
+      "find": "    return \".git\" in norm.split(os.sep) or (tests_by_name and norm in _TEST_DIRS)\n",
+      "replace": "    return os.path.basename(norm) == \".git\" or (tests_by_name and norm in _TEST_DIRS)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+      ],
+      "why": "`rm -rf .git/objects` takes the history and passes"
+    },
+    {
+      "id": "policy-delete-past-the-length-cap",
+      "file": "scripts/command_policy.py",
+      "find": "        if _destroys_project(cmd[_MAX_CMD_LEN - 64:][-_MAX_CMD_LEN:], cwd):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_delete_past_the_length_cap_is_refused"
+      ],
+      "why": "17,000 characters of padding in front of `rm -rf ~` put it past what the guard judges"
+    },
+    {
+      "id": "policy-delete-pwd-prefix",
+      "file": "scripts/command_policy.py",
+      "find": "            if named == var or named.startswith(var + \"/\"):\n",
+      "replace": "            if named == var:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+      ],
+      "why": "`rm -rf $PWD/tests` and `rm -rf $PWD/*` pass"
+    },
+    {
+      "id": "policy-delete-odd-names-do-not-raise",
+      "file": "scripts/command_policy.py",
+      "find": "        except (OSError, ValueError):\n            continue\n        if real in protected or (root",
+      "replace": "        except ZeroDivisionError:\n            continue\n        if real in protected or (root",
+      "tests": [
+        "tests/test_hook_scripts.py::test_odd_names_in_a_delete_do_not_raise"
+      ],
+      "why": "a NUL or a lone surrogate in a delete's path raises in the policy"
+    },
+    {
+      "id": "policy-find-prune-does-not-narrow",
+      "file": "scripts/command_policy.py",
+      "find": "            includes, excludes = [], []\n            break\n",
+      "replace": "            break\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_find_narrows_only_on_a_plain_chain"
+      ],
+      "why": "`find . -name .git -prune -o -type f -exec cat {} +` reads every file and passes as kept to .git"
+    },
+    {
+      "id": "policy-fd-exec-in-a-cluster",
+      "file": "scripts/command_policy.py",
+      "find": "                if ch in \"xX\":\n",
+      "replace": "                if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_fd_exec_flag_in_any_spelling"
+      ],
+      "why": "`fd -HIx cat` prints every file and passes"
+    },
+    {
+      "id": "policy-fd-exec-with-equals",
+      "file": "scripts/command_policy.py",
+      "find": "        elif a.startswith((\"--exec=\", \"--exec-batch=\")):\n            at, runs = k, a.split(\"=\", 1)[1]\n",
+      "replace": "        elif False:\n            at, runs = k, a.split(\"=\", 1)[1]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_fd_exec_flag_in_any_spelling"
+      ],
+      "why": "`fd -HI --exec=cat` prints every file and passes"
+    },
+    {
+      "id": "policy-regex-quantified-group-not-compiled",
+      "file": "scripts/command_policy.py",
+      "find": "    if len(pattern) > 256 or re.search(r\"\\)[*+?{]\", pattern):\n",
+      "replace": "    if len(pattern) > 256:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_regex_with_a_quantified_group_is_not_compiled"
+      ],
+      "why": "`fd -HI '(a+)+b' -x cat` holds the guard for seconds on a long file name"
+    },
+    {
+      "id": "policy-search-tool-help-reads-nothing",
+      "file": "scripts/command_policy.py",
+      "find": "    if any(f in (\"--version\", \"--help\", \"-h\", \"-V\", \"--man\", \"--help-types\", \"--help-colors\")\n           for f in flags):\n        return False\n",
+      "replace": "    if False:\n        return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_search_tools_after_git_options_help_and_extensions"
+      ],
+      "why": "`ack --version` is refused in a project that holds a dotenv file"
+    },
+    {
+      "id": "policy-ugrep-extension-that-reaches-the-file",
+      "file": "scripts/command_policy.py",
+      "find": "    if exts and not set(exts) & {\"env\", \"envrc\", \"local\", \"production\", \"development\", \"staging\",\n",
+      "replace": "    if exts or not set(exts) & {\"env\", \"envrc\", \"local\", \"production\", \"development\", \"staging\",\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_search_tools_after_git_options_help_and_extensions"
+      ],
+      "why": "`ugrep -r. -O env K` reads the dotenv file and passes as kept to an extension"
+    },
+    {
+      "id": "policy-git-grep-after-git-options",
+      "file": "scripts/command_policy.py",
+      "find": "        if not (toks[j].startswith(\"-\") or (j and toks[j - 1] in (\n",
+      "replace": "        if True or not (toks[j].startswith(\"-\") or (j and toks[j - 1] in (\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_search_tools_after_git_options_help_and_extensions"
+      ],
+      "why": "`git -C . grep --no-index K` reads the git-ignored dotenv file and passes"
+    },
+    {
+      "id": "policy-walk-fed-by-a-substitution",
+      "file": "scripts/command_policy.py",
+      "find": "        fed = bool(_SUBSTITUTION_OPEN.search(cmd, max(0, m.start() - 8), m.start()))\n",
+      "replace": "        fed = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_walks_in_substitutions_parentheses_and_pipelines"
+      ],
+      "why": "`cat $(find . -type f)` prints every file and passes"
+    },
+    {
+      "id": "policy-xargs-in-the-same-pipeline",
+      "file": "scripts/command_policy.py",
+      "find": "    for m in _XARGS_AFTER_PIPE.finditer(cmd, start, stop):\n",
+      "replace": "    for m in _XARGS_AFTER_PIPE.finditer(cmd, start):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_walks_in_substitutions_parentheses_and_pipelines"
+      ],
+      "why": "`find . -maxdepth 1 -type d; ls | xargs cat` is refused as a find that reads every file"
+    },
+    {
+      "id": "policy-command-ends-at-a-parenthesis",
+      "file": "scripts/command_policy.py",
+      "find": "        elif c in \"|&;\\n)`\":\n",
+      "replace": "        elif c in \"|&;\\n\":\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_walks_in_substitutions_parentheses_and_pipelines"
+      ],
+      "why": "`(fd -HI -x cat)` reads `cat)` as the command and passes"
+    },
+    {
+      "id": "policy-walk-word-lookbehind-covers-its-folder-step",
+      "file": "scripts/command_policy.py",
+      "find": "_WALK_WORD = re.compile(r\"(?<![\\w./+~-])(?:[\\w.+~-]*/+(?!/))*(find|fd|fdfind)(?![\\w.-])\")\n",
+      "replace": "_WALK_WORD = re.compile(r\"(?<![\\w./-])(?:[\\w.+~-]*/+(?!/))*(find|fd|fdfind)(?![\\w.-])\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_walk_word_is_linear_on_runs_of_its_folder_characters"
+      ],
+      "why": "16,000 characters of `~+/` take the walk rule two seconds"
     }
   ]
 }

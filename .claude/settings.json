@@ -3,6 +3,13 @@
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(!.env.example)",
+      "Read(!.env.sample)",
+      "Read(!.env.template)",
+      "Read(!.env.dist)",
+      "Read(!.env.defaults)",
       "Read(./secrets/**)",
       "Read(./config/credentials.json)",
       "Read(./**/*credential*)",

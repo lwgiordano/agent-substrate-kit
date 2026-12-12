@@ -8,7 +8,7 @@ asserts:
   - scripts/edit_presence.py::SUBSTRATE_EDIT_PRESENCE_MINUTES
   - templates/claude/settings.json.template::edit_presence.py
   - scripts/check_exfil_guard.py::_first("allowUnsandboxedCommands") is False
-last_human_reviewed: 2026-12-11
+last_human_reviewed: 2026-12-12
 covers:
   - manage.sh
   - scripts/_substrate_config.sh

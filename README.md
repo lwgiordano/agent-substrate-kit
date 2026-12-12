@@ -150,9 +150,11 @@ gate.
 
 **Measured behavior, not just pinned code.** `run_substrate_evals.py` runs the
 real validators/hooks against staged adversarial states and scores
-block-rate / false-positive-rate (every malicious task must BLOCK, every benign
-task must be ALLOWED), failing on any slip — turning "it works" from a claim into
-a measured property and a behavioral regression net. In-process tasks run
+block-rate / false-positive-rate. A malicious task should be blocked and a benign
+task allowed. A case the kit is known to miss stays in the suite, is counted in
+the rate and is listed by name in `BENCHMARK.md`; a slip that is not listed fails
+the run. That turns "it works" from a claim into a measured property and a
+behavioral regression net. In-process tasks run
 serially; the heavy subprocess-backed tasks run concurrently (adaptive
 `min(4, cores)` workers, env-tunable per-subprocess cap default 30s), so it
 completes in constrained runtimes and a timeout is a bounded FAILURE, never a
@@ -197,9 +199,14 @@ runtime hook (`command_policy.profile()`) clamps UP to it, so a downgraded
 `SUBSTRATE_PROFILE` can't disable strict-only behavior even before CI runs.
 
 Known limitations, by design:
-- The exfil guard is a **tripwire, not a sandbox** — pattern matching,
-  not shell parsing. It covers the common upload/transfer forms but a
-  determined attacker can mutate command shape. For real **containment**,
+- The exfil guard is a **tripwire, not a sandbox**: pattern matching,
+  not shell parsing. It refuses the listed ways of reading a secret file
+  (`.env`, `.env.<suffix>`, a key file), of printing the whole environment,
+  and the common upload/transfer forms. It does not see a name built when
+  the command runs, or a reader it does not list; `BENCHMARK.md` lists each
+  spelling that still passes. For a shell read on Claude Code the control
+  that holds is the OS sandbox's read-deny list:
+  `./manage.sh enable host-sandbox`. For real **containment**,
   set `SUBSTRATE_SANDBOX=1` (or `bootstrap --profile strict+sandbox`) and run
   agent commands through `scripts/sandbox_exec.sh`, which selects a **backend**
   (`.substrate/sandbox.json`, resolved by `scripts/sandbox_detect.py`,

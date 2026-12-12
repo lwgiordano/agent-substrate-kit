@@ -6,6 +6,7 @@ related_commits:
   - 556bc98 (a read-denied path is refused by name; every spelling is an eval case)
   - db8da8e (a late verdict is a refusal; the dump, Read and sandbox lists reach their siblings)
   - 8d1c116 (the root Read rules are pinned beside the any-depth ones)
+  - e9857be (v3.13.0 rewrote the file-read rules; these fixes were ported onto it)
 gates_added:
   - tests/test_hook_scripts.py::test_guard_hook_refuses_when_the_policy_does_not_answer_in_time
   - tests/test_hook_scripts.py::test_copilot_adapter_denies_when_the_policy_does_not_answer_in_time
@@ -18,6 +19,9 @@ gates_added:
   - tests/test_host_sandbox.py::test_check_and_write_say_when_the_search_was_cut_short
   - tests/test_host_sandbox.py::test_the_shipped_read_rules_deny_a_dotenv_file_in_any_folder
   - tests/test_host_sandbox.py::test_the_sandbox_block_names_each_dotenv_file_the_project_holds
+  - tests/test_hook_scripts.py::test_a_run_of_slashes_where_a_command_starts_is_decided_in_time
+  - tests/test_hook_scripts.py::test_a_run_of_any_one_character_is_decided_in_time
+  - tests/test_hook_scripts.py::test_guard_refuses_a_dump_behind_an_assignment
 ---
 
 # 2026-12-11: a-slow-pattern-outlasts-the-hook
@@ -77,9 +81,9 @@ The fixes:
 - The policy runs under an alarm of its own (`command_policy.deadline`, five
   seconds). When it goes off, the hook exits 2 and the Copilot adapter denies.
   The alarm repeats, so the policy's own `except Exception` cannot swallow it.
-- The sensitive-name pattern, the here-document rule, the two interpreter
-  rules, `git grep` and `find -exec` are decided in one pass. A test compares
-  each with the pattern it replaced on 20,000 strings.
+- The here-document rule, the two interpreter rules, `git grep` and
+  `find -exec` are decided in one pass. A test compares each with the pattern
+  it replaced on 20,000 strings.
 - The first environment rule is kept as it was. Beside it, where a command
   starts, the shell's builtins and `env` with its flags are refused, and
   anywhere `/proc/<pid>/environ`, `ps e` and the interpreters, past the length
@@ -105,23 +109,50 @@ The gates:
 - Every reported dump spelling is an eval task. The six kinds the rules still
   miss are in `KNOWN_NOT_BLOCKED`, and so is a dotenv file created after the
   sandbox's list was written.
-- 63 entries in `tests/guards.json` remove each new check in a copy of the tree
-  and require its test to fail.
+- Entries in `tests/guards.json` remove each new check in a copy of the tree
+  and require its test to fail. With the fix before this one they number 95.
 
 Not fixed: five older upload and archive patterns still cost the square of the
 length. The cap bounds the worst (`http ` repeated) at about a second where it
 was measured, and the alarm covers a slower machine by refusing. One of the
-five lost a `\s*` that cost a second on 16,000 spaces and matched nothing new. The alarm needs `SIGALRM`, so native
-Windows has none. `onFailure: "block"`, which Claude Code documents for a hook
+five lost a `\s*` that cost a second on 16,000 spaces and matched nothing new.
+The alarm needs `SIGALRM`, so native Windows has none. `onFailure: "block"`, which Claude Code documents for a hook
 whose failure should block, is not set: how a version from before the field
 reads it was not tested here.
+
+## What v3.13.0 changed
+
+v3.13.0 was merged while this fix was open and rewrote the file-read rules.
+Its sensitive-name pattern takes 0.03 seconds on the 16,000-character path,
+so the fourth item is that release's fix and the one-pass version written
+here was dropped. It had no time limit and its here-document rule still took
+over 20 seconds on `python << ` repeated, the environment rule still listed
+three commands, and the Read rules and the sandbox list were unchanged. The
+other four fixes were ported onto it as they are described above.
+
+## The same class a third time
+
+An independent read of the ported rules found it again in a pattern this fix
+had added. The folder step in front of `env` and `ps` was
+`(?:[\w.+~-]*/+){0,12}`: a run of slashes splits among twelve steps in millions
+of ways. `echo hi`, a line break and thirty slashes took 11.8 seconds, where
+`main` takes 0.02. The policy's limit refused it, which is a refusal of a
+38-character command, and no limit at all where there is no `SIGALRM`. The two
+`/proc` patterns started at `/+proc` and cost the square of a slash run.
+
+The timing test had repeated the word each rule starts on. It had not repeated
+a separator. Both are tested now: every printable character, 16,000 times, at
+each place a command can start, and the slash runs as the reader sent them.
+The same read sent an assignment in front of the command (`A=1 env -0`), `su
+-c "env"`, jq's `env` as a value, `::ENV` and `%::ENV`; each is refused and is
+an eval case. `ps -ef # list the processes` was refused and runs.
 
 ## Carry-forward rule
 
 A check that runs under someone else's time limit has two questions: what does
 it cost on the worst input of the size it accepts, and what does the caller do
 when the limit is reached. Measure the first with the word each pattern starts
-on, repeated. If the answer to the second is "carry on", the check needs a
+on, repeated, and with each separator repeated. If the answer to the second is "carry on", the check needs a
 limit of its own that refuses.
 
 ## Reproduction
@@ -134,4 +165,5 @@ python3 -c "import sys, time; sys.path.insert(0,'scripts'); import command_polic
 
 prints about 2.9 on the machine that measured. With `'python << '*1600` in
 place of the path it did not return within five minutes. After the fix both
-return in under a tenth of a second.
+return in under a tenth of a second. On `main` at d225d94 (v3.13.0) the first
+returns at once and the second takes over 20 seconds.

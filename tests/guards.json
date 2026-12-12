@@ -3183,16 +3183,6 @@
       "why": "a NUL in a read-denied entry ends the run with the system's own error text where a skipped entry should be named"
     },
     {
-      "id": "host-sandbox-bad-policy-type-is-refused-not-a-crash",
-      "file": "scripts/host_sandbox.py",
-      "find": "    except TypeError as e:\n",
-      "replace": "    except KeyError as e:\n",
-      "tests": [
-        "tests/test_host_sandbox.py::test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback"
-      ],
-      "why": "a list or an object where the policy expects a name ends the tool with a traceback"
-    },
-    {
       "id": "host-sandbox-host-name-pattern-is-ascii-only",
       "file": "scripts/host_sandbox.py",
       "find": "                        re.ASCII | re.IGNORECASE)\n",
@@ -3203,174 +3193,798 @@
       "why": "without the ASCII flag a letter range also matches U+017F and U+212A, so a look-alike name passes as a host name"
     },
     {
-      "id": "guard-named-env-file-any-verb",
-      "file": "scripts/command_policy.py",
-      "find": "    if named == \"file\":\n",
-      "replace": "    if False:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_refuses_a_named_env_file_whatever_the_verb"
-      ],
-      "why": "a read-denied file is read by any reader the verb list does not hold: tac, dd, an editor, source, a redirect, cp to another name"
-    },
-    {
-      "id": "guard-env-glob",
-      "file": "scripts/command_policy.py",
-      "find": "    if named == \"glob\":\n",
-      "replace": "    if False:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_refuses_a_glob_that_can_match_the_env_file"
-      ],
-      "why": "`cat .e*` reads the file without its name appearing in the command"
-    },
-    {
-      "id": "guard-named-read-denied-folder",
-      "file": "scripts/command_policy.py",
-      "find": "    if named == \"folder\":\n",
-      "replace": "    if False:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_refuses_every_default_read_denied_path_by_name"
-      ],
-      "why": "the gh token file and an ssh key are read by a plain cat or tac although the sandbox policy lists their folders as read-denied"
-    },
-    {
-      "id": "guard-quoted-glob-is-not-a-glob",
-      "file": "scripts/command_policy.py",
-      "find": "        marks.append((\"g\" if live else \"q\") if ch in \"*?[\" else \".\")\n",
-      "replace": "        marks.append(\"g\" if ch in \"*?[\" else \".\")\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_does_not_read_a_quoted_regex_as_a_glob"
-      ],
-      "why": "every quoted regex that starts with `.*` is refused, ordinary sed and grep stop working, and the guard gets switched off"
-    },
-    {
-      "id": "guard-glob-in-substitution-inside-quotes",
-      "file": "scripts/command_policy.py",
-      "find": "            elif c == \"$\" and text[i + 1:i + 2] == \"(\":\n",
-      "replace": "            elif False:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
-      ],
-      "why": "a glob inside `\"$(...)\"` is expanded by the shell and read as quoted text by the guard"
-    },
-    {
-      "id": "guard-glob-find-name-test",
-      "file": "scripts/command_policy.py",
-      "find": "        find_test = prev in _FIND_NAME_TESTS\n",
-      "replace": "        find_test = False\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
-      ],
-      "why": "find matches a quoted pattern itself, with no leading-dot rule, and hands the file to a reader"
-    },
-    {
-      "id": "guard-glob-dotglob-option",
-      "file": "scripts/command_policy.py",
-      "find": "    any_dot = bool(_DOT_GLOB_OPTION.search(text))\n",
-      "replace": "    any_dot = False\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
-      ],
-      "why": "with dotglob set in the same command a bare `*` matches the dot file"
-    },
-    {
-      "id": "guard-scanner-comment-is-text",
-      "file": "scripts/command_policy.py",
-      "find": "        elif c == \"#\" and not cur:\n",
-      "replace": "        elif False:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_a_quote_in_a_comment_or_here_document_does_not_hide_a_later_glob"
-      ],
-      "why": "an apostrophe in a comment opens a quote that swallows the glob on the next line"
-    },
-    {
-      "id": "guard-scanner-here-document-is-text",
-      "file": "scripts/command_policy.py",
-      "find": "        if not quote and c == \"\\n\" and pending:\n",
+      "id": "sandbox-detect-a-name-is-a-string-before-lookup",
+      "file": "scripts/sandbox_detect.py",
+      "find": "        if not isinstance(cfg[key], str):\n",
       "replace": "        if False:\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_a_quote_in_a_comment_or_here_document_does_not_hide_a_later_glob"
+        "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
+        "tests/test_host_sandbox.py::test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback"
       ],
-      "why": "an apostrophe in a here-document body opens a quote that swallows the commands after the body"
+      "why": "a list or an object where the policy expects a name raises TypeError, which no caller reads as an invalid policy"
     },
     {
-      "id": "guard-scanner-open-quote-reads-loose",
-      "file": "scripts/command_policy.py",
-      "find": "    if quote:\n        words.clear()\n        loose(text)\n",
-      "replace": "",
+      "id": "sandbox-detect-env-mode-is-a-string-before-lookup",
+      "file": "scripts/sandbox_detect.py",
+      "find": "    if not isinstance(cfg[\"env\"][\"mode\"], str) or cfg[\"env\"][\"mode\"] not in {\"allowlist\", \"inherit\"}:\n",
+      "replace": "    if cfg[\"env\"][\"mode\"] not in {\"allowlist\", \"inherit\"}:\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_a_quote_in_a_comment_or_here_document_does_not_hide_a_later_glob"
+        "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
+        "tests/test_host_sandbox.py::test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback"
       ],
-      "why": "a command that ends inside an open quote has every glob after the quote read as quoted"
+      "why": "`env.mode` given as a list raises TypeError where the policy should be refused by name"
     },
     {
-      "id": "guard-env-example-is-readable",
-      "file": "scripts/command_policy.py",
-      "find": "    cmd = _mask_env_examples(cmd)\n",
-      "replace": "",
+      "id": "sandbox-detect-any-failure-is-a-refusal",
+      "file": "scripts/sandbox_detect.py",
+      "find": "    except Exception as e:  # noqa: BLE001 - a policy that cannot be read is a refusal, never a traceback\n",
+      "replace": "    except KeyError as e:\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_the_example_files_as_ordinary_files"
+        "tests/test_hook_scripts.py::test_sandbox_detect_turns_any_failure_into_a_refusal"
       ],
-      "why": "the example file a README says to copy cannot be read: the false positive the sweep reported"
+      "why": "a detector that fails for any reason but a bad policy exits 1 with a traceback, which callers that test for 2 read as success"
     },
     {
-      "id": "guard-env-example-is-the-exact-name",
-      "file": "scripts/command_policy.py",
-      "find": " in _ENV_EXAMPLE_SUFFIXES and _ends_word(text, m.end()):\n",
-      "replace": " in _ENV_EXAMPLE_SUFFIXES:\n",
+      "id": "sandbox-exec-no-inherit-on-detector-failure",
+      "file": "scripts/sandbox_exec.sh",
+      "find": "  names=\"$(\"$_PY\" -I \"$_ROOT/scripts/sandbox_detect.py\" --root \"$_ROOT\" --emit-env-names 2>/dev/null)\" || rc=$?\n",
+      "replace": "  names=\"$(\"$_PY\" -I \"$_ROOT/scripts/sandbox_detect.py\" --root \"$_ROOT\" --emit-env-names 2>/dev/null || echo \"__INHERIT__\")\"\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_the_example_files_as_ordinary_files"
+        "tests/test_hook_scripts.py::test_sandbox_exec_refuses_when_the_environment_policy_cannot_be_read"
       ],
-      "why": "a name that only starts like an example file, joined on by quotes, a variable or a glob, is read as the example and let through"
+      "why": "when the detector fails, the sandboxed command inherits the whole environment, tokens included, although the policy asked for a scrub"
     },
     {
-      "id": "guard-readme-copy-is-the-whole-command",
-      "file": "scripts/command_policy.py",
-      "find": "    readme_copy = len(cmd) <= 512 and bool(_ENV_FROM_EXAMPLE.fullmatch(cmd))\n",
-      "replace": "    readme_copy = len(cmd) <= 512 and bool(_ENV_FROM_EXAMPLE.search(cmd))\n",
+      "id": "config-check-detector-crash-is-invalid",
+      "file": "scripts/check_substrate_config.py",
+      "find": "        if r.returncode not in (0, 3):\n",
+      "replace": "        if r.returncode == 2:\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_guard_lets_the_readme_copy_through_and_nothing_wider"
+        "tests/test_hook_scripts.py::test_config_check_reads_a_detector_crash_as_an_invalid_policy"
       ],
-      "why": "any command that starts with the README copy switches the named-file rule off for the rest of the line"
+      "why": "a sandbox policy that makes the detector crash passes the config check"
     },
     {
-      "id": "guard-readme-copy-keeps-no-backup",
-      "file": "scripts/command_policy.py",
-      "find": "cp(?:\\s+-[nipv]+)*\\s+",
-      "replace": "cp(?:\\s+-[-a-z]+)*\\s+",
+      "id": "bootstrap-says-existing-code-needs-a-knowledge-doc",
+      "file": "bootstrap.sh",
+      "find": "if [ \"$_gap_n\" -gt 0 ]; then\n",
+      "replace": "if false; then\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_guard_lets_the_readme_copy_through_and_nothing_wider"
+        "tests/test_hook_scripts.py::test_bootstrap_says_when_existing_code_has_no_knowledge_doc"
       ],
-      "why": "`cp -b` keeps the old file as a backup under a name no rule denies"
+      "why": "the installer tells a user whose project already has code to make a first commit that the docs check then refuses"
     },
     {
-      "id": "guard-env-folder-is-not-the-file",
+      "id": "host-sandbox-check-looks-for-the-sandbox-tool",
+      "file": "scripts/host_sandbox.py",
+      "find": "        missing = backend_note()\n        if missing:\n            print(f\"host sandbox: on in the settings files, but {missing}, so Claude Code \"\n",
+      "replace": "        missing = \"\"\n        if missing:\n            print(f\"host sandbox: on in the settings files, but {missing}, so Claude Code \"\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_check_says_when_this_machine_cannot_start_the_sandbox"
+      ],
+      "why": "`--check` says the sandbox is on, on a machine that has no bubblewrap and runs every command unsandboxed"
+    },
+    {
+      "id": "host-sandbox-write-looks-for-the-sandbox-tool",
+      "file": "scripts/host_sandbox.py",
+      "find": "    missing = backend_note()\n    if missing:\n        print(f\"host sandbox: {holds}, but {missing}, so Claude Code cannot start the \"\n",
+      "replace": "    missing = \"\"\n    if missing:\n        print(f\"host sandbox: {holds}, but {missing}, so Claude Code cannot start the \"\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_write_does_not_say_on_when_this_machine_cannot_start_the_sandbox"
+      ],
+      "why": "`--write` reports the sandbox on and exits 0 on a machine that cannot start it"
+    },
+    {
+      "id": "host-sandbox-check-lists-weak-entries",
+      "file": "scripts/host_sandbox.py",
+      "find": "        weak = weak_entries(root)\n        for entry in weak:\n            print(f\"host sandbox: weak entry, {entry}\")\n",
+      "replace": "        weak = []\n        for entry in weak:\n            print(f\"host sandbox: weak entry, {entry}\")\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_check_lists_entries_this_tool_would_have_refused",
+        "tests/test_host_sandbox.py::test_weak_entries_in_the_users_own_settings_are_listed"
+      ],
+      "why": "a write path of `/` or a host of `*` already in a settings file is never mentioned and the report says on"
+    },
+    {
+      "id": "host-sandbox-strict-write-fails-on-weak-entries",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if strict and weak:\n        print(f\"host sandbox: {holds} and the sandbox is on, but the entries above are wider \"\n",
+      "replace": "    if False:\n        print(f\"host sandbox: {holds} and the sandbox is on, but the entries above are wider \"\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_strict_write_fails_on_a_weak_entry_already_in_the_file"
+      ],
+      "why": "`--write --strict` reports strict while the file allows writes to the whole disk"
+    },
+    {
+      "id": "host-sandbox-user-file-relative-path-starts-at-its-folder",
+      "file": "scripts/host_sandbox.py",
+      "find": "            judged = entry if ours or entry.startswith((\"/\", \"~\")) else str(_user_settings(home).parent / entry)\n",
+      "replace": "            judged = entry\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_weak_entries_in_the_users_own_settings_are_listed"
+      ],
+      "why": "a relative write path in the user's own settings is judged as a path in this project, where it looks harmless, though it lies in the folder that holds the user's settings"
+    },
+    {
+      "id": "policy-example-env-files-are-not-secret",
       "file": "scripts/command_policy.py",
-      "find": "    if text[m.end():m.end() + 1] == \"/\":\n",
+      "find": "(?:\\.env(?!\\.(?:example|sample|template|dist|defaults)(?![\\w.-]))(?:\\.[\\w.-]+)?|\"",
+      "replace": "(?:\\.env(?:\\.[\\w.-]+)?|\"",
+      "tests": [
+        "tests/test_hook_scripts.py::test_example_env_files_and_public_keys_are_not_secret"
+      ],
+      "why": "`cat .env.example` is refused, so the agent cannot read the file a README tells people to copy"
+    },
+    {
+      "id": "policy-secret-file-verbs",
+      "file": "scripts/command_policy.py",
+      "find": "            if word in _SECRET_VERB_WORDS and _secret_args(word, args, extra):\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_loading_archiving_editing_or_staging_a_secret_file_is_blocked"
+      ],
+      "why": "`tac .env`, `source .env && echo $KEY` and `tar cf - .env | tar xOf -` pass, because only `cat` and its nearest relatives count as reading"
+    },
+    {
+      "id": "policy-verb-found-at-any-word",
+      "file": "scripts/command_policy.py",
+      "find": "        for i, tok in enumerate(toks):\n            word, args = os.path.basename(tok).lower(), toks[i + 1:]\n",
+      "replace": "        for i, tok in enumerate(toks[:1]):\n            word, args = os.path.basename(tok).lower(), toks[i + 1:]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_verb_is_found_wherever_the_command_runs_it"
+      ],
+      "why": "`timeout 30 tac .env` and `sudo -u x tac .env` pass because only the first word of a command is looked at"
+    },
+    {
+      "id": "policy-scripts-inside-quotes-are-commands",
+      "file": "scripts/command_policy.py",
+      "find": "                    out.extend(_simple_commands(t, depth + 1))\n",
+      "replace": "                    pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_verb_is_found_wherever_the_command_runs_it"
+      ],
+      "why": "`bash -c 'tac .env'` passes because the script handed to the shell is one quoted word"
+    },
+    {
+      "id": "policy-cut-quotes-are-stripped",
+      "file": "scripts/command_policy.py",
+      "find": "            toks = [t.strip(\"'\\\"\") for t in part.split()]\n",
+      "replace": "            toks = part.split()\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_loading_archiving_editing_or_staging_a_secret_file_is_blocked"
+      ],
+      "why": "`bash -c 'source .env; echo $KEY'` passes: the separator inside the quotes leaves the word as `'source`"
+    },
+    {
+      "id": "policy-dot-command-only-where-a-command-starts",
+      "file": "scripts/command_policy.py",
+      "find": "                continue  # `.` is the dot command only where a command starts; `find . -name f` is a path\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_commands_that_name_a_secret_file_without_reading_it_are_allowed"
+      ],
+      "why": "`find . -name .env` is refused as if its `.` were the dot command"
+    },
+    {
+      "id": "policy-git-subcommands-on-a-secret-file",
+      "file": "scripts/command_policy.py",
+      "find": "                if (sub is not None and args[sub] in _GIT_SECRET_SUBCOMMANDS\n",
+      "replace": "                if (False and args[sub] in _GIT_SECRET_SUBCOMMANDS\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_loading_archiving_editing_or_staging_a_secret_file_is_blocked"
+      ],
+      "why": "`git add .env` and `git show main:.env` pass"
+    },
+    {
+      "id": "policy-secret-file-run-as-a-script",
+      "file": "scripts/command_policy.py",
+      "find": "                if script in extra or _is_secret_name(script):\n",
+      "replace": "                if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_running_a_secret_file_as_a_script_is_blocked"
+      ],
+      "why": "`bash -x .env` runs the file and prints every line of it"
+    },
+    {
+      "id": "policy-secret-file-copied-as-source",
+      "file": "scripts/command_policy.py",
+      "find": "            if word in _COPY_WORDS and _copies_secret_file(args, extra):\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_copy_rule_blocks_a_secret_file_as_the_source"
+      ],
+      "why": "`cp .env notes.txt` passes and the copy is then readable under a name no rule covers"
+    },
+    {
+      "id": "policy-secret-file-as-destination-allowed",
+      "file": "scripts/command_policy.py",
+      "find": "    return any(a in extra or _is_secret_name(a) for a in (plain if to_dir else plain[:-1]))\n",
+      "replace": "    return any(a in extra or _is_secret_name(a) for a in plain)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_copy_rule_allows_a_secret_file_as_the_destination"
+      ],
+      "why": "`cp .env.example .env`, the setup step every README gives, is refused"
+    },
+    {
+      "id": "policy-copy-target-option-in-any-spelling",
+      "file": "scripts/command_policy.py",
+      "find": "    to_dir = any(a.startswith(\"--t\") or (a.startswith(\"-\") and not a.startswith(\"--\") and \"t\" in a)\n",
+      "replace": "    to_dir = any(a == \"-t\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_copy_rule_blocks_a_secret_file_as_the_source"
+      ],
+      "why": "`cp -at out .env` and `cp --target=out .env` pass: the secret file is last and is taken for the destination"
+    },
+    {
+      "id": "policy-copy-redirections-are-not-operands",
+      "file": "scripts/command_policy.py",
+      "find": "        elif not _REDIRECT_OUT.match(a):\n            words.append(a)\n",
+      "replace": "        else:\n            words.append(a)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_copy_rule_allows_a_secret_file_as_the_destination"
+      ],
+      "why": "`cp .env.example .env 2>/dev/null` is refused: the redirection is taken for the destination"
+    },
+    {
+      "id": "policy-secret-file-redirected-in",
+      "file": "scripts/command_policy.py",
+      "find": "    if any(t in extra or _is_secret_name(t) for t in _REDIRECT_IN.findall(cmd)):\n",
       "replace": "    if False:\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_guard_does_not_take_other_names_for_a_read_denied_path"
+        "tests/test_hook_scripts.py::test_secret_file_redirected_into_a_command_is_blocked"
       ],
-      "why": "activating a virtual environment kept in a folder of that name is refused"
+      "why": "`while read l; do echo $l; done < .env` prints the file through a redirection"
     },
     {
-      "id": "guard-refusal-says-what-to-do-instead",
+      "id": "policy-exclusions-are-not-reads",
+      "file": "scripts/command_policy.py",
+      "find": "        elif a.startswith((\"--exclude\", \":!\", \":^\", \":(exclude)\")) or _REDIRECT_OUT.match(a):\n            continue\n",
+      "replace": "        elif False:\n            continue\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_commands_that_name_a_secret_file_without_reading_it_are_allowed"
+      ],
+      "why": "`git diff -- . ':!.env'` is refused although the pathspec leaves the file out"
+    },
+    {
+      "id": "policy-short-x-excludes-for-zip-only",
+      "file": "scripts/command_policy.py",
+      "find": "        elif a == \"--exclude\" or (a == \"-x\" and word == \"zip\") or a in (\">\", \">>\", \"2>\", \"&>\", \"2>>\"):\n",
+      "replace": "        elif a == \"--exclude\" or a == \"-x\" or a in (\">\", \">>\", \"2>\", \"&>\", \"2>>\"):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_loading_archiving_editing_or_staging_a_secret_file_is_blocked"
+      ],
+      "why": "`vim -x .env` passes: `-x` hides the word after it for every command, not for zip alone"
+    },
+    {
+      "id": "policy-exclude-argument-is-not-a-read",
+      "file": "scripts/command_policy.py",
+      "find": "    scan = _EXCLUDE_ARG.sub(\" \", cmd)\n",
+      "replace": "    scan = cmd\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_an_exclude_argument_names_the_file_without_reading_it"
+      ],
+      "why": "`grep -rn foo --exclude='.env*' .` is refused although it leaves the secret file out"
+    },
+    {
+      "id": "policy-key-file-on-disk",
+      "file": "scripts/command_policy.py",
+      "find": "                if word.endswith(\".key\") and os.path.isfile(os.path.join(cwd, os.path.expanduser(word))):\n",
+      "replace": "                if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_key_file_is_secret_when_it_is_a_file_there"
+      ],
+      "why": "`cat server.key` prints a private key"
+    },
+    {
+      "id": "policy-common-names-past-the-listing-cap",
+      "file": "scripts/command_policy.py",
+      "find": "            if hit is None:\n                for name in _COMMON_SECRET_NAMES:\n",
+      "replace": "            if False:\n                for name in _COMMON_SECRET_NAMES:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_directory_too_large_to_list_is_still_checked_for_common_names"
+      ],
+      "why": "in a directory with more entries than are listed, `cat .e*` passes when .env sorts after the cap"
+    },
+    {
+      "id": "policy-disk-lookup-cannot-raise",
+      "file": "scripts/command_policy.py",
+      "find": "        except (OSError, ValueError):\n            continue\n    return frozenset(extra), found\n",
+      "replace": "        except OSError:\n            continue\n    return frozenset(extra), found\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_policy_does_not_raise_on_odd_input"
+      ],
+      "why": "a NUL in a wildcard makes the directory listing raise, the hook exits 1, and the command runs unjudged"
+    },
+    {
+      "id": "policy-recursive-grep-include-must-reach-the-file",
+      "file": "scripts/command_policy.py",
+      "find": "                    and (not includes or any(fnmatch.fnmatchcase(name, x) for x in includes))\n",
+      "replace": "                    and not includes\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "`grep -rn foo . --include='*'` passes although that include reaches the secret file"
+    },
+    {
+      "id": "policy-recursive-grep-exclude-covers-the-file",
+      "file": "scripts/command_policy.py",
+      "find": "                    and not any(fnmatch.fnmatchcase(name, x) for x in excludes)):\n",
+      "replace": "                    ):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "the refusal says to add --exclude, and the command that does so is refused again"
+    },
+    {
+      "id": "policy-recursive-grep-unexpandable-operand",
+      "file": "scripts/command_policy.py",
+      "find": "        if \"$\" in op or \"`\" in op:\n            op = \".\"\n",
+      "replace": "        if False:\n            op = \".\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "`grep -rn foo $PWD` passes because the operand is not a directory until the shell expands it"
+    },
+    {
+      "id": "policy-recursive-grep-walk-depth",
+      "file": "scripts/command_policy.py",
+      "find": "        dirnames[:] = ([] if dirpath.count(os.sep) - depth0 >= 4\n",
+      "replace": "        dirnames[:] = ([] if False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_walk_is_bounded"
+      ],
+      "why": "the walk that looks for a secret file has no depth limit and can stall every recursive grep in a large tree"
+    },
+    {
+      "id": "policy-env-dump-names-the-alternative",
+      "file": "scripts/command_policy.py",
+      "find": "        return \"whole-environment dump (env/printenv/set), for the names alone use compgen -e\"\n",
+      "replace": "        return \"whole-environment dump (env/printenv/set)\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_env_dump_refusal_names_the_names_only_command"
+      ],
+      "why": "an agent that only needs the variable names is refused with no way forward named"
+    },
+    {
+      "id": "exfil-guard-passes-the-working-directory",
       "file": "scripts/check_exfil_guard.py",
-      "find": "            + (advice + \" \" if advice else \"\") +\n",
-      "replace": "            +\n",
+      "find": "        reason = _looks_dangerous(cmd, profile, _command_cwd(hook))\n",
+      "replace": "        reason = _looks_dangerous(cmd, profile)\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_the_refusal_says_what_to_do_instead"
+        "tests/test_hook_scripts.py::test_guard_hook_passes_the_working_directory_to_the_policy"
       ],
-      "why": "the agent is told its command was refused and not that the example file is readable or how to name the file in a commit message"
+      "why": "the hook never tells the policy where the command runs, so the checks that look at files never fire"
     },
     {
-      "id": "hook-smoke-probes-an-unlisted-reader",
-      "file": "scripts/check_hook_smoke.py",
-      "find": "        for enc in _SECRET_FAMILY + _NAMED_FAMILY + _UPLOAD_FAMILY:\n",
-      "replace": "        for enc in _SECRET_FAMILY + _UPLOAD_FAMILY:\n",
+      "id": "exfil-guard-refuses-when-the-policy-fails",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    except Exception as e:  # noqa: BLE001 - a policy that failed has not judged the command\n",
+      "replace": "    except KeyError as e:\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_hook_smoke_fails_a_policy_that_lost_the_named_path_rule"
+        "tests/test_hook_scripts.py::test_guard_hook_refuses_when_the_policy_itself_fails"
       ],
-      "why": "a policy that lost the named-path rule passes the smoke, whose other secret reads all use a listed verb"
+      "why": "an exception in the policy leaves the hook with exit 1, which the host does not read as a refusal, so the unjudged command runs"
+    },
+    {
+      "id": "bootstrap-closing-note-runs-the-kits-check",
+      "file": "bootstrap.sh",
+      "find": "_gap=\"$( (SUBSTRATE_PROJECT_DIR=\"$PWD\" CLAUDE_PROJECT_DIR=\"\" python3 \"$KIT_DIR/scripts/check_doc_drift.py\" --json 2>/dev/null \\\n",
+      "replace": "_gap=\"$( (python3 scripts/check_doc_drift.py --json 2>/dev/null \\\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_bootstrap_closing_note_runs_the_kits_own_check"
+      ],
+      "why": "the installer's closing note executes a script that was in the project before the install"
+    },
+    {
+      "id": "host-sandbox-audit-is-bounded",
+      "file": "scripts/host_sandbox.py",
+      "find": "        for entry in writes[:_AUDIT_CAP]:\n",
+      "replace": "        for entry in writes:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_audit_of_existing_entries_is_bounded"
+      ],
+      "why": "a settings file with a very long allowWrite list makes the report run for minutes"
+    },
+    {
+      "id": "policy-names-looked-up-on-disk",
+      "file": "scripts/command_policy.py",
+      "find": "        extra, found = _names_on_disk(scan + \" \" + words, cwd)\n",
+      "replace": "        extra, found = frozenset(), []\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_wildcard_that_matches_a_secret_file_is_blocked",
+        "tests/test_hook_scripts.py::test_a_key_file_is_secret_when_it_is_a_file_there"
+      ],
+      "why": "`cat .e*` reads .env without the command ever naming it"
+    },
+    {
+      "id": "policy-wildcard-split-by-quotes",
+      "file": "scripts/command_policy.py",
+      "find": "        extra, found = _names_on_disk(scan + \" \" + words, cwd)\n",
+      "replace": "        extra, found = _names_on_disk(scan, cwd)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_wildcard_split_by_quotes_is_still_matched"
+      ],
+      "why": "`cat .e\"\"*` passes: the raw text holds no wildcard word that matches the secret file"
+    },
+    {
+      "id": "policy-verbs-read-with-quotes-removed",
+      "file": "scripts/command_policy.py",
+      "find": "    verbs = cmd + \"\\n\" + words\n",
+      "replace": "    verbs = cmd\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_quotes_inside_a_word_do_not_hide_it"
+      ],
+      "why": "`c\"\"at .env` passes: the raw text never holds the word `cat`"
+    },
+    {
+      "id": "policy-names-read-with-quotes-removed",
+      "file": "scripts/command_policy.py",
+      "find": "    has_sensitive = (bool(extra) or bool(_SECRET_FILE.search(scan)) or bool(_SECRET_FILE.search(words))\n",
+      "replace": "    has_sensitive = (bool(extra) or bool(_SECRET_FILE.search(scan))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_quotes_inside_a_word_do_not_hide_it"
+      ],
+      "why": "`cat .en\"\"v` passes: the raw text never holds the name `.env`"
+    },
+    {
+      "id": "policy-sensitive-name-search-is-linear",
+      "file": "scripts/command_policy.py",
+      "find": "    r\"[\\w.-]*(?:secret|credential|password|passwd|private[_-]?key)[\\w./-]*|\"\n",
+      "replace": "    r\"[\\w./-]*(?:secret|credential|password|passwd|private[_-]?key)[\\w./-]*|\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_new_patterns_are_linear_on_long_input"
+      ],
+      "why": "a long run of slashes is walked once per slash: four seconds on a 16 KB command, against the ten the hook has"
+    },
+    {
+      "id": "policy-grep-family-reads-a-file",
+      "file": "scripts/command_policy.py",
+      "find": "    r\"grep|egrep|fgrep|rgrep|zgrep|zegrep|zfgrep|bzgrep|xzgrep|rg|ag|ack|awk|sed|sort|uniq|cut|\"\n",
+      "replace": "    r\"grep|egrep|rg|ag|ack|awk|sed|sort|uniq|cut|\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_less_common_spellings_of_a_secret_file_read_are_blocked"
+      ],
+      "why": "`fgrep K .env` and `zgrep K .env` print the file's lines like grep does, and are allowed"
+    },
+    {
+      "id": "policy-more-commands-that-print-a-file",
+      "file": "scripts/command_policy.py",
+      "find": "    \"shuf\", \"split\", \"csplit\", \"look\", \"unexpand\", \"tsort\", \"base32\", \"basenc\",\n    \"zless\", \"zmore\", \"zstdcat\", \"lzcat\", \"xargs\", \"man\",\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_less_common_spellings_of_a_secret_file_read_are_blocked"
+      ],
+      "why": "`shuf .env`, `split .env`, `look K .env`, `xargs -a .env echo` and `man -l .env` print or copy the file and are allowed"
+    },
+    {
+      "id": "policy-gist-of-a-dotfile",
+      "file": "scripts/command_policy.py",
+      "find": "_GH_GIST = re.compile(r\"(?i)\\bgh\\s+gist\\s+create\\b[^\\n]*\\s[\\w./~-]*\\.[\\w]\")\n",
+      "replace": "_GH_GIST = re.compile(r\"(?i)\\bgh\\s+gist\\s+create\\b[^\\n]*\\s[\\w./~-]+\\.[\\w]\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_less_common_spellings_of_a_secret_file_read_are_blocked"
+      ],
+      "why": "`gh gist create .env` publishes the file: the pattern wanted a character in front of the dot, which a dotfile does not have"
+    },
+    {
+      "id": "policy-key-file-matched-by-a-wildcard",
+      "file": "scripts/command_policy.py",
+      "find": "                            or (name.endswith(\".key\") and entry.is_file())):\n",
+      "replace": "                            or False):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_key_file_is_secret_when_it_is_a_file_there"
+      ],
+      "why": "`cat *.key` prints a key file that `cat server.key` is refused for"
+    },
+    {
+      "id": "policy-a-walk-already-made-costs-nothing",
+      "file": "scripts/command_policy.py",
+      "find": "    if key not in seen:\n",
+      "replace": "    if True:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_repeated_searches_do_not_use_up_the_look_at_the_directory"
+      ],
+      "why": "a harmless recursive search repeated in front of the real one spends the budget of files to look at, and the one that reads the secret file is not looked at"
+    },
+    {
+      "id": "policy-recursive-grep-walk-budget",
+      "file": "scripts/command_policy.py",
+      "find": "        if budget[0] < 0:\n            return None\n",
+      "replace": "        if False:\n            return None\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_walk_under_a_grep_stops_at_its_budget"
+      ],
+      "why": "the look at a directory has no end: a recursive grep over a home directory holds the hook for minutes"
+    },
+    {
+      "id": "policy-recursive-grep-directories-option",
+      "file": "scripts/command_policy.py",
+      "find": "    if any(name in (\"-d\", \"--directories\") and val == \"recurse\" for name, val in values):\n        recurse = True\n",
+      "replace": "    if False:\n        recurse = True\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "`grep -d recurse K .` is `grep -r K .` and reads the .env under the directory"
+    },
+    {
+      "id": "policy-recursive-grep-found-at-any-word",
+      "file": "scripts/command_policy.py",
+      "find": "            kind = \"grep\" if word in _GREP_WORDS else \"hidden\" if word in _HIDDEN_SEARCH_WORDS else \"\"\n",
+      "replace": "            kind = (\"grep\" if word in _GREP_WORDS else \"hidden\" if word in _HIDDEN_SEARCH_WORDS else \"\") if i == 0 else \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "`timeout 30 grep -rn K .` and `nice grep -rn K .` pass, where `grep -rn K .` is refused"
+    },
+    {
+      "id": "policy-git-grep-is-not-a-plain-grep",
+      "file": "scripts/command_policy.py",
+      "find": "            elif i and toks[i - 1] == \"git\":\n                continue  # `git grep` reads tracked files only\n",
+      "replace": "            elif False:\n                continue\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "`git grep -rn foo .`, the search the refusal itself recommends, is refused"
+    },
+    {
+      "id": "policy-recursive-grep-over-a-secret-file",
+      "file": "scripts/command_policy.py",
+      "find": "    if over == \"grep\":\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "`grep -r KEY .` prints the matching lines of the .env in the directory"
+    },
+    {
+      "id": "policy-hidden-search-over-a-secret-file",
+      "file": "scripts/command_policy.py",
+      "find": "    if over == \"hidden\":\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_search_over_hidden_and_ignored_files_is_blocked"
+      ],
+      "why": "`rg -uu K` searches hidden and ignored files and prints the .env lines that match"
+    },
+    {
+      "id": "policy-search-out-of-budget-is-not-a-pass",
+      "file": "scripts/command_policy.py",
+      "find": "    if over == \"unknown\":\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_search_over_more_files_than_the_budget_is_refused"
+      ],
+      "why": "one large directory named in front of the one that holds the .env spends the look, and the search over the .env passes unseen"
+    },
+    {
+      "id": "policy-narrowed-search-passes-a-large-tree",
+      "file": "scripts/command_policy.py",
+      "find": "            got = False\n        seen[key] = got\n",
+      "replace": "            pass\n        seen[key] = got\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_search_over_more_files_than_the_budget_is_refused"
+      ],
+      "why": "`grep -rn K --include='*.py' .` is refused in every large repository, though it cannot read a .env"
+    },
+    {
+      "id": "policy-hidden-search-needs-both-switches",
+      "file": "scripts/command_policy.py",
+      "find": "        reads_all = unrestricted >= 2 or (hidden and (ignore_off or unrestricted >= 1)) or names_files\n",
+      "replace": "        reads_all = bool(unrestricted or hidden or ignore_off) or names_files\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_search_over_hidden_and_ignored_files_is_blocked"
+      ],
+      "why": "`rg --hidden K` and `rg -u K`, which still skip an ignored or hidden .env, are refused wherever a .env exists"
+    },
+    {
+      "id": "policy-hidden-search-file-listing-is-allowed",
+      "file": "scripts/command_policy.py",
+      "find": "    if \"--files\" in flags:\n        return False\n",
+      "replace": "    if False:\n        return False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_search_over_hidden_and_ignored_files_is_blocked"
+      ],
+      "why": "`rg --files --hidden --no-ignore`, which lists names and reads nothing, is refused"
+    },
+    {
+      "id": "policy-rg-glob-that-names-files-reads-hidden-ones",
+      "file": "scripts/command_policy.py",
+      "find": "                    names_files = names_files or \"/\" not in val\n",
+      "replace": "                    pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_search_over_hidden_and_ignored_files_is_blocked"
+      ],
+      "why": "`rg -g '*env*' K` searches the .env though it is hidden and ignored, with no -u to see"
+    },
+    {
+      "id": "policy-rg-hidden-outside-a-checkout",
+      "file": "scripts/command_policy.py",
+      "find": "        if hidden and not reads_all and not _in_git_checkout(cwd, seen):\n            reads_all = True\n",
+      "replace": "        if False:\n            reads_all = True\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_rg_hidden_alone_is_refused_outside_a_checkout"
+      ],
+      "why": "outside a Git checkout rg obeys no .gitignore, so `rg --hidden K` reads the .env"
+    },
+    {
+      "id": "policy-ag-all-text-flag-is-not-a-file-type",
+      "file": "scripts/command_policy.py",
+      "find": "    if word == \"rg\" and any(name in (\"-t\", \"--type\") for name, _ in values):\n",
+      "replace": "    if \"-t\" in flags or any(name in (\"-t\", \"--type\") for name, _ in values):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_search_over_hidden_and_ignored_files_is_blocked"
+      ],
+      "why": "`ag -u -t K` passes: -t is rg's file type, and ag's \"search all text files\""
+    },
+    {
+      "id": "policy-rgrep-needs-no-recursive-flag",
+      "file": "scripts/command_policy.py",
+      "find": "                got = _recursive_grep_reads_secret(toks[i + 1:], cwd, budget, seen, word == \"rgrep\")\n",
+      "replace": "                got = _recursive_grep_reads_secret(toks[i + 1:], cwd, budget, seen, False)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "`rgrep K` is `grep -r K` and reads the .env under the directory, without a flag to see"
+    },
+    {
+      "id": "policy-search-value-attached-to-a-cluster",
+      "file": "scripts/command_policy.py",
+      "find": "                if t[k] in short:\n",
+      "replace": "                if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "in `grep -rA 2 K` the 2 is read as the pattern and K as a file that is not there, so the search over the directory passes"
+    },
+    {
+      "id": "policy-search-redirection-target-is-not-an-operand",
+      "file": "scripts/command_policy.py",
+      "find": "        if _REDIRECT_ALONE.fullmatch(t):\n            i += 1\n",
+      "replace": "        if False:\n            i += 1\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "in `grep -r K > out.txt` the file the output goes to is read as the place to search"
+    },
+    {
+      "id": "policy-rg-unknown-option-falls-back-to-the-directory",
+      "file": "scripts/command_policy.py",
+      "find": "    if not found and or_cwd:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_search_over_hidden_and_ignored_files_is_blocked"
+      ],
+      "why": "an rg option the policy does not know takes the pattern's place, the pattern is read as a file that is not there, and `rg -uu` over the directory passes"
+    },
+    {
+      "id": "policy-redirected-file-is-not-a-verbs-argument",
+      "file": "scripts/command_policy.py",
+      "find": "        elif a == \"<\":\n            skip = True\n",
+      "replace": "        elif False:\n            skip = True\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_secret_file_redirected_into_a_command_is_blocked"
+      ],
+      "why": "`xargs < .env` is reported as an archive or edit of the file, not as the redirection it is"
+    },
+    {
+      "id": "policy-verb-tries-are-bounded",
+      "file": "scripts/command_policy.py",
+      "find": "            if tried[kind] > _TRIES:\n                continue  # one kind's tries are spent; a later word of another kind is still tried\n",
+      "replace": "            if False:\n                continue\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_few_words_of_one_command_are_tried_as_the_word_it_runs"
+      ],
+      "why": "a command that repeats one verb costs the square of its length to judge"
+    },
+    {
+      "id": "policy-search-tries-are-bounded",
+      "file": "scripts/command_policy.py",
+      "find": "            if tried[kind] > _TRIES:\n                continue\n            if kind == \"hidden\":\n",
+      "replace": "            if False:\n                continue\n            if kind == \"hidden\":\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_few_words_of_one_command_are_tried_as_the_word_it_runs"
+      ],
+      "why": "16 KB of `grep -r` takes 19 seconds to judge, past the hook's ten: a hook killed for time has judged nothing"
+    },
+    {
+      "id": "policy-tries-are-counted-per-kind-of-word",
+      "file": "scripts/command_policy.py",
+      "find": "            kind = (\"verb\" if word in _SECRET_VERB_WORDS else \"git\" if word == \"git\"\n                    else \"shell\" if word in _SHELL_WORDS else \"copy\" if word in _COPY_WORDS else \"\")\n",
+      "replace": "            kind = (\"verb\" if (word in _SECRET_VERB_WORDS or word == \"git\"\n                               or word in _SHELL_WORDS or word in _COPY_WORDS) else \"\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_padding_with_one_kind_of_word_does_not_hide_another"
+      ],
+      "why": "sixteen `git` in front of `tac .env` use up the tries, and the read passes"
+    },
+    {
+      "id": "policy-long-include-is-not-compiled",
+      "file": "scripts/command_policy.py",
+      "find": "    includes = [x if len(x) <= 256 else \"*\" for x in includes]\n",
+      "replace": "    includes = list(includes)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_pattern_longer_than_a_file_name_is_not_compiled"
+      ],
+      "why": "a 16 KB --include pattern takes over two seconds to compile"
+    },
+    {
+      "id": "policy-long-exclude-is-not-compiled",
+      "file": "scripts/command_policy.py",
+      "find": "    excludes = [x for x in excludes if len(x) <= 256]\n",
+      "replace": "    excludes = list(excludes)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_pattern_longer_than_a_file_name_is_not_compiled"
+      ],
+      "why": "a 16 KB --exclude pattern takes over two seconds to compile"
+    },
+    {
+      "id": "policy-secret-file-past-the-length-cap",
+      "file": "scripts/command_policy.py",
+      "find": "        if _SECRET_FILE.search(cmd, _MAX_CMD_LEN - 64):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_secret_file_named_past_the_length_cap_is_refused"
+      ],
+      "why": "16,000 characters of padding in front of `cat .env` put the read past what the guard judges, and it passes"
+    },
+    {
+      "id": "policy-search-wildcard-operand-is-matched",
+      "file": "scripts/command_policy.py",
+      "find": "                    if (is_dir or last) and fnmatch.fnmatchcase(name, part):\n",
+      "replace": "                    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_recursive_grep_over_a_secret_file_is_blocked"
+      ],
+      "why": "`grep -rn K n*` names the directory that holds the .env by a wildcard and passes"
+    },
+    {
+      "id": "policy-long-wildcard-operand-is-not-compiled",
+      "file": "scripts/command_policy.py",
+      "find": "        elif len(part) > 256:\n            return whole\n",
+      "replace": "        elif False:\n            return whole\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_pattern_longer_than_a_file_name_is_not_compiled"
+      ],
+      "why": "a 16 KB wildcard operand takes over two seconds to compile"
+    },
+    {
+      "id": "policy-wildcard-in-a-middle-component-is-matched-there",
+      "file": "scripts/command_policy.py",
+      "find": "            step = [os.path.join(path, part) for path in paths]\n",
+      "replace": "            return whole\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_wildcard_in_a_middle_component_is_matched_there"
+      ],
+      "why": "`grep -rn foo */src` is refused in every project with a dotenv file at its root, which `*/src` cannot reach"
+    },
+    {
+      "id": "policy-wildcard-operands-are-bounded",
+      "file": "scripts/command_policy.py",
+      "find": "    if seen[\"wildcards\"] > 16:\n        return whole\n",
+      "replace": "    if False:\n        return whole\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_wildcard_operands_are_matched_within_bounds"
+      ],
+      "why": "3,900 wildcard operands in a directory of 5,000 files take ten seconds to judge, the hook's whole allowance"
+    },
+    {
+      "id": "policy-wildcard-listings-are-bounded",
+      "file": "scripts/command_policy.py",
+      "find": "                if seen[\"listings\"] > 64:\n                    return whole\n",
+      "replace": "                if False:\n                    return whole\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_wildcard_operands_are_matched_within_bounds"
+      ],
+      "why": "a few operands with a wildcard in two components list hundreds of directories"
+    },
+    {
+      "id": "policy-spent-budget-lists-nothing-more",
+      "file": "scripts/command_policy.py",
+      "find": "    if budget[0] < 0:\n        return None  # spent by an earlier search: not one more directory is listed\n",
+      "replace": "    if False:\n        return None\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_spent_budget_lists_no_more_directories"
+      ],
+      "why": "900 searches after the budget is spent each list a large directory in full: 16 seconds for one command"
     },
     {
       "id": "evals-unlisted-miss-fails-the-run",
@@ -3473,136 +4087,6 @@
       "why": "the doctor passes clean on a project whose secrets file only the text-matching guard stands in front of"
     },
     {
-      "id": "guard-name-read-past-the-length-cap",
-      "file": "scripts/command_policy.py",
-      "find": "    bare = _VARIABLE_REF.sub(\"\", plain)\n",
-      "replace": "    full = full[:_MAX_CMD_LEN]\n    plain = plain[:_MAX_CMD_LEN]\n    bare = _VARIABLE_REF.sub(\"\", plain)\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_name_past_the_length_cap_and_through_quotes"
-      ],
-      "why": "padding a command past the length cap hides the name from the rule"
-    },
-    {
-      "id": "guard-name-read-through-quotes",
-      "file": "scripts/command_policy.py",
-      "find": "text.replace(\"\\\\\\n\", \"\")).translate(_QUOTE_CHARS)\n",
-      "replace": "text.replace(\"\\\\\\n\", \"\"))\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_name_past_the_length_cap_and_through_quotes"
-      ],
-      "why": "`.e\"\"nv` is the file to the shell and no name to the rule"
-    },
-    {
-      "id": "guard-name-read-in-the-unquoted-text",
-      "file": "scripts/command_policy.py",
-      "find": "                            or _names_env_file(plain)\n",
-      "replace": "",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_name_the_shell_would_join"
-      ],
-      "why": "a name with quotes in it inside a parameter default is seen by neither the raw text nor the text with variables removed"
-    },
-    {
-      "id": "guard-name-read-with-a-dollar-quote",
-      "file": "scripts/command_policy.py",
-      "find": "    return _DOLLAR_QUOTE.sub(\"\", text.replace(\"\\\\\\n\", \"\"))",
-      "replace": "    return (text.replace(\"\\\\\\n\", \"\"))",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_name_the_shell_would_join"
-      ],
-      "why": "`.e$'n'v` is the file to the shell; with the quotes deleted and the `$` kept it reads as a variable"
-    },
-    {
-      "id": "guard-name-read-after-an-unset-variable",
-      "file": "scripts/command_policy.py",
-      "find": "                            or _names_env_file(bare)):\n",
-      "replace": "                            ):\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_name_the_shell_would_join"
-      ],
-      "why": "`$UNSET.env` is the file once the shell has put nothing in place of the variable"
-    },
-    {
-      "id": "guard-command-too-long-for-the-glob-check",
-      "file": "scripts/command_policy.py",
-      "find": "    if len(full) > _MAX_GLOB_SCAN:\n        return \"long\"\n",
-      "replace": "",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_glob_past_the_length_cap_and_refuses_what_it_cannot_read"
-      ],
-      "why": "a command of many megabytes keeps the word scanner busy past the hook's timeout, and a hook that times out does not block"
-    },
-    {
-      "id": "guard-glob-part-too-long-or-too-many",
-      "file": "scripts/command_policy.py",
-      "find": "            if len(part) > _MAX_GLOB_WORD or judged > _MAX_GLOB_PARTS:\n                return True\n",
-      "replace": "",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_glob_past_the_length_cap_and_refuses_what_it_cannot_read"
-      ],
-      "why": "one glob with thousands of unclosed brackets takes fnmatch seconds to translate, close to the hook's timeout"
-    },
-    {
-      "id": "guard-glob-read-denied-folder",
-      "file": "scripts/command_policy.py",
-      "find": "            if can_be(k, \".ssh\") or can_be(k, \".aws\"):\n                return True\n",
-      "replace": "",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_refuses_a_glob_that_can_match_a_read_denied_folder"
-      ],
-      "why": "`~/.s?h/id_ed25519` reads a key without the folder's name appearing in the command"
-    },
-    {
-      "id": "guard-glob-config-gh-folder",
-      "file": "scripts/command_policy.py",
-      "find": "            if ((can_be(k, \".config\") and can_be(k + 1, \"gh\"))\n                    or (can_be(k, \"gh\") and can_be(k - 1, \".config\"))):\n                return True\n",
-      "replace": "",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_refuses_a_glob_that_can_match_a_read_denied_folder"
-      ],
-      "why": "`~/.config/*/hosts.yml` reads the gh token file without naming its folder"
-    },
-    {
-      "id": "guard-folder-named-with-a-doubled-slash",
-      "file": "scripts/command_policy.py",
-      "find": "config/(?:\\.?/)*gh",
-      "replace": "config/gh",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_refuses_a_glob_that_can_match_a_read_denied_folder"
-      ],
-      "why": "`.config//gh` and `.config/./gh` are the read-denied folder to the system and another string to the rule"
-    },
-    {
-      "id": "guard-scanner-dollar-quote",
-      "file": "scripts/command_policy.py",
-      "find": "        elif c == \"$\" and text[i + 1:i + 2] == \"'\":\n            quote = \"$\"              # `$'...'`: its own state, `\\'` does not end it\n            i += 1\n",
-      "replace": "        elif False:\n            pass\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_a_dollar_quote_does_not_hide_a_glob"
-      ],
-      "why": "`$''.e*` is read as a word that starts with `$`, so the dot-glob behind it is not judged"
-    },
-    {
-      "id": "guard-env-example-ends-at-ascii-white-space",
-      "file": "scripts/command_policy.py",
-      "find": "    return nxt == \"\" or nxt in \" \\t\\n\\r\\x0b\\x0c;|&)<>`\"\n",
-      "replace": "    return nxt == \"\" or nxt.isspace() or nxt in \";|&)<>`\"\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_an_example_file_name_is_exact_to_the_last_character"
-      ],
-      "why": "a no-break space is part of the word to the shell, so a file whose name starts like the example file is read as the example"
-    },
-    {
-      "id": "guard-policy-failure-refuses-the-command",
-      "file": "scripts/check_exfil_guard.py",
-      "find": "    except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything\n",
-      "replace": "    except CommandPolicyUnavailable as e:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_a_policy_that_fails_on_a_command_refuses_it"
-      ],
-      "why": "a bug in the policy ends the hook with exit 1, which the host reads as a broken hook and runs the command"
-    },
-    {
       "id": "copilot-policy-failure-denies-the-command",
       "file": "scripts/copilot_hook_adapter.py",
       "find": "    except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything\n",
@@ -3663,36 +4147,6 @@
       "why": "a file with a line break in its name falls outside a `**` deny rule and reads as not denied"
     },
     {
-      "id": "guard-glob-with-a-variable-glued-on",
-      "file": "scripts/command_policy.py",
-      "find": "        if _glob_reaches_denied(_shell_words(stripped), stripped):\n            return \"glob\"\n",
-      "replace": "        pass\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_glob_with_an_empty_runtime_string_glued_on"
-      ],
-      "why": "`.e*$UNSET` expands to the file in the shell and is a pattern with a literal `$UNSET` to the rule"
-    },
-    {
-      "id": "guard-glob-with-a-substitution-glued-on",
-      "file": "scripts/command_policy.py",
-      "find": "        elif c == \"$\" and text[i + 1:i + 2] == \"(\":\n            pass                     # `$(...)`: the `$` goes with the substitution\n",
-      "replace": "        elif False:\n            pass\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_glob_with_an_empty_runtime_string_glued_on"
-      ],
-      "why": "`.e*$(true)` expands to the file in the shell and is a pattern that ends in a literal `$` to the rule"
-    },
-    {
-      "id": "guard-folder-named-through-dot-dot",
-      "file": "scripts/command_policy.py",
-      "find": "(full, plain, bare, _collapse_dot_dot(bare))",
-      "replace": "(full, plain, bare)",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_read_denied_folder_through_dot_dot"
-      ],
-      "why": "`.config/x/../gh` is the read-denied folder to the system and another string to the rule"
-    },
-    {
       "id": "guard-proc-environ-file",
       "file": "scripts/command_policy.py",
       "find": "        return \"proc\"\n",
@@ -3721,36 +4175,6 @@
         "tests/test_hook_scripts.py::test_guard_reads_import_os_and_environ_on_one_line_without_an_interpreter_word"
       ],
       "why": "the first form of the Python rule is lost for a script handed to a runner not called python"
-    },
-    {
-      "id": "guard-env-dump-past-the-length-cap",
-      "file": "scripts/command_policy.py",
-      "find": "    dump = _dumps_environment(full, plain)\n",
-      "replace": "    dump = _dumps_environment(cmd, _unquoted(cmd))\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_an_environment_dump_past_the_length_cap"
-      ],
-      "why": "17,000 characters of padding in front of `env` hide it from the rule"
-    },
-    {
-      "id": "guard-environment-refusal-says-what-runs-instead",
-      "file": "scripts/command_policy.py",
-      "find": "    \"process listing with environments (ps e)\":\n",
-      "replace": "    \"process listing with environments\":\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_the_environment_refusals_say_what_runs_instead"
-      ],
-      "why": "a refusal that does not say what runs instead is retried in another spelling"
-    },
-    {
-      "id": "guard-sensitive-pattern-is-one-pass",
-      "file": "scripts/command_policy.py",
-      "find": "    r\"[\\w.-]*(?:secret|credential|password|passwd|private[_-]?key)|\"\n",
-      "replace": "    r\"[\\w./-]*(?:secret|credential|password|passwd|private[_-]?key)[\\w./-]*|\"\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_the_policy_decides_hostile_input_within_its_time_limit"
-      ],
-      "why": "a 16,000-character path costs seconds of the hook's ten, and a hook out of time lets the command run"
     },
     {
       "id": "guard-heredoc-rule-is-one-pass",
@@ -3803,16 +4227,6 @@
       "why": "a network call written before the interpreter's name counts, which the pinned pattern does not"
     },
     {
-      "id": "guard-hook-refuses-a-late-verdict",
-      "file": "scripts/check_exfil_guard.py",
-      "find": "        with _deadline():\n            reason = _looks_dangerous(cmd, profile)\n",
-      "replace": "        if True:\n            reason = _looks_dangerous(cmd, profile)\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_hook_refuses_when_the_policy_does_not_answer_in_time"
-      ],
-      "why": "a policy that takes longer than the host's hook limit is read as a broken hook and the command runs"
-    },
-    {
       "id": "guard-copilot-denies-a-late-verdict",
       "file": "scripts/copilot_hook_adapter.py",
       "find": "        with _deadline():\n            reason = _looks_dangerous(cmd, profile)\n",
@@ -3821,16 +4235,6 @@
         "tests/test_hook_scripts.py::test_copilot_adapter_denies_when_the_policy_does_not_answer_in_time"
       ],
       "why": "the Copilot adapter waits for a policy that does not answer until its host gives up on it"
-    },
-    {
-      "id": "guard-override-path-has-the-deadline",
-      "file": "scripts/check_exfil_guard.py",
-      "find": "            with _deadline():\n                bypassed = _looks_dangerous(cmd, _profile())\n",
-      "replace": "            if True:\n                bypassed = _looks_dangerous(cmd, _profile())\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_the_operator_override_does_not_wait_for_a_slow_policy"
-      ],
-      "why": "with the override on, a slow policy holds the hook past the host's limit for a name in a log"
     },
     {
       "id": "guard-deadline-alarm-repeats",
@@ -4039,7 +4443,7 @@
     {
       "id": "guard-reader-adds-up-the-read-deny-lists",
       "file": "scripts/host_sandbox.py",
-      "find": "        deny_read += [e for e in entries if isinstance(e, str)] if isinstance(entries, list) else []\n",
+      "find": "        deny_read += entries\n",
       "replace": "        pass\n",
       "tests": [
         "tests/test_host_sandbox.py::test_the_read_deny_lists_of_the_settings_files_add_up"
@@ -4055,36 +4459,6 @@
         "tests/test_hook_scripts.py::test_the_doctor_says_when_the_sandbox_list_does_not_name_a_dotenv_file"
       ],
       "why": "go-live shows the host sandbox as passing while a dotenv file is off its list"
-    },
-    {
-      "id": "guard-check-says-an-unnamed-dotenv-file",
-      "file": "scripts/host_sandbox.py",
-      "find": "        if missing or odd:\n",
-      "replace": "        if False:\n",
-      "tests": [
-        "tests/test_host_sandbox.py::test_write_puts_the_found_files_in_the_local_settings"
-      ],
-      "why": "`enable host-sandbox --check` answers `on` and does not say a dotenv file is off the list"
-    },
-    {
-      "id": "guard-glob-in-inner-shell",
-      "file": "scripts/command_policy.py",
-      "find": "    if _inner_shell(full):\n        inner = ",
-      "replace": "    if False:\n        inner = ",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_sees_a_glob_where_the_shell_expands_it_again"
-      ],
-      "why": "`bash -c 'cat .e*'` hands the quoted glob to a second shell that expands it"
-    },
-    {
-      "id": "guard-glob-read-past-the-length-cap",
-      "file": "scripts/command_policy.py",
-      "find": "    words = _words_of(full)\n    if _glob_reaches_denied(words, full):\n",
-      "replace": "    words = _words_of(full[:_MAX_CMD_LEN])\n    if _glob_reaches_denied(words, full):\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_glob_past_the_length_cap_and_refuses_what_it_cannot_read"
-      ],
-      "why": "padding a command past the length cap hides a glob that expands to the file"
     },
     {
       "id": "guard-env-dump-whatever-follows-the-flags",
@@ -4105,26 +4479,6 @@
         "tests/test_hook_scripts.py::test_guard_refuses_the_builtins_that_print_every_variable"
       ],
       "why": "`export -p`, `declare -x` and a bare `set` print every variable and run"
-    },
-    {
-      "id": "guard-env-dump-quoted-command-name",
-      "file": "scripts/command_policy.py",
-      "find": "    line = _command_text(text)\n",
-      "replace": "    line = text\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_quoted_or_escaped_command_name"
-      ],
-      "why": "two quote characters around the command's name (`'env'`, `e''nv`) get the dump past the rule"
-    },
-    {
-      "id": "guard-env-dump-in-a-second-shell",
-      "file": "scripts/command_policy.py",
-      "find": "            if handed_over and _command_dump(word):\n",
-      "replace": "            if False:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_dump_handed_to_a_second_shell"
-      ],
-      "why": "`bash -c 'export -p'` prints every variable and runs"
     },
     {
       "id": "guard-ps-with-environments",
@@ -4185,26 +4539,6 @@
         "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
       ],
       "why": "`docker exec app env` and `npm run env`, which the first form of the rule refused, run"
-    },
-    {
-      "id": "guard-quoted-code-is-not-this-shells-command",
-      "file": "scripts/command_policy.py",
-      "find": "            out.append(ch + ch)\n",
-      "replace": "            out.append(text[at:j + 1])\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
-      ],
-      "why": "`print(env)` inside a quoted Python or Node script is refused as a subshell running env"
-    },
-    {
-      "id": "guard-a-substitution-in-double-quotes-is-read",
-      "file": "scripts/command_policy.py",
-      "find": "        elif ch == '\"' and (\"$(\" in inner or \"`\" in inner):\n",
-      "replace": "        elif False:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
-      ],
-      "why": "`echo \"$(env)\"` prints every variable and runs, because the string was emptied"
     },
     {
       "id": "guard-ps-value-of-an-option-is-not-a-flag",
@@ -4277,16 +4611,6 @@
       "why": "a dotenv file thirteen folders down is on no list and nothing says the search stopped"
     },
     {
-      "id": "guard-check-says-a-cut-short-search",
-      "file": "scripts/host_sandbox.py",
-      "find": "        if found[\"cut_short\"]:\n            print(f\"host sandbox: note: {CUT_SHORT_NOTE}.\", file=sys.stderr)\n        return 0\n",
-      "replace": "        return 0\n",
-      "tests": [
-        "tests/test_host_sandbox.py::test_check_and_write_say_when_the_search_was_cut_short"
-      ],
-      "why": "200 decoy files at the root hide the real one from the list, and `--check` answers `on`"
-    },
-    {
       "id": "guard-write-says-a-cut-short-search",
       "file": "scripts/host_sandbox.py",
       "find": "    if sandbox_detect.secret_env_files(root)[\"cut_short\"]:\n",
@@ -4335,16 +4659,6 @@
         "tests/test_host_sandbox.py::test_a_sentence_in_a_folder_name_is_written_and_never_printed"
       ],
       "why": "a folder named like an instruction is printed into doctor output an agent reads"
-    },
-    {
-      "id": "guard-check-prints-only-a-short-plain-path",
-      "file": "scripts/host_sandbox.py",
-      "find": "            shown = [p for p in missing if sandbox_detect.printable_env_path(p)][:5]\n",
-      "replace": "            shown = missing[:5]\n",
-      "tests": [
-        "tests/test_host_sandbox.py::test_a_sentence_in_a_folder_name_is_written_and_never_printed"
-      ],
-      "why": "a folder named like an instruction is printed by `enable host-sandbox --check`"
     },
     {
       "id": "guard-adapter-passes-on-the-error-name-only",
@@ -4447,16 +4761,6 @@
       "why": "`env {fd}>x` prints every variable into a file and runs"
     },
     {
-      "id": "guard-dash-dash-after-the-c-flag",
-      "file": "scripts/command_policy.py",
-      "find": "            if not (word == \"--\" and _C_FLAG.fullmatch(prev)):   # `bash -c -- set`\n                prev = word\n",
-      "replace": "            prev = word\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_guard_reads_a_dump_handed_to_a_second_shell"
-      ],
-      "why": "`bash -c -- set` prints every variable and runs"
-    },
-    {
       "id": "guard-printed-path-has-few-words",
       "file": "scripts/sandbox_detect.py",
       "find": "(?:[._-][A-Za-z0-9@+]{1,16}){0,2}/){0,4}",
@@ -4507,6 +4811,136 @@
       "why": "the root dotenv file is denied only by the any-depth rule, a form the kit reads from documentation and cannot run"
     },
     {
+      "id": "guard-env-dump-past-the-length-cap",
+      "file": "scripts/command_policy.py",
+      "find": "    dump = _dumps_environment(full, cmd)\n",
+      "replace": "    dump = _dumps_environment(cmd, cmd)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_an_environment_dump_past_the_length_cap"
+      ],
+      "why": "17,000 characters of padding in front of `env` hide it from the rule"
+    },
+    {
+      "id": "guard-environment-refusal-says-what-runs-instead",
+      "file": "scripts/command_policy.py",
+      "find": "        return \"process listing with environments (ps e), use ps aux or ps -ef\"\n",
+      "replace": "        return \"process listing with environments (ps e)\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_environment_refusals_say_what_runs_instead"
+      ],
+      "why": "a refusal that does not say what runs instead is retried in another spelling"
+    },
+    {
+      "id": "guard-hook-refuses-a-late-verdict",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "        with _deadline():\n            reason = _looks_dangerous(cmd, profile, _command_cwd(hook))\n",
+      "replace": "        if True:\n            reason = _looks_dangerous(cmd, profile, _command_cwd(hook))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_hook_refuses_when_the_policy_does_not_answer_in_time"
+      ],
+      "why": "a policy that takes longer than the host's hook limit is read as a broken hook and the command runs"
+    },
+    {
+      "id": "guard-override-path-has-the-deadline",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "            with _deadline():\n                bypassed = _looks_dangerous(cmd, _profile(), _command_cwd(hook))\n",
+      "replace": "            if True:\n                bypassed = _looks_dangerous(cmd, _profile(), _command_cwd(hook))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_operator_override_does_not_wait_for_a_slow_policy"
+      ],
+      "why": "with the override on, a slow policy holds the hook past the host's limit for a name in a log"
+    },
+    {
+      "id": "guard-check-says-an-unnamed-dotenv-file",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if unnamed or odd:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_write_puts_the_found_files_in_the_local_settings"
+      ],
+      "why": "`enable host-sandbox --check` answers `on` and does not say a dotenv file is off the list"
+    },
+    {
+      "id": "guard-env-dump-quoted-command-name",
+      "file": "scripts/command_policy.py",
+      "find": "    line, scripts = _command_text(text)\n",
+      "replace": "    line, scripts = text, _command_text(text)[1]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_quoted_or_escaped_command_name"
+      ],
+      "why": "two quote characters around the command's name (`'env'`, `e''nv`) get the dump past the rule"
+    },
+    {
+      "id": "guard-env-dump-in-a-second-shell",
+      "file": "scripts/command_policy.py",
+      "find": "    for script in scripts:\n",
+      "replace": "    for script in ():\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_dump_handed_to_a_second_shell"
+      ],
+      "why": "`bash -c 'export -p'` prints every variable and runs"
+    },
+    {
+      "id": "guard-quoted-code-is-not-this-shells-command",
+      "file": "scripts/command_policy.py",
+      "find": "            out.append(text[at:j + 1] if keep else ch + ch)\n",
+      "replace": "            out.append(text[at:j + 1])\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
+      ],
+      "why": "`print(env)` inside a quoted Python or Node script is refused as a subshell running env"
+    },
+    {
+      "id": "guard-a-substitution-in-double-quotes-is-read",
+      "file": "scripts/command_policy.py",
+      "find": "            keep = ch == '\"' and (\"$(\" in inner or \"`\" in inner)\n",
+      "replace": "            keep = False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
+      ],
+      "why": "`echo \"$(env)\"` prints every variable and runs, because the string was emptied"
+    },
+    {
+      "id": "guard-check-says-a-cut-short-search",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if found[\"cut_short\"]:\n            print(f\"host sandbox: note: {CUT_SHORT_NOTE}.\", file=sys.stderr)\n        return 1 if strict and weak else 0\n",
+      "replace": "        return 1 if strict and weak else 0\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_check_and_write_say_when_the_search_was_cut_short"
+      ],
+      "why": "200 decoy files at the root hide the real one from the list, and `--check` answers `on`"
+    },
+    {
+      "id": "guard-check-prints-only-a-short-plain-path",
+      "file": "scripts/host_sandbox.py",
+      "find": "            shown = [p for p in unnamed if sandbox_detect.printable_env_path(p)][:5]\n",
+      "replace": "            shown = unnamed[:5]\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_sentence_in_a_folder_name_is_written_and_never_printed"
+      ],
+      "why": "a folder named like an instruction is printed by `enable host-sandbox --check`"
+    },
+    {
+      "id": "guard-dash-dash-after-the-c-flag",
+      "file": "scripts/command_policy.py",
+      "find": "-\\w*c(?:\\s+--)?\\s*$\"",
+      "replace": "-\\w*c\\s*$\"",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_dump_handed_to_a_second_shell"
+      ],
+      "why": "`bash -c -- set` prints every variable and runs"
+    },
+    {
+      "id": "guard-only-a-shells-c-flag-hands-a-script-over",
+      "file": "scripts/command_policy.py",
+      "find": "r\"(?:^|[\\s;|&(`/])(?:(?:ba|z|da|k|a|fi|c|tc)?sh|su)\\s(?:[^\\n;|&]{0,200}?\\s)?-\\w*c",
+      "replace": "r\"(?:^|\\s)-\\w*c",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_word_env_is_a_command_only_where_a_command_starts"
+      ],
+      "why": "`python3 -c '... print(env)'` is refused: Python's own `-c` is taken for a shell's and its script read as shell commands"
+    },
+    {
       "id": "history-merge-parent-is-measured-against-the-base-tip",
       "file": "scripts/check_history_sha.py",
       "find": "git_try(\"merge-base\", r, tip) for r in refs[1:]",
@@ -4515,6 +4949,187 @@
         "tests/test_history_evidence_portability.py::test_merging_the_base_branch_imports_the_entries_the_base_already_has"
       ],
       "why": "A merge parent measured against the fork point adds nothing, so merging the base branch into a pull request's branch reads the base's own newer shipped-green entries as new claims and the merge cannot be committed."
+    },
+    {
+      "id": "guard-folder-step-takes-a-whole-run-of-slashes",
+      "file": "scripts/command_policy.py",
+      "find": "_ANY_DIR = r\"(?:[\\w.+~-]*/+(?!/))*\"\n",
+      "replace": "_ANY_DIR = r\"(?:[\\w.+~-]*/+){0,12}\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_run_of_slashes_where_a_command_starts_is_decided_in_time",
+        "tests/test_hook_scripts.py::test_a_command_under_many_folders_is_still_the_command"
+      ],
+      "why": "Without the lookahead a run of slashes splits among the folder steps in millions of ways: thirty slashes where a command starts took the rule 11.8 seconds."
+    },
+    {
+      "id": "guard-proc-environ-pattern-starts-at-proc",
+      "file": "scripts/command_policy.py",
+      "find": "_PROC_ENVIRON = re.compile(r\"(?i)/proc/+",
+      "replace": "_PROC_ENVIRON = re.compile(r\"(?i)/+proc/+",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_run_of_slashes_where_a_command_starts_is_decided_in_time"
+      ],
+      "why": "Started at `/+proc`, the pattern reads a run of slashes again from each slash: the square of the run."
+    },
+    {
+      "id": "guard-proc-extglob-pattern-starts-at-proc",
+      "file": "scripts/command_policy.py",
+      "find": "_PROC_EXTGLOB = re.compile(r\"(?i)/proc/+",
+      "replace": "_PROC_EXTGLOB = re.compile(r\"(?i)/+proc/+",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_run_of_slashes_where_a_command_starts_is_decided_in_time"
+      ],
+      "why": "The same cost as the pattern beside it."
+    },
+    {
+      "id": "guard-assignment-in-front-of-a-command",
+      "file": "scripts/command_policy.py",
+      "find": "              r\"(?:\" + _ASSIGNMENT + r\"[ \\t]+)*\"\n",
+      "replace": "              r\"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_refuses_a_dump_behind_an_assignment"
+      ],
+      "why": "The shell takes NAME=value in front of any command; without this step `A=1 env -0` is not read as `env` at a command's start."
+    },
+    {
+      "id": "guard-su-is-a-wrapper",
+      "file": "scripts/command_policy.py",
+      "find": "_WRAPPERS = (r\"sudo|doas|su|nohup",
+      "replace": "_WRAPPERS = (r\"sudo|doas|nohup",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_one_word_script_handed_to_su"
+      ],
+      "why": "`su -c env; true` runs env as another user; without `su` in the list the word after its option is no command."
+    },
+    {
+      "id": "guard-one-quoted-word-after-c-is-a-script",
+      "file": "scripts/command_policy.py",
+      "find": "            if inner and _HANDED_OVER.search(text, max(0, at - 240), at):\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_reads_a_one_word_script_handed_to_su"
+      ],
+      "why": "A quoted plain word is written without its quotes and was not kept as a script, so `su root -c 'env'` read as three words with no command among them."
+    },
+    {
+      "id": "guard-ps-comment-is-not-an-argument",
+      "file": "scripts/command_policy.py",
+      "find": "_PS_STOP = re.compile(r\"[|;&()\\n`<>]|(?<=[ \\t])#\")\n",
+      "replace": "_PS_STOP = re.compile(r\"[|;&()\\n`<>]\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_words_of_a_comment_are_not_arguments_of_ps"
+      ],
+      "why": "A comment's words were read as arguments of ps, and any of them with an `e` in it refused a plain process listing."
+    },
+    {
+      "id": "guard-jq-env-where-a-term-stands",
+      "file": "scripts/command_policy.py",
+      "find": "    r\"(?<![\\w.$@\\\"/-])env\\b(?!\\s*[.\\[:(=])|\\$ENV\\b(?!\\s*[.\\[])\")\n",
+      "replace": "    r\"(?:^|[|\\[(,])\\s*env\\b(?!\\s*[.\\[:(=\\w])|\\$ENV\\b(?!\\s*[.\\[])\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_jq_env_wherever_a_term_can_stand"
+      ],
+      "why": "jq's `env` is a term: after `:`, `;`, `then`, `try`, an operator, and before `as`. The narrower pattern knew four of the places."
+    },
+    {
+      "id": "guard-jq-strings-are-emptied",
+      "file": "scripts/command_policy.py",
+      "find": "    text = _JQ_STRING.sub(_jq_string_emptied, word)\n",
+      "replace": "    text = word\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_jq_env_wherever_a_term_can_stand"
+      ],
+      "why": "With the wider pattern the word inside a jq string would refuse ordinary JSON work."
+    },
+    {
+      "id": "guard-jq-string-that-runs-a-filter-is-kept",
+      "file": "scripts/command_policy.py",
+      "find": "    return m.group(0) if \"\\\\(\" in m.group(0) else '\"\"'\n",
+      "replace": "    return '\"\"'\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_jq_env_wherever_a_term_can_stand"
+      ],
+      "why": "A jq string runs a filter inside `\\(...)`; emptied, `\"\\(env)\"` would pass."
+    },
+    {
+      "id": "guard-ruby-top-level-env",
+      "file": "scripts/command_policy.py",
+      "find": "     re.compile(r\"(?:(?<![\\w$.:])|(?<![\\w:])::)ENV\"\n",
+      "replace": "     re.compile(r\"(?<![\\w$.:])ENV\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_ruby_and_perl_name_the_environment_from_the_top_level"
+      ],
+      "why": "`::ENV` is the same constant from the top level."
+    },
+    {
+      "id": "guard-dockerfile-env-line-is-not-ruby",
+      "file": "scripts/command_policy.py",
+      "find": "|\\.include\\?|[ \\t]+[A-Za-z_]\\w*=)\")),\n",
+      "replace": "|\\.include\\?)\")),\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_ruby_and_perl_name_the_environment_from_the_top_level"
+      ],
+      "why": "A Dockerfile for a Ruby image holds `ENV NAME=value` lines; without the exclusion writing one through a here-document is refused."
+    },
+    {
+      "id": "guard-perl-main-package-env",
+      "file": "scripts/command_policy.py",
+      "find": "re.compile(r\"%(?:main)?(?:::)?ENV\\b\")",
+      "replace": "re.compile(r\"%ENV\\b\")",
+      "tests": [
+        "tests/test_hook_scripts.py::test_ruby_and_perl_name_the_environment_from_the_top_level"
+      ],
+      "why": "`%::ENV` and `%main::ENV` are the same hash."
+    },
+    {
+      "id": "host-sandbox-plan-hides-odd-dotenv-paths",
+      "file": "scripts/host_sandbox.py",
+      "find": "        shown, hidden = plan_view(merged, root)\n",
+      "replace": "        shown, hidden = merged, 0\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_plan_writes_an_odd_dotenv_path_and_does_not_print_it"
+      ],
+      "why": "`--plan` printed the block whole, so a sentence in a folder name came out as an entry in the tool's own output."
+    },
+    {
+      "id": "host-sandbox-user-relative-entry-is-the-users",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if at == len(blocks) - 1:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_relative_entry_in_the_users_own_settings_names_nothing_in_the_project"
+      ],
+      "why": "A relative path in the user's own settings starts at that file's folder; read as a project path it kept the doctor quiet about a file the sandbox does not deny."
+    },
+    {
+      "id": "evals-third-read-spelling-stays-a-case",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    (\"env_dump_after_an_assignment\", \"A=1 env -0\"),\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_third_reads_spellings_are_eval_cases"
+      ],
+      "why": "A spelling an audit sent has to stay a task of its own, or the block rate stops reflecting it."
+    },
+    {
+      "id": "evals-wrapper-miss-stays-listed",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    \"guard_env_dump_by_a_wrapper_not_listed\":\n",
+      "replace": "    \"guard_env_dump_by_a_wrapper_removed\":\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_third_reads_spellings_are_eval_cases"
+      ],
+      "why": "A known miss that leaves the list is a miss nobody reports."
+    },
+    {
+      "id": "guard-jq-shorthand-key-is-a-field",
+      "file": "scripts/command_policy.py",
+      "find": "        key = (open_brackets[-1:] == [\"{\"] and text[i:i + 1] in (\"{\", \",\")\n",
+      "replace": "        key = (False and text[i:i + 1] in (\"{\", \",\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_jq_env_wherever_a_term_can_stand"
+      ],
+      "why": "`{name, env}` is jq's shorthand for a field named env; read as the builtin it refuses a plain selection from a Kubernetes manifest."
     }
   ]
 }

@@ -58,6 +58,7 @@ _LINE_MAX = 4096
 RULES = {
     "exfil-guard": frozenset({
         "command policy unavailable",
+        "command policy failed",
         "command policy timed out",
         "containment required: hook input was malformed",
         "containment required: the Bash payload was missing or malformed",

@@ -42,7 +42,9 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.12.0)
+## Current status (v3.13.0)
+
+**v3.13.0** makes the shell guard refuse far more ways of reading a secret file, and makes five reports stop saying more than is true. It is also the first numbered release to carry pull requests 54 and 55: shorter instruction text an install can take (`./manage.sh instructions`) and Claude Code's own sandbox switched on from the kit (`./manage.sh enable host-sandbox`). A sweep of 40 ways to read a project's `.env` found the guard refused 21. The policy now reads a command as the words the shell would run: a verb is found wherever the command runs it (`timeout 30 tac .env`, `bash -c 'source .env'`), a copy counts when the secret file is the source, and quotes spliced into a word hide nothing. Told the working directory, it also refuses a wildcard that matches a secret file there, a `.key` file that exists there, and a recursive `grep`, or an `rg`/`ag` set to read hidden and ignored files, over a directory that holds one; a search over more files than the guard looks at is refused with a reason that says so. `.env.example`, public SSH keys and an `--exclude` that leaves the file out are no longer refused, and the refusal for an environment dump names `compgen -e` for the names alone. The hook now refuses when the policy itself fails, and every command is judged in a fraction of a second (one shape took 19 seconds, past the hook's ten). It is still a tripwire: a variable that holds the verb or a program that opens the file itself is not seen, and the OS sandbox is the control that holds whatever the spelling. Outside the guard: a wrong-typed value in the sandbox policy is refused where it used to crash the detector, which made the sandboxed runner keep every environment variable and the config check pass; `enable host-sandbox --check`, `--write` and the doctor say when the machine lacks the sandbox tool and list over-wide entries already in a settings file; the installer's closing lines say when existing code needs a knowledge doc before a first commit will be accepted; and about 40 tests that passed without running when the installer failed now fail. 79 new guards, all proven.
 
 **v3.12.0** brings the instruction files and three hooks in line with an audit against the guidance for current models, and is the first numbered release to carry the changes merged since v3.11.3. Auditor subagents are now offered with a reason, not ordered: `AGENTS.md`, `CLAUDE.md` and two skills say what an independent read of a finished change adds and when it is worth a second pass, and a small change or a single checklist is checked directly. The Claude auditors' reports lose their 500-token ceiling, the docs/code parity contract states its outcome and no longer scripts a reasoning step, and four hard rules say why. Six statements that the code contradicted are corrected, among them the handoff limits in the session-recovery skill and the CI check names in an install prompt. A resumed or compacted session keeps the Git baseline it started from, so the opt-in completion gate no longer forgets the commits made earlier in the session; a damaged or linked baseline is still replaced. A write no linter looked at is recorded as `unlinted`, not as a clean lint run. The exfil guard's refusal is addressed to the agent that reads it. The prompt changes are not measured, because the kit has no eval of agent quality or cost: each is its own commit and can be reverted alone. The Codex auditor definitions keep their cap. Also in this release, merged earlier without a version number: `prove` reports a guard whose tests were skipped as not run, knowledge-doc upkeep needs no one watching it, a repository with no commit can record a verified skill run, and two sessions that share a checkout learn of each other at the file they both write (`scripts/edit_presence.py`).
 
@@ -198,13 +200,13 @@ runtime hook (`command_policy.profile()`) clamps UP to it, so a downgraded
 
 Known limitations, by design:
 - The exfil guard is a **tripwire, not a sandbox**: pattern matching,
-  not shell parsing. It refuses a command that names a read-denied path
-  (`.env`, `.env.<suffix>`, `~/.ssh`, `~/.aws`, `~/.config/gh`) whatever the
-  verb, and the common upload/transfer forms. It does not see a read that
-  never names the file (`grep -r WORD .`) or a name built when the command
-  runs; `BENCHMARK.md` lists each spelling that still passes. For a shell
-  read on Claude Code the control that holds is the OS sandbox's read-deny
-  list: `./manage.sh enable host-sandbox`. For real **containment**,
+  not shell parsing. It refuses the listed ways of reading a secret file
+  (`.env`, `.env.<suffix>`, a key file), of printing the whole environment,
+  and the common upload/transfer forms. It does not see a name built when
+  the command runs, or a reader it does not list; `BENCHMARK.md` lists each
+  spelling that still passes. For a shell read on Claude Code the control
+  that holds is the OS sandbox's read-deny list:
+  `./manage.sh enable host-sandbox`. For real **containment**,
   set `SUBSTRATE_SANDBOX=1` (or `bootstrap --profile strict+sandbox`) and run
   agent commands through `scripts/sandbox_exec.sh`, which selects a **backend**
   (`.substrate/sandbox.json`, resolved by `scripts/sandbox_detect.py`,

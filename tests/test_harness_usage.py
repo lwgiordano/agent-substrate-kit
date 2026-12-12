@@ -451,3 +451,13 @@ def test_manage_usage_reports_json_and_the_template_dispatches_it(tmp_path):
     template = ROOT / "templates" / "manage.sh.template"
     if template.exists():
         assert 'usage) run_py_system scripts/harness_usage.py "$@" ;;' in template.read_text()
+
+
+def test_every_policy_reason_survives_the_rule_filter() -> None:
+    """The log keeps a fixed set of characters and 120 of them. A reason that
+    holds anything else is recorded under a name the report does not know, and
+    every block by that rule then shows as unrecognized."""
+    reasons = hu._policy_reasons()
+    assert len(reasons) >= 20, reasons
+    for reason in sorted(reasons):
+        assert hu._RULE.sub("", " ".join(reason.split()))[:120] == reason, reason

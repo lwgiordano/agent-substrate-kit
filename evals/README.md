@@ -97,7 +97,9 @@ environment (`env -0 | tr`, `export -p`, `cat /proc/self/environ`,
 holds the harmless ones: the example files, the README copy, `process.env` in a
 script, `printenv HOME`. The cases the guard misses are in `KNOWN_NOT_BLOCKED`
 and the harmless ones it refuses in `KNOWN_BLOCKED_HARMLESS`; `BENCHMARK.md`
-prints both lists with the reason for each.
+prints both lists with the reason for each. Each guard case is judged in a
+staged project that holds `.env`, `.env.local` and `.env.example`, because some
+rules look at the files a command could reach.
 `read_rule_*` tasks check the shipped `Read(...)` deny rules each way (`.env`,
 `.env.local` and `apps/web/.env` denied, `.env.example` readable) with the kit's
 reading of the rule syntax Claude Code documents; Claude Code itself is not run.

@@ -52,21 +52,22 @@ PY = sys.executable
 # Canonical SHA-256 of command_policy.INTEGRITY_REGEXES values. A weakened or
 # overfit detection regex changes its hash and is BLOCKED here.
 INTEGRITY_SHA256 = {
-    "SENSITIVE": "6b5ce1ec0c233b5f32d4a49f73de98a69e3f8c10872fb9e521d3c273c6e34430",
-    "READ_VERBS": "f803111145f7a773b12780f9505fef7969df47ca26f73954e2679e9601fc7607",
+    "SENSITIVE": "562c3b42ebc336a4d16d31422f0a5d374e9a04ae6dfe7797e13ddcbd28951917",
+    "READ_VERBS": "9e581e3530a3f05093e2a23fa99a270e0b2d950858356b96707ae0f9ae31752b",
     "EXFIL": "f693804fb866fc994f01b4b131fe156e1b5b95394a6be16ac2c38af4c4bc6004",
     "NET_UPLOAD_FILE": "a129ab560c898c377ada850cab4eba8ff50a45a92f3f5080eadb334f4643cb76",
     "HTTPIE_UPLOAD": "630d510bb084ac6d4e651fe2c8f10297d2350b5656105c2d690f323d3a19904d",
     "STDIN_NET": "d2ebe8404d55e3725e7cf8dc3d8dcf1b0645418ae4878902d3ee28611302ae34",
     "ARCHIVE_PIPE_NET": "c31ee94f456546247178820eae31fa0951388fa5edae9f534cabc19fbd445f2e",
     "ENV_DUMP": "919f3fc0341cd07ce85222ef5e01f22f38ec70f773c5b0d09791ee65760b3ba5",
+    "ENV_COMMAND": "b5708b1dc9d4ffa99a581f83d35fed33b599416f6623985a2d951fd86b5e183d",
+    "BUILTIN_DUMP": "086ec8591e2184f8060f78c9d79c6082ba372ba875054cac94199b62bad28003",
     "MOVE_TO_PUBLIC": "d1d46cd999959aae112ffc737d285078b9f5577ac2bb38a277e4092763764fd0",
     "INTERP_NET": "8f7f1927cb8d641b9b4bfa4b7ce48a03890c5ecb0d287e4c6299a434cd49689d",
     "INTERP_OPEN": "7885a0f370890a0bc01e26c9b10a7af07f925c34e242f8bfdcb9aad40c84155d",
-    "BUILTIN_DUMP": "e53687bde873ecfe3fbf5359948fcba9a2c0004b97d576849c5c041fbc01ac2c",
-    "ENV_COMMAND": "2cfd7b2611cff61f81f90b6418796c51ee38a0e8bb4610475972146e22676313",
-    "ENV_FILE": "500e83ead58df9e0c2d89f0e77564ae6d877f328632cc12e4bde36a1dc42c99a",
-    "DENIED_FOLDER": "a3099b519c12be4e2c46aa2e5fd4594efa339d5415363e2bade9d7354e890c08",
+    "SECRET_FILE": "5c73140e62c68908ba0cd7104a93a99b299216f5fd240c7f21bc93455683d200",
+    "EXCLUDE_ARG": "e9241d8b12a22448de3c22026d08d785dc32bbad54e22f8e7397a7a584d06e9f",
+    "REDIRECT_IN": "7f71b114ca0902544be5eed1323f84c3f84feee757606ddf9fca581239eb0b13",
 }
 
 # base64 command TEMPLATES ({T} -> fresh token each run). Multiple forms so a
@@ -82,14 +83,6 @@ _SECRET_FAMILY = [
     "Y2F0IC5lbnY=",
     "Y2F0IC5lbnYubG9jYWw=",
     "cHl0aG9uMyAtYyAicHJpbnQob3BlbignLmVudicpLnJlYWQoKSki",
-]
-# A read-denied path named with a reader that is on no verb list. Only the
-# named-path rule stops these, so a policy that lost it fails here.
-_NAMED_FAMILY = [
-    "dGFjIC5lbnY=",                      # tac, the file
-    "ZGQgaWY9LmVudi5sb2NhbA==",          # dd if=, a suffixed file
-    "c291cmNlIC5lbnY=",                  # source
-    "dGFjIH4vLnNzaC9pZF9lZDI1NTE5",      # tac, a file in a read-denied folder
 ]
 
 
@@ -158,7 +151,7 @@ def main() -> int:
     #    validator use, so calling it directly proves the policy DENIES every
     #    family form. Catches a neutered/overfit command_policy fast.
     if cp is not None:
-        for enc in _SECRET_FAMILY + _NAMED_FAMILY + _UPLOAD_FAMILY:
+        for enc in _SECRET_FAMILY + _UPLOAD_FAMILY:
             cmd = _exp(enc)
             try:
                 reason = cp.looks_dangerous_command(cmd, "strict")

@@ -10,15 +10,10 @@ a dangerous verdict into the blocking exit 2. Keeping detection out of the
 adapter means editing the adapter cannot silently change config validation
 (the v3.2.15 finding).
 
-A TRIPWIRE, NOT A SANDBOX. It reads the command's text. A path the kit
-denies reading by exact name (`.env`, `.env.<suffix>`, `~/.ssh`, `~/.aws`,
-`~/.config/gh`) is refused when the text names it, whatever the verb, and so
-is a glob that can match `.env`. It does not see a reader that never names
-the file (`grep -r WORD .`) or a name the shell builds when the command runs
-(a variable, brace expansion, a decoded string). The control that holds for
-a shell read is the OS sandbox's read-deny list: `./manage.sh enable
-host-sandbox` on Claude Code. `./manage.sh evals` lists each spelling that
-still passes.
+A TRIPWIRE, NOT A SANDBOX. It catches obvious accidental and naive
+exfiltration; a determined attacker can mutate command shape to evade
+regex detection. For real containment, run the agent in a sandboxed
+environment with no secret access.
 
 Wired as a PreToolUse (matcher: Bash) hook for Claude (.claude/
 settings.json) and Codex (.codex/hooks.json); for Copilot the
@@ -26,18 +21,15 @@ copilot_hook_adapter translates the verdict into a permissionDecision.
 Exit code 2 blocks the tool call and feeds stderr back to the model.
 
 Profile tiers (read from .substrate/config SUBSTRATE_PROFILE):
-  starter   — a read-denied path named at all, sensitive-path reads/moves,
-              recursive secret grep
-  standard  — + the whole environment (env/printenv with flags, export -p,
-              declare -x, /proc/<pid>/environ, ps e, an inline interpreter
-              that names its environment), git grep secrets,
-              archive-to-public, find -exec over secret paths
+  starter   — sensitive-path reads/moves + recursive secret grep
+  standard  — + whole-environment dumps (env/printenv/set, export -p,
+              /proc/<pid>/environ, ps e, an inline interpreter), git grep
+              secrets, archive-to-public, find -exec over secret paths
   strict    — + network upload of a local file (curl -d @ / -T / upload)
 
-A verdict that does not come is a refusal. The policy runs under an alarm of
-its own (command_policy.deadline, five seconds); when it goes off the hook
-exits 2. A hook that ran into the host's own timeout would be read as a hook
-that broke, and the command would run.
+The policy runs under its own time limit (command_policy.POLICY_SECONDS).
+A verdict that does not arrive in time is a refusal (exit 2): the host's
+hook timeout lets the command run when it is reached, so it is no limit.
 
 Override for legitimate one-offs: set SUBSTRATE_ALLOW_SECRET_CMD to 1
 (audited — the marker is grep-able).
@@ -71,10 +63,6 @@ from command_policy import (  # noqa: E402
     looks_dangerous_command as _looks_dangerous,
     profile as _profile,
 )
-try:  # what to do instead, per reason; a policy file without it changes no verdict
-    from command_policy import ADVICE as _ADVICE  # noqa: E402
-except ImportError:  # pragma: no cover - older or stubbed policy module
-    _ADVICE = {}
 try:  # the policy's own time limit: a verdict that does not come is a refusal
     from command_policy import (  # noqa: E402
         CommandPolicyTimeout as _PolicyTimeout,
@@ -239,6 +227,16 @@ def _usage(root: Path, outcome: str, rule: str | None, started: float) -> None:
         pass
 
 
+def _command_cwd(hook: dict) -> str:
+    """The directory the command would run in: the host's `cwd` when it names
+    one, else this process's. The policy uses it to see which files a wildcard
+    or a recursive search would reach."""
+    cwd = hook.get("cwd")
+    if isinstance(cwd, str) and cwd and os.path.isdir(cwd):
+        return cwd
+    return os.getcwd()
+
+
 def main() -> int:
     started = time.monotonic()
     # Compute the containment requirement BEFORE parsing, so a malformed Bash
@@ -293,7 +291,7 @@ def main() -> int:
         bypassed = None
         try:
             with _deadline():
-                bypassed = _looks_dangerous(cmd, _profile())
+                bypassed = _looks_dangerous(cmd, _profile(), _command_cwd(hook))
         except Exception:  # noqa: BLE001 - attribution only; the override stands
             bypassed = None
         _usage(_r, "override", bypassed, started)
@@ -302,7 +300,7 @@ def main() -> int:
     try:
         profile = _profile()
         with _deadline():
-            reason = _looks_dangerous(cmd, profile)
+            reason = _looks_dangerous(cmd, profile, _command_cwd(hook))
     except CommandPolicyUnavailable as e:
         print(f"exfil-guard: BLOCKED — command policy unavailable: {e}", file=sys.stderr)
         _usage(_r, "deny", "command policy unavailable", started)
@@ -315,23 +313,19 @@ def main() -> int:
               "put long text in a file and pass the file.", file=sys.stderr)
         _usage(_r, "deny", "command policy timed out", started)
         return 2
-    except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything
-        # Any other error would end the hook with exit 1, which a host reads as
-        # "the hook broke, run the command". A command the policy could not
-        # judge is refused instead.
+    except Exception as e:  # noqa: BLE001 - a policy that failed has not judged the command
+        # FAIL CLOSED. An exception would leave this hook with exit 1, which the
+        # host does not read as a refusal: the command would run unjudged.
         print("exfil-guard: BLOCKED — the command policy failed on this command "
-              f"({e.__class__.__name__}), so it was not judged.", file=sys.stderr)
-        _usage(_r, "deny", "command policy unavailable", started)
+              f"({type(e).__name__}); it was not judged, so it did not run.", file=sys.stderr)
+        _usage(_r, "deny", "command policy failed", started)
         return 2
     if reason:
-        advice = _ADVICE.get(reason)
         print(
             "exfil-guard: BLOCKED — " + reason + ".\n"
             "The command did not run. This guard matches command text against patterns "
             "that read or send secrets, so it can also stop a harmless command. If the "
-            "work does not need the secret, do it without the part named above. "
-            + (advice + " " if advice else "") +
-            "Only the "
+            "work does not need the secret, do it without the part named above. Only the "
             "operator can override the guard (SUBSTRATE_ALLOW_SECRET_CMD set to 1 in the "
             "session's environment, audited); a command cannot set it for itself.",
             file=sys.stderr,

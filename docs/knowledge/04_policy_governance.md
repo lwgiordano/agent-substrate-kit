@@ -8,7 +8,7 @@ asserts:
   - scripts/edit_presence.py::SUBSTRATE_EDIT_PRESENCE_MINUTES
   - templates/claude/settings.json.template::edit_presence.py
   - scripts/check_exfil_guard.py::_first("allowUnsandboxedCommands") is False
-last_human_reviewed: 2026-12-11
+last_human_reviewed: 2026-12-12
 covers:
   - manage.sh
   - scripts/_substrate_config.sh
@@ -55,15 +55,15 @@ standard-then-strict read as base-tier, prefix matching let
 `SUBSTRATE_PROFILE_OLD=` answer, substring matching read "not strict yet" as
 strict, and `str.splitlines()` broke on VT/FF/GS where `while IFS= read -r` does
 not, so an assignment hidden after a control character inside a shell COMMENT won.
-Four separate readers carried some version of this. Whoever splits the text
+Whoever splits the text
 decides the semantics, so the canonical parser takes RAW config text, never
 pre-split lines. The WRITERS mirror the same rule from the other side: they
 rewrite every assignment, because rewriting only the first leaves a later
 duplicate winning and a profile raise silently not in force. A discovery test
 fails on any new reader that does not route here. The rest of the config
 grammar has one Python implementation too: `check_substrate_config.parse_config_text`
-(KEY=VALUE, key allowlist, no substitution, balanced quotes, a domain for each
-enum or integer value), split the same way and shared by the validator and `./manage.sh
+(KEY=VALUE, key allowlist, no substitution, balanced quotes, enum and integer
+domains), split the same way and shared by the validator and `./manage.sh
 projects`. Before any line is read, both it and the shell loader refuse the same
 bytes (`config_text_problem`): control characters anywhere except tab, the line
 break and a CR right before it (NEL, LS and PS included, since `splitlines()`
@@ -73,16 +73,21 @@ the validator saw as one harmless word could run in the shell as a download
 piped into a shell.
 
 `command_policy.looks_dangerous_command` is the shared policy seam for configured
-and interactive shell checks. The policy blocks destructive filesystem forms,
-credential or environment disclosure, dangerous Git history changes, upload or
-exfiltration patterns, and command constructions the strict profile cannot prove
-safe. Structural integrity checks pin the policy's regex and AST shape so a
-compile-clean allow-all replacement does not pass.
+and interactive shell checks. It blocks credential or environment disclosure,
+upload or exfiltration patterns, and constructions the strict profile cannot
+prove safe. Integrity checks pin its regexes and source, so an allow-all
+replacement fails.
 
-Each host adapter (Claude, Codex, Copilot) normalizes its host payload into the
-same decision. Malformed or missing shell payloads fail closed when containment is
-required. Hook smoke tests exercise denial behavior rather than checking only
-that a script parses. A runner that times out stops its process group before
+Secret files (dotenv, `.envrc`, SSH private keys, keystores, `.netrc`, AWS
+credentials) are refused when a command reads, loads, archives, stages,
+copies or runs one, names one by wildcard, or searches its directory with a
+recursive `grep` or an unrestricted `rg`/`ag` (`-uu`); a search too large to
+look at is refused. `.env.example`, a copy's destination and `--exclude`
+pass. `.pem` is not matched; the host sandbox's read-deny list is.
+
+Claude, Codex, and Copilot adapters normalize their host payloads into the same
+decision. Malformed or missing shell payloads fail closed when containment is
+required. Hook smoke tests exercise denial, not only parsing. A runner that times out stops its process group before
 it kills it, as the [receipt](11_receipts_projects.md) timeout does: on macOS a
 group signal lands member by member, and a stopped parent cannot act between
 a child's kill and its own. A scan of `scripts/` fails on any group kill that
@@ -95,14 +100,14 @@ rules fire in real work (ADR 0003). `harness_usage.record` appends one line per
 decision to `.substrate/usage/events.jsonl`: the hook (exfil guard, lint-on-write,
 completion gate, session start), its outcome, the fixed name of the rule that
 decided, small counts such as latency and injected context size, and the lesson
-ids session start injected. Never stored: the command, any path, any finding,
-the prompt text. Rule names are the policy's fixed reasons, and the writer drops
+ids session start injected. The command, paths, findings and prompt text are
+never stored: rule names are the policy's fixed reasons, and the writer drops
 any field or character outside a fixed vocabulary. Recording runs after the
 verdict is fixed and never raises, so it cannot change one. The append walks the
 directory with `open_dir_chain`, opens with `O_NOFOLLOW`, and writes only to a
 regular file with one link; anything else is skipped. The log rotates once at
 2 MiB, is Git-ignored and left out of receipts and release packages, and is off
-with `SUBSTRATE_USAGE_LOG=0`. The tests, the evals and the hook smoke run so.
+with `SUBSTRATE_USAGE_LOG=0`. The test suite, evals and hook smoke turn it off.
 The Copilot adapter decides in-process and does not record yet.
 
 `./manage.sh usage [--days N] [--json]` reports outcomes per hook, blocks and
@@ -112,8 +117,8 @@ context size and truncation, and lessons never injected once five session
 starts are in the window. It re-checks every field it reads and shows only rule
 names a hook writes (the policy's reasons, read from `command_policy.py`, plus
 the hooks' fixed names); any other reads as unrecognized, so no free text from
-the log reaches an agent reading the report. It measures and changes nothing; a
-prune is a reviewed change.
+the log reaches an agent reading the report. It changes nothing; a prune is a
+reviewed change.
 
 ## Edit presence
 
@@ -139,12 +144,6 @@ not name the session is neither recorded nor answered, which today means Codex
 and Copilot. A file changed by a shell command is not seen here; the
 [working-tree advisory](07_agent_context_governance.md) covers the doc that
 falls behind. `edit_presence.py list` prints who wrote what in the last hour.
-
-## The shell guard
-
-The exfil guard reads command text and nothing else. What it refuses, what
-stays open and the control that holds for a shell read are in
-[the shell guard](12_shell_guard.md).
 
 ## Sandbox and exfiltration
 
@@ -172,9 +171,9 @@ by `.substrate/required_remote_governance`. Enabling it requires CODEOWNERS
 coverage and the trusted-base workflow. Offline detection reads Git config only
 and never claims live branch protection is active; `enable remote --check` is the
 operator path for live verification. CI runs it when an admin-readable token is
-stored as the `SUBSTRATE_ADMIN_TOKEN` secret (in step-scoped env on the one step
+stored as the `SUBSTRATE_ADMIN_TOKEN` secret — in step-scoped env on the one step
 that needs it, never on a `pull_request` run, whose unreviewed code could print
-it) and otherwise prints a notice that live protection was not verified.
+it — and otherwise prints a notice that live protection was not verified.
 
 The canonical surface inventory feeds harness scanning, strict ownership, and CI
 audit triggers. It distinguishes substrate-owned install surfaces from governed
@@ -220,5 +219,5 @@ checks `st_nlink > 1` on the fstat result (a hard link IS a regular file, so
 reads the whole small-bounded content (a `0`-then-padding-then-`1` file cannot
 be truncated into a lowering value). Permission flips are not content drift, so
 a malformed lock must never be cheaper than a governed edit. An absent
-`.substrate/config` does not bypass the locks either: every pinned minimum
+`.substrate/config` does not bypass the locks either — every pinned minimum
 above a default fails the gate rather than vanishing with the file.

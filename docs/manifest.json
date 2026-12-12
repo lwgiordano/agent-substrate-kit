@@ -18,7 +18,7 @@
     {
       "path": "docs/decisions/0004-shell-guard-names-and-listed-misses.md",
       "status": "Proposed (the operator set the direction on 2026-12-11; accepted when the pull request that carries it merges)",
-      "title": "0004: The shell guard refuses a read-denied name, and the evals list what it misses"
+      "title": "0004: The shell guard is a tripwire, and the evals list what it misses"
     }
   ],
   "knowledge_docs": [
@@ -28,7 +28,7 @@
         "manage.sh",
         "package_release.sh"
       ],
-      "last_human_reviewed": "2026-12-11",
+      "last_human_reviewed": "2026-12-12",
       "path": "docs/knowledge/00_substrate.md",
       "purpose": "Entry point for current substrate contracts and functional knowledge."
     },
@@ -49,7 +49,7 @@
         "scripts/update_manifest.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-12-11",
+      "last_human_reviewed": "2026-12-12",
       "path": "docs/knowledge/01_install_adoption.md",
       "purpose": "Installation and adoption across new and existing repositories."
     },
@@ -67,7 +67,7 @@
         "scripts/verify_release.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-12-09",
+      "last_human_reviewed": "2026-12-11",
       "path": "docs/knowledge/02_upgrade_integrity.md",
       "purpose": "Upgrade provenance, authority floors, transactions, and postconditions."
     },
@@ -111,7 +111,7 @@
         "scripts/setup_branch_protection.sh",
         "scripts/substrate_profile.py"
       ],
-      "last_human_reviewed": "2026-12-11",
+      "last_human_reviewed": "2026-12-12",
       "path": "docs/knowledge/04_policy_governance.md",
       "purpose": "Command policy, hooks, sandboxing, and local or remote governance."
     },
@@ -132,7 +132,7 @@
         "scripts/prove_guards.py",
         "scripts/substrate_audit.py"
       ],
-      "last_human_reviewed": "2026-12-11",
+      "last_human_reviewed": "2026-12-12",
       "path": "docs/knowledge/05_evals_assurance.md",
       "purpose": "Behavioral evals, the malicious and benign corpus, and assurance limits."
     },
@@ -237,7 +237,7 @@
         "scripts/check_exfil_guard.py",
         "scripts/command_policy.py"
       ],
-      "last_human_reviewed": "2026-12-11",
+      "last_human_reviewed": "2026-12-12",
       "path": "docs/knowledge/12_shell_guard.md",
       "purpose": "What the shell guard refuses and cannot see, and the control that holds for a shell read."
     }

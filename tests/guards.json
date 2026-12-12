@@ -4505,6 +4505,16 @@
         "tests/test_host_sandbox.py::test_the_shipped_read_rules_deny_the_secret_files_and_not_the_examples"
       ],
       "why": "the root dotenv file is denied only by the any-depth rule, a form the kit reads from documentation and cannot run"
+    },
+    {
+      "id": "history-merge-parent-is-measured-against-the-base-tip",
+      "file": "scripts/check_history_sha.py",
+      "find": "git_try(\"merge-base\", r, tip) for r in refs[1:]",
+      "replace": "git_try(\"merge-base\", r, base[0]) for r in refs[1:]",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_merging_the_base_branch_imports_the_entries_the_base_already_has"
+      ],
+      "why": "A merge parent measured against the fork point adds nothing, so merging the base branch into a pull request's branch reads the base's own newer shipped-green entries as new claims and the merge cannot be committed."
     }
   ]
 }

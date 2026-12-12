@@ -1,6 +1,6 @@
 ---
 purpose: Deterministic validator layers, pinned copies, and append-only gates.
-last_human_reviewed: 2026-12-11
+last_human_reviewed: 2026-12-12
 covers:
   - extras/check_license_headers.py
   - extras/check_stale_phrases.py
@@ -49,8 +49,8 @@ evidence without asking a model to decide whether code is correct.
 
 Copies of a shared definition are pinned, not trusted. The canonical surface
 inventory in `_substrate_surfaces.py` has three hand-maintained fallbacks for a
-stripped install — `substrate_doctor.py`, `write_install_json.py`, and
-`code_shape.py` — and each is either byte-parity with canonical or an explicitly
+stripped install (`substrate_doctor.py`, `write_install_json.py`, and
+`code_shape.py`), and each is either byte-parity with canonical or an explicitly
 documented divergence, enforced by a discovery test that fails on an unclassified
 copy. The same lock-down now covers the `_doc_common` safety primitives: every
 `except: def _safe_*` fallback behind a `from _doc_common import` must be a
@@ -68,17 +68,20 @@ unavailable proof as unverified-here, and still refuses invalid local evidence.
 It reads a missing label as
 `unverified` (a required label could not be cleared after a union merge), and
 `check_lessons.py` requires every test or gate lesson's evidence to exist
-([lessons, records, and recall](10_lessons_recall.md)). `check_history_sha.py` validates `docs/HISTORY.md`, which
+([lessons, records, and recall](10_lessons_recall.md)). It fails when a merge,
+rebase or edit loses or changes a committed entry, and `--repair` puts the
+committed text back ([a merge keeps every entry
+whole](#a-merge-keeps-every-entry-whole)). `check_history_sha.py` validates `docs/HISTORY.md`, which
 must never be edited, so the only permitted fix for a wrong SHA is a further
-entry. It printed exactly that advice from the start and ignored it — the
-`Correction` marker was counted and skipped with no pairing — so a repository
+entry. It printed exactly that advice from the start and ignored it (the
+`Correction` marker was counted and skipped with no pairing), so a repository
 that recorded an unresolvable SHA was red forever with no route the tooling
 allowed. Since v3.8.49 an entry whose third field is `Correction-of-<sha>`
 supersedes the unresolvable-SHA finding for that SHA alone. The hatch is
 deliberately narrow: it never silences the future-dated finding, a correction
 naming a SHA no EARLIER entry references is itself drift, and a correction
 naming a SHA that resolves is itself drift. Superseding is bound to entry
-ORDER — a correction clears only entries written above it. Keying the hatch by
+ORDER: a correction clears only entries written above it. Keying the hatch by
 SHA alone would let a correction pre-forgive a bad SHA not yet recorded, and let
 a corrected SHA appended again reuse the same retirement. In a SHALLOW clone
 the gate refuses to judge at all (exit 2, naming `git fetch --unshallow`): every
@@ -95,6 +98,41 @@ replace deterministic gates.
 The eval corpus measures its listed attacks and benign tasks. A perfect reported
 rate is not a proof against unmodeled classes, host compromise, or an attacker
 who can replace the gate and every integrity anchor together.
+
+## A merge keeps every entry whole
+
+Git's union driver merges line by line. Lines both sides end with come out
+once, after both sides' lines, and a run of four or more lines both sides share
+comes out once between them. So when two branches each append an entry ending in
+`**Outcome:** unverified` and a blank line, the first side's entry loses those
+lines, and entries sharing four lines in a row interleave. A rebase or
+cherry-pick uses the same driver. The chain reports a `RECORD MISMATCH`, but CI
+and a fresh clone have no chain.
+
+`append_history` writes `**Outcome:**` before `**Knowledge:**`, so an entry ends
+with its own text; older entries end with their label. `check_history_sha.py`
+fails when the working file lacks an entry that the base branch has or that a
+commit on the branch added, or holds a damaged copy (an entry a commit added
+under the header of one it lost). It compares the commits not on the base
+branch, chosen as for imported claims ([lessons, records, and
+recall](10_lessons_recall.md)), and the working file, which counts
+as a merge of HEAD and MERGE_HEAD during a merge. A checkout with no base at all
+compares the last 50 commits; no base in CI, or a base HEAD shares no history
+with, is exit 2. The base is a local remote-tracking ref, so rewriting that ref
+narrows the comparison in that checkout only; CI fetches the real one. More than
+128 MiB of committed HISTORY to compare is exit 2. Entries are compared as `_doc_common.history_unit`, the unit the
+chain hashes, so a dropped blank separator is not damage. A later commit may
+repair an earlier one: only the working file must be whole. `--repair` puts each
+damaged copy's committed entries back in its place, appends any other lost
+entry, then runs the check. A lost blob object is an error (exit 2). Not
+detected: a rebase that damages the replayed commit's own new entry, whose
+original no compared commit holds.
+
+`docs/REJECTED.md` and `AGENT_BUS.md` entries are one line. A line-based merge
+never splits a line and keeps one copy only of a line both sides added, which is
+the same entry, so no gate reads either file.
+`tests/test_history_evidence_portability.py` merges all three files with git's
+union driver.
 
 ## Stale-text scans and the record writers
 

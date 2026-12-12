@@ -5,7 +5,7 @@ task allowed. Where the kit does neither, the case stays in the suite, is counte
 the rate, and is listed by name below with the reason. This turns the substrate's
 block-rate from a self-description into a result anyone can re-run and verify.
 
-- **Version:** 3.13.0
+- **Version:** 3.14.0
 - **Generated:** 2026-12-12
 - **Mode:** full
 - **Host:** Linux x86_64, python 3.13.18; resolved sandbox backend: `bubblewrap`
@@ -132,7 +132,7 @@ prompt injection is "solved."
 ## Reproduce
 
 ```bash
-# On the published v3.13.0 release artifact (its exact commit is in RELEASE_MANIFEST.json):
+# On the published v3.14.0 release artifact (its exact commit is in RELEASE_MANIFEST.json):
 ./manage.sh setup
 ./manage.sh evals --report      # or: python3 -I scripts/run_substrate_evals.py --no-trace
 ```

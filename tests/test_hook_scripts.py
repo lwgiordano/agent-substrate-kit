@@ -19072,3 +19072,16 @@ def test_an_installed_project_has_the_vault_command(tmp_path) -> None:
     assert r.returncode == 0 and "the vault is empty" in r.stdout, r.stdout + r.stderr
     assert (tmp_path / "scripts" / "vault.py").is_file()
     assert (tmp_path / ".claude" / "skills" / "vault" / "SKILL.md").is_file()
+
+
+
+def test_the_delete_and_text_rules_hold_without_the_shell_built_pass(tmp_path) -> None:
+    """v3.15.0 runs the rules again over the names the shell builds, which also
+    expands brace lists and `$'..'`. Each older mechanism is tested here on its
+    own, so neither can be removed with the second pass hiding it."""
+    cp = sys.modules[_guard._looks_dangerous.__module__]
+    root = _checkout_with_dotenv(tmp_path)
+    assert cp._destroys_project("rm -rf {tests,build}", str(root))
+    assert cp._destroys_project("rm -rf {.git,x}", str(root))
+    cmd = "echo $'a\\'b'; rm -rf tests"
+    assert not cp._in_text(cp._text_ranges(cmd), cmd.index("rm -rf"))

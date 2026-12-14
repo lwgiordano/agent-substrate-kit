@@ -5562,7 +5562,8 @@
       "find": "            words.extend((_brace_expansions(a) or [a]) if _BRACE_LIST.search(a) else [a])\n",
       "replace": "            words.append(a)\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
+        "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders",
+        "tests/test_hook_scripts.py::test_the_delete_and_text_rules_hold_without_the_shell_built_pass"
       ],
       "why": "`rm -rf {tests,dist}` deletes the test folder and passes"
     },
@@ -5842,7 +5843,8 @@
       "find": "            escapes = c == '\"' or (i and cmd[i - 1] == \"$\")  # `$'a\\'b'` honours backslashes\n",
       "replace": "            escapes = c == '\"'\n",
       "tests": [
-        "tests/test_hook_scripts.py::test_text_a_shell_runs_is_code"
+        "tests/test_hook_scripts.py::test_text_a_shell_runs_is_code",
+        "tests/test_hook_scripts.py::test_the_delete_and_text_rules_hold_without_the_shell_built_pass"
       ],
       "why": "`echo $'a\\'b'; rm -rf tests` reads the delete as quoted text"
     },

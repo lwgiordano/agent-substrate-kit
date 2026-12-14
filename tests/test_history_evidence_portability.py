@@ -215,6 +215,45 @@ def test_a_committed_claim_not_on_the_base_needs_local_proof(tmp_path):
     assert "1 imported" not in result.stdout
 
 
+def _feature_behind_the_base(tmp_path):
+    """A feature branch with a chain of its own. origin/main has moved on and holds a
+    release entry written in another clone; a side branch holds one main never had."""
+    root, git, memory, run, path, original, sha = _imported(tmp_path)
+    fork = git("rev-parse", "HEAD").stdout.strip()
+    for branch, token in (("upstream", "RELEASE"), ("side", "FORGED")):
+        assert git("checkout", "-qb", branch, fork).returncode == 0
+        path.write_text(original + _entry(sha, token, f"a {token} entry"), encoding="utf-8")
+        assert git("commit", "-qam", branch).returncode == 0
+    assert git("update-ref", "refs/remotes/origin/main", "upstream").returncode == 0
+    assert git("checkout", "-qb", "feature", fork).returncode == 0
+    (root / "work.txt").write_text("feature work\n", encoding="utf-8")
+    assert git("add", "work.txt").returncode == 0
+    assert git("commit", "-qm", "feature work").returncode == 0
+    assert memory("append", "--type", "note", "--message", "local session").returncode == 0
+    return git, run
+
+
+def test_merging_the_base_branch_imports_the_entries_the_base_already_has(tmp_path):
+    """The parent of a merge in progress was measured against the fork point, which
+    added nothing: the base's own newer entry read as a new claim and the merge of
+    the base into a pull request's branch could not be committed."""
+    git, run = _feature_behind_the_base(tmp_path)
+    merged = git("merge", "--no-commit", "--no-ff", "refs/remotes/origin/main")
+    assert merged.returncode == 0, merged.stdout + merged.stderr
+    result = run("check_history_sha.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "2 imported-unverified" in result.stdout
+
+
+def test_merging_a_branch_the_base_never_had_imports_nothing_from_it(tmp_path):
+    git, run = _feature_behind_the_base(tmp_path)
+    merged = git("merge", "--no-commit", "--no-ff", "side")
+    assert merged.returncode == 0, merged.stdout + merged.stderr
+    result = run("check_history_sha.py")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "new or modified" in result.stderr and "2 imported" not in result.stdout
+
+
 def _clean_env(root, **extra):
     """The caller's GitHub variables never leak in: run under Actions, an inherited
     GITHUB_ACTIONS turned these fixtures into CI runs."""

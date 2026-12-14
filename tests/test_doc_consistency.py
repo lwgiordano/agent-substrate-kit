@@ -40,6 +40,7 @@ KNOWLEDGE_DOCS = {
     "09_deterministic_validators.md": "Deterministic validator layers, pinned copies, and append-only gates.",
     "10_lessons_recall.md": "Lessons with evidence, the record the chain attests, outcome labels, and recall.",
     "11_receipts_projects.md": "Work receipts and read-only multi-project status.",
+    "12_shell_guard.md": "What the shell guard refuses and cannot see, and the control that holds for a shell read.",
 }
 
 KNOWLEDGE_ASSERTS = {
@@ -98,6 +99,16 @@ KNOWLEDGE_ASSERTS = {
     "scripts/session_handoff.py::_safe_history_line",
     "scripts/substrate_upgrade.py::_apply_capability_floor",
     "scripts/substrate_upgrade.py::_exec_module_from_source",
+    # The shell guard: a read-denied path is refused by name, and what stays open is listed.
+    "scripts/command_policy.py::def _dumps_environment(full: str, cmd: str) -> str:",
+    "scripts/command_policy.py::def _command_text(text: str) -> tuple[str, list]:",
+    "scripts/command_policy.py::POLICY_SECONDS = 5.0",
+    "scripts/sandbox_detect.py::def secret_env_files(root: Path) -> dict:",
+    "templates/claude/settings.json.template::Read(!.env.example)",
+    "templates/claude/settings.json.template::Read(./**/.env.*)",
+    "scripts/run_substrate_evals.py::KNOWN_NOT_BLOCKED = {",
+    "scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:",
+    "scripts/substrate_doctor.py::def _env_exposure():",
 }
 
 ROOT_ENTRYPOINTS = {"bootstrap.sh", "manage.sh", "package_release.sh", "agentsync.sh"}

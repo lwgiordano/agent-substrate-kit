@@ -1,6 +1,6 @@
 ---
 purpose: Lessons with evidence, the record the chain attests, outcome labels, and recall.
-last_human_reviewed: 2026-12-09
+last_human_reviewed: 2026-12-12
 covers:
   - scripts/check_lessons.py
   - scripts/recall.py
@@ -117,8 +117,10 @@ committed entry then reports **NOT verifiable in this checkout**, never verified
 The comparison covers the whole entry and its multiplicity, ignoring only
 separator newlines. Imported means already on the base branch: the pull
 request's base in Actions (`GITHUB_BASE_REF`), else origin's default branch,
-taken at its merge-base with HEAD and, during a merge, with each resolved
-MERGE_HEAD parent; a clone with no origin falls back to what HEAD commits. In
+taken at its merge-base with HEAD and, during a merge, at the merge-base of
+its tip with each resolved MERGE_HEAD parent, so merging the base into a
+branch imports the base's newer entries and a side branch's are still new; a
+clone with no origin falls back to what HEAD commits. In
 CI, HEAD contains the pull request itself, so "committed" alone let a forged
 entry pass. A base that shares no history with HEAD, or no base at all in
 Actions, is an error (exit 2), never a fallback; `SUBSTRATE_HISTORY_BASE` names

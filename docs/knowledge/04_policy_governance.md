@@ -74,16 +74,14 @@ piped into a shell.
 
 `command_policy.looks_dangerous_command` is the shared policy seam for configured
 and interactive shell checks. It blocks credential or environment disclosure,
-upload or exfiltration patterns, and constructions the strict profile cannot
-prove safe. Integrity checks pin its regexes and source, so an allow-all
-replacement fails.
+upload or exfiltration patterns, recursive deletes of the project, its `.git`
+or its tests, and constructions the strict profile cannot prove safe. The hook
+and the config validator run it under one time limit. Integrity checks pin its
+regexes and source, so an allow-all replacement fails.
 
-Secret files (dotenv, `.envrc`, SSH private keys, keystores, `.netrc`, AWS
-credentials) are refused when a command reads, loads, archives, stages,
-copies or runs one, names one by wildcard, or searches its directory with a
-recursive `grep` or an unrestricted `rg`/`ag` (`-uu`); a search too large to
-look at is refused. `.env.example`, a copy's destination and `--exclude`
-pass. `.pem` is not matched; the host sandbox's read-deny list is.
+Secret files (dotenv, SSH keys, keystores, tool logins) are refused in each way
+of reading, copying or searching them that the [shell guard](12_shell_guard.md)
+page lists; `.env.example` and a copy's destination pass.
 
 Claude, Codex, and Copilot adapters normalize their host payloads into the same
 decision. Malformed or missing shell payloads fail closed when containment is

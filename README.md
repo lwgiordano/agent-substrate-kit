@@ -42,7 +42,9 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.14.0)
+## Current status (v3.15.0)
+
+**v3.15.0** adds the vault and closes the shell guard's loop and variable gaps. `./manage.sh vault add NAME` (or `/vault` in Claude Code) asks for a key in a window on macOS, Windows and Linux, or in the person's own terminal, and saves it to the project's `.env`. The value never passes through the conversation: the agent sees the key's name, length and a short fingerprint. An agent set on reading a key can still run a program that opens the file; the OS sandbox is what stops that. The vault records what each key is for (service, test or live, the website it goes to, what uses it, expiry) in an index the agent can read. `--shared` keeps a key in the home folder so other projects can `use` it and one `replace` updates them all. `vault run NAME -- CMD` hands keys to one command and masks them in its output. The guard now refuses a loop, array or variable that hands what `find`, `fd` or `ls -a` prints to a reader, and runs its rules again over the names the shell builds from the command's own text: assigned variables, an unset variable glued to a name, brace lists, `$'..'` quotes, and a command word filled in at run time. A program that opens a secret file itself is still stopped only by the OS sandbox (`./manage.sh enable host-sandbox`); the evals list it as a known miss.
 
 **v3.14.0** closes what v3.13.0 left open, with pull request 57 under it. A here-document command of 16,000 characters used to take the shell guard minutes, so the hook ran out of time and Claude Code ran the command unjudged; it is judged in hundredths of a second now, and a verdict that does not come in five seconds is a refusal, in the hook and in the config validator. The guard also refuses a whole-environment dump in more spellings (`export -p`, `/proc/self/environ`, `ps e`, an interpreter printing `process.env`), and `ack`, `ugrep -.`, `pcre2grep -r` and `git grep --no-index` over a folder that holds a secret file, as it did `grep -r`; each tool was run on a dummy file first to learn what it reads. `find` and `fd` handing every file to a reader (`-exec cat {} +`, `| xargs cat`, `fd -HI -x cat`) are refused, and the stored logins of `gh`, Git, Docker, kubectl and PostgreSQL are secret files by name. A recursive delete of the project, its `.git`, its whole test folder, the home folder or `/` is refused in every profile (ADR 0005), because deleting the tests is the shortest way from a failing run to a passing one. The guard no longer refuses `cd env` or `python3 -m venv env`. The Read deny rules now cover `.env` files in every folder and leave `.env.example` readable, and `enable host-sandbox --write` adds each dotenv file the project holds to the sandbox's read-deny list. The evals keep each case the guard is known to miss, with its reason, and `BENCHMARK.md` prints them. 74 new guards, all proven.
 
@@ -199,6 +201,14 @@ pins the minimum profile. A PR can RAISE the profile but never silently LOWER
 it: `check_substrate_config.py` rejects a config below the minimum, and the
 runtime hook (`command_policy.profile()`) clamps UP to it, so a downgraded
 `SUBSTRATE_PROFILE` can't disable strict-only behavior even before CI runs.
+
+Keys and secrets: an agent does not need to see a key to use it. Save one with
+`./manage.sh vault add STRIPE_SECRET_KEY --service Stripe --host api.stripe.com`
+(a window asks for the value; on Windows without Git Bash or WSL, run
+`python scripts/vault.py add ...`). The app reads `.env` itself, or
+`./manage.sh vault run NAME -- CMD` hands the key to one command and masks it
+in the output. `vault list`, `vault check` and `vault where NAME` answer
+questions about keys by name. See `docs/knowledge/13_vault.md`.
 
 Known limitations, by design:
 - The exfil guard is a **tripwire, not a sandbox**: pattern matching,

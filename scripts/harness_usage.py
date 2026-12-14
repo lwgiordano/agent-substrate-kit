@@ -217,7 +217,8 @@ def _lesson_inventory(root: Path) -> list[str] | None:
 
 
 def _policy_reasons() -> frozenset:
-    """The fixed reasons command_policy.looks_dangerous_command returns, read from
+    """The fixed reasons command_policy.looks_dangerous_command returns (its rules
+    live in `_judge`), read from
     the policy's own source next to this file, so they are written in one place."""
     import ast
     from _doc_common import safe_read_text
@@ -229,7 +230,7 @@ def _policy_reasons() -> frozenset:
         return frozenset()
     reasons = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "looks_dangerous_command":
+        if isinstance(node, ast.FunctionDef) and node.name in ("looks_dangerous_command", "_judge"):
             for sub in ast.walk(node):
                 if (isinstance(sub, ast.Return) and isinstance(sub.value, ast.Constant)
                         and isinstance(sub.value.value, str)):

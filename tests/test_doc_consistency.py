@@ -41,9 +41,18 @@ KNOWLEDGE_DOCS = {
     "10_lessons_recall.md": "Lessons with evidence, the record the chain attests, outcome labels, and recall.",
     "11_receipts_projects.md": "Work receipts and read-only multi-project status.",
     "12_shell_guard.md": "What the shell guard refuses and cannot see, and the control that holds for a shell read.",
+    "13_vault.md": "The vault, which saves keys from the person to a dotenv file without the agent seeing them.",
 }
 
 KNOWLEDGE_ASSERTS = {
+    "scripts/command_policy.py::def _loop_reads_walk(cmd: str, start: int, end: int) -> bool:",
+    "scripts/command_policy.py::def _shell_built_variants(cmd: str) -> list:",
+    "scripts/vault.py::def ask_value(name: str, facts: dict, dest, terminal: bool) -> str | None:",
+    "scripts/vault.py::def value_file(root: Path, name: str | None) -> Path:",
+    "scripts/vault.py::def _refuse_run(cmd: list[str]) -> str | None:",
+    "scripts/vault.py::def shared_values() -> Path:",
+    'scripts/sandbox_detect.py::VAULT_STORE = "~/.agent-substrate/vault"',
+    "templates/claude/settings.json.template::Read(~/.agent-substrate/vault/**)",
     "bootstrap.sh::_safe_mkdir_p",
     "scripts/_doc_common.py::history_outcome_problem",
     "scripts/_doc_common.py::release_evidence_status",

@@ -10,7 +10,7 @@ asserts:
   - scripts/host_sandbox.py::settings.local.json
   - scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:
   - scripts/substrate_doctor.py::def _env_exposure():
-last_human_reviewed: 2026-12-12
+last_human_reviewed: 2026-12-14
 covers:
   - bootstrap.sh
   - manage.sh
@@ -118,8 +118,9 @@ under that estimate.
 `./manage.sh enable host-sandbox` builds Claude Code's `sandbox` settings block
 from `.substrate/sandbox.json` (`deny_read`, plus `allowed_domains` when the
 network policy is an allowlist) and merges it into
-`.claude/settings.local.json`. Each secret dotenv file the project holds joins
-`denyRead` by its path; `--check` and the doctor name one made since
+`.claude/settings.local.json`. The vault's shared store
+(`~/.agent-substrate/vault`, [the vault](13_vault.md)) and each secret dotenv
+file the project holds join `denyRead`, a file by its path; `--check` and the doctor name one made since
 ([the shell guard](12_shell_guard.md)). It writes the local file because an upgrade
 replaces `.claude/settings.json` whole. The merge only adds: it never removes
 an entry or reopens a retry. The strict profile, or `--strict`, also sets
@@ -160,10 +161,10 @@ locations under `.substrate/`. Code that can run in either layout resolves both
 locations explicitly and treats an absent required asset as an error rather than
 silently skipping work.
 
-The source kit holds thirteen functional knowledge documents. A consumer install
+The source kit holds fourteen functional knowledge documents. A consumer install
 gets one generated `docs/knowledge/00_substrate.md` with a live inventory of its
 installed scripts. Upgrade preserves consumer-authored sibling knowledge docs
-and does not add the twelve source-only documents to the owned overwrite set.
+and does not add the thirteen source-only documents to the owned overwrite set.
 The generated `00_substrate.md` and installed `_template.md` are provenance-owned;
 additional project knowledge siblings remain governed context but stay outside
 the upgrade drift baseline.

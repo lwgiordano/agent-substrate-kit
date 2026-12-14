@@ -425,7 +425,7 @@ def test_write_switches_the_sandbox_on_from_the_policy_file(tmp_path) -> None:
     assert r.returncode == 0, r.stdout + r.stderr
     sb = json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]
     assert sb["enabled"] is True
-    assert sb["filesystem"]["denyRead"] == ["~/.ssh", "secrets/prod.key"]
+    assert sb["filesystem"]["denyRead"] == ["~/.ssh", "secrets/prod.key", sd.VAULT_STORE]
     assert "network" not in sb and "allowUnsandboxedCommands" not in sb
     assert _run(root, tmp_path, "--check").returncode == 0
 
@@ -446,7 +446,7 @@ def test_write_adds_to_a_settings_file_and_removes_nothing(tmp_path) -> None:
     assert sb["allowUnsandboxedCommands"] is False and sb["excludedCommands"] == ["docker *"]
     assert sb["filesystem"]["denyRead"][:2] == ["~/private", "~/.ssh"]
     assert sorted(sb["filesystem"]["denyRead"]) == sorted(
-        ["~/private", "~/.ssh", "~/.aws", "~/.config/gh", ".env"])
+        ["~/private", "~/.ssh", "~/.aws", "~/.config/gh", ".env", sd.VAULT_STORE])
     assert sb["filesystem"]["allowWrite"] == ["~/build", "~/.cache/uv"]
 
 
@@ -831,10 +831,12 @@ def test_the_sandbox_block_names_each_dotenv_file_the_project_holds(tmp_path) ->
     root = _project(tmp_path, _DOTENV, f"{_DOTENV}.local", f"{_DOTENV}.example",
                     f"apps/web/{_DOTENV}")
     listed = hs.wanted(root, False, [])["filesystem"]["denyRead"]
-    assert listed == ["~/.ssh", "~/.aws", "~/.config/gh", _DOTENV, f"{_DOTENV}.local",
-                      f"apps/web/{_DOTENV}"]
+    assert listed == ["~/.ssh", "~/.aws", "~/.config/gh", _DOTENV, sd.VAULT_STORE,
+                      f"{_DOTENV}.local", f"apps/web/{_DOTENV}"]
     assert sd.deny_read_for(root, {"deny_read": [f"./{_DOTENV}.local"]}) == [
-        f"./{_DOTENV}.local", _DOTENV, f"apps/web/{_DOTENV}"], "an entry there is not repeated"
+        f"./{_DOTENV}.local", sd.VAULT_STORE, _DOTENV, f"apps/web/{_DOTENV}",
+    ], "an entry there is not repeated"
+    assert sd.deny_read_for(root, {"deny_read": [sd.VAULT_STORE]}).count(sd.VAULT_STORE) == 1
 
 
 def test_write_puts_the_found_files_in_the_local_settings(tmp_path) -> None:

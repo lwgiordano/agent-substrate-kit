@@ -50,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 #   shasum -a 256 scripts/command_policy.py scripts/check_agent_harness.py
 # (identical on every Python — see the module docstring on why raw bytes, not AST).
 MODULE_SOURCE_SHA256 = {
-    "command_policy.py": "ff8138e98c370f48f419effe78c798be5404db09614102d5b1f7845261f1a039",
+    "command_policy.py": "561c61d5c9f1042ce3043644ca4eeb87d4a36e17d83883d43a8b8f583dd39988",
     "check_agent_harness.py": "67907965c1aad5de9244b3c06cc18f79246cf741734dd95aa18ec8700469eb9f",
 }
 

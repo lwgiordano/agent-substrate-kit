@@ -307,6 +307,17 @@ ALLOWLIST: dict[str, str] = {
         "a regular file with one link; rename follows no link at either name",
     "harness_usage.py:ROTATED.os.replace":
         "the destination of that same rename, in the same walked dir fd",
+    # v3.15.0: the vault's Windows fallback. On POSIX the vault reads and writes
+    # through safe_read_bytes / safe_atomic_write; Windows cannot import them
+    # (no fcntl, no dir_fd), and the vault must still run there.
+    "vault.py:path.os.open":
+        "Windows only (_read_unguarded): lstat refused a link and anything but a "
+        "plain file first; O_NOFOLLOW|O_NONBLOCK where the OS has them, fstat "
+        "S_ISREG on the handle, a 1 MB bound",
+    "vault.py:path.os.replace":
+        "Windows only (_write_unguarded): lstat refused a link at the leaf and the "
+        "parent; the source is a new mkstemp file in the same folder, so the "
+        "rename replaces the entry and writes through no link",
 }
 
 

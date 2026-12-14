@@ -1,6 +1,6 @@
 ---
 purpose: Entry point for current substrate contracts and functional knowledge.
-last_human_reviewed: 2026-12-12
+last_human_reviewed: 2026-12-14
 covers:
   - bootstrap.sh
   - manage.sh
@@ -28,6 +28,7 @@ The source kit keeps detail in function-oriented documents:
 - [Lessons, records, and recall](10_lessons_recall.md)
 - [Work receipts and project status](11_receipts_projects.md)
 - [The shell guard](12_shell_guard.md)
+- [The vault](13_vault.md)
 
 ## Operating model
 
@@ -42,9 +43,9 @@ routes executable project commands through an available host backend and fails
 closed when a required backend or containment proof is missing.
 
 The source checkout and an installed consumer have different layouts. These
-thirteen documents belong to the source kit. Bootstrap generates one compact,
+fourteen documents belong to the source kit. Bootstrap generates one compact,
 consumer-local `docs/knowledge/00_substrate.md` whose front matter inventories
-the installed top-level Python and shell scripts. The twelve source siblings are
+the installed top-level Python and shell scripts. The thirteen source siblings are
 not package-owned consumer files.
 
 ## Trust boundary

@@ -133,6 +133,7 @@ _SECRET_FILE = re.compile(
     r"|[\w.-]*\.(?:p12|pfx|keystore|jks)"
     r"|\.netrc|\.pypirc|\.aws/credentials|\.git-credentials|\.pgpass"
     r"|\.config/+gh/+hosts\.yml|\.docker/+config\.json|\.kube/+config"
+    r"|\.agent-substrate(?!/+vault-index\.json(?![\w.-]))(?:/[\w.*?\[\]/-]*)?"
     r"|\.(?:ssh|aws|gnupg)(?:/\*?)?(?![\w./-])"
     r")(?![\w.-])"
 )
@@ -227,10 +228,29 @@ _ACK_TYPES = frozenset((
     "vim xml yaml").split())
 # find and fd hand each file they find to a command (`-exec`, `-x`). These
 # commands print, copy, search or run a file they are given.
-_WALK_WORD = re.compile(r"(?<![\w./+~-])(?:[\w.+~-]*/+(?!/))*(find|fd|fdfind)(?![\w.-])")
-_XARGS_AFTER_PIPE = re.compile(r"(?<!\|)\|(?!\|)[ \t]*(?:[\w./-]*/)?(?:xargs|parallel)\b([^\n|;&]*)")
+_WALK_WORD = re.compile(
+    r"(?<![\w./+~-])(?:[\w.+~-]*/+(?!/))*(find|fd|fdfind|ls|dir|vdir|eza|exa|tree)(?![\w.-])")
+# Programs that list a folder like ls, and tree, which lists every level.
+_LS_LIKE = frozenset({"ls", "dir", "vdir", "eza", "exa", "tree"})
+# `git ls-files -o -i` lists the files Git ignores: a dotenv file among them.
+_GIT_LS_IGNORED = re.compile(r"(?<![\w./-])git(?:[ \t]+-\S+)*[ \t]+ls-files\b([^\n|;&)]*)")
+# `ls -a` and `ls -A` print a folder's dotfiles too: handed to a reader, they
+# are a walk one level deep (`-R`: every level).
+_LS_ALL = re.compile(r"-[A-Za-z0-9]*[aA][A-Za-z0-9]*|--all|--alm(?:o(?:s(?:t(?:-(?:a(?:l(?:l)?)?)?)?)?)?)?")
+_LS_RECURSIVE = re.compile(r"-[A-Za-z0-9]*R[A-Za-z0-9]*|--recursive")
+# ls options whose value is the next word (`-w 80`, `-I x`, `--hide x`).
+_LS_VALUE_SHORT = frozenset("wIT")
+_LS_VALUE_LONG = frozenset({"--width", "--ignore", "--hide", "--tabsize", "--block-size",
+                            "--format", "--time-style", "--color", "--indicator-style",
+                            "--quoting-style", "--sort", "--time"})
+# Words a command may have in front of the program it runs: `command`, `\`,
+# `nice -n 5`, `env`.
+_RUNS_NEXT = (r"(?:\\|(?:command|builtin|exec|nice|nohup|env|time|stdbuf|timeout)"
+              r"(?:[ \t]+-[\w=-]+)*(?:[ \t]+\d+)?[ \t]+){0,3}")
+_XARGS_AFTER_PIPE = re.compile(
+    r"(?<!\|)\|(?!\|)[ \t]*(?:[({][ \t]*)?" + _RUNS_NEXT + r"(?:[\w./-]*/)?(?:xargs|parallel)\b([^\n|;&]*)")
 # A substitution that feeds a reader: `cat $(find . -type f)`.
-_SUBSTITUTION_OPEN = re.compile(r"(?:\$\(|`)[ \t]*$")
+_SUBSTITUTION_OPEN = re.compile(r"(?:\$\(|`)[ \t]*" + _RUNS_NEXT + r"$")
 # xargs options that take the next word as their value (`-n 1`, `-I {}`).
 _XARGS_VALUE_OPTS = frozenset({"-n", "-L", "-l", "-P", "-s", "-d", "-E", "-e", "-I", "-i", "-a",
                                "--max-args", "--max-lines", "--max-procs", "--max-chars",
@@ -1337,6 +1357,34 @@ def _in_text(ranges: list, pos: int) -> bool:
     return k >= 0 and ranges[k][0] <= pos < ranges[k][1]
 
 
+def _ls_operands(args: list) -> list:
+    """The folders an ls is given: its words that are neither options nor an
+    option's value (`ls -a -w 80` lists `.`, not `80`)."""
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+        elif a == "--":
+            continue
+        elif a.startswith("--"):
+            skip = "=" not in a and a in _LS_VALUE_LONG
+        elif a.startswith("-") and len(a) > 1:
+            skip = a[-1] in _LS_VALUE_SHORT
+        else:
+            out.append(a)
+    return out
+
+
+def _fed_to_a_reader(cmd: str, start: int) -> bool:
+    """True when the walk at `start` is inside a substitution a reader takes:
+    `cat $(find .)`, `(cat $(command ls -a))`, `sudo -E cat $(find .)`."""
+    if not _SUBSTITUTION_OPEN.search(cmd, max(0, start - 64), start):
+        return False
+    seg = max(cmd.rfind(c, 0, start) for c in ";&|\n") + 1
+    before = cmd[seg:start].replace("$(", " ").replace("`", " ").split()
+    return any(os.path.basename(w.lstrip("({")).lower() in _FILE_READERS for w in before[:8])
+
+
 def _walk_commands(cmd: str) -> list:
     """(word, arguments) for each find or fd in the command, read from the
     text with the shell's quoting: an escaped parenthesis, `{}` and an
@@ -1356,22 +1404,225 @@ def _walk_commands(cmd: str) -> list:
             args = shlex.split(text)
         except ValueError:
             args = text.replace("'", " ").replace('"', " ").split()
-        fed = bool(_SUBSTITUTION_OPEN.search(cmd, max(0, m.start() - 8), m.start()))
-        if fed:
-            seg = max(cmd.rfind(c, 0, m.start()) for c in ";&|\n") + 1
-            before = cmd[seg:m.start()].replace("$(", " ").replace("`", " ").split()
-            fed = any(os.path.basename(w.lstrip("({")).lower() in _FILE_READERS for w in before[:8])
-        out.append((m.group(1).lower(), args, end, fed))
+        word = m.group(1).lower()
+        if word in _LS_LIKE:
+            opts = [a for a in args if a.startswith("-")]
+            if not any(_LS_ALL.fullmatch(a) for a in opts):
+                continue
+            starts = _ls_operands(args) or ["."]
+            deep = word == "tree" or any(_LS_RECURSIVE.fullmatch(a) for a in opts)
+            word, args = "find", starts + ([] if deep else ["-maxdepth", "1"])
+        out.append((word, args, end, _fed_to_a_reader(cmd, m.start()), m.start()))
+    for m in list(_GIT_LS_IGNORED.finditer(cmd))[:_TRIES - len(out)]:
+        words = m.group(1).split()
+        if (any(w in ("-i", "--ignored") or re.fullmatch(r"-[A-Za-z]*i[A-Za-z]*", w) for w in words)
+                and any(w in ("-o", "--others") or re.fullmatch(r"-[A-Za-z]*o[A-Za-z]*", w)
+                        for w in words)):
+            end = _command_end(cmd, m.end())
+            out.append(("find", ["."], end, _fed_to_a_reader(cmd, m.start()), m.start()))
     return out
+
+
+# A loop that hands each name a walk prints to a reader in its body:
+# `find . | while read f; do cat "$f"; done`, `for f in $(find .); do cat $f; done`.
+_LOOP_KEYWORD = re.compile(r"(?<![\w.$/-])(do|done)(?![\w.-])")
+_WHILE_READ = re.compile(r"[ \t]*(?:[({][ \t]*)?(?:[A-Za-z_]\w*=\S*[ \t]+)*while[ \t]+(?:[A-Za-z_]\w*=\S*[ \t]+)*"
+                         r"read\b([^;\n]*)")
+_WHILE_READ_ANY = re.compile(r"(?<![\w.-])while[ \t]+(?:[A-Za-z_]\w*=\S*[ \t]+)*read\b([^;\n]*)")
+_FOR_IN = re.compile(r"(?<![\w.-])for[ \t]+([A-Za-z_]\w*)[ \t]+in(?:[ \t][^;\n]*)?[ \t]*$")
+# Words a substitution may run in front of the walk: `command`, `nice -n 5`.
+_WALK_LEAD = r"(?:[\w./=-]+[ \t]+){0,4}\\?"
+_SUBSTITUTION_TAIL = re.compile(r"(\$\(|`)[ \t]*" + _WALK_LEAD + r"$")
+_DONE_FED_BY = re.compile(r"(?<![\w.-])(done)[ \t]*(?:<[ \t]*<\(|<<<[ \t]*[\"']?\$\()[ \t]*"
+                          + _WALK_LEAD + r"$")
+_ARRAY_FED_BY = re.compile(r"(?<![\w.-])(?:mapfile|readarray)\b([^;\n<|&]*)<[ \t]*<\([ \t]*"
+                           + _WALK_LEAD + r"$")
+_ARRAY_ASSIGNED = re.compile(r"(?<![\w.$-])([A-Za-z_]\w*)=\([ \t]*$")
+# read options that take the next word as their value; -a names an array.
+_READ_VALUE_OPTS = frozenset("dupntNia")
+_LOOPS_LOOKED_AT = 16
+_BRACED_NAME = re.compile(r"\$\{([A-Za-z_]\w*)")
+# `g=$f`, `g="${f}"`: the start of a copy, checked against the names after it.
+_COPIED_FROM = re.compile(r"(?<![\w$])([A-Za-z_]\w*)=[\"']?(?=\$)")
+# `< $f`, `<"$f"`, `$(<$f)`: input taken from the file a variable names (not
+# `<<` or `<<<`, which feed text).
+_REDIRECTED_FROM = re.compile(r"(?<!<)<(?![<(&])[ \t]*[\"']?(?=\$)")
+# `curl -d @"$f"`, `-F file=@$f`: the file a variable names, sent.
+_UPLOADED_FROM = re.compile(r"(?<![\w@])@[\"']?(?=\$)")
+# A pipeline stage that is a shell reading its script from the pipe.
+_SHELL_STAGE = re.compile(r"[ \t]*(?:[({][ \t]*)?(?:[\w./-]*/)?(?:sh|bash|zsh|dash|ksh)"
+                          r"(?:[ \t]+-[A-Za-z]+)*[ \t]*(?=$|[|;&)\n])")
+_ANY_SUBSTITUTION = re.compile(r"\$\([^()]*\)|`[^`]*`")
+
+
+def _read_names(text: str) -> list:
+    """The variables `read` sets from the words after it (`-r -d '' f` sets f).
+    REPLY when it names none."""
+    try:
+        words = shlex.split(text)
+    except ValueError:
+        words = text.split()
+    names, take, names_from_array = [], False, False
+    for w in words[:32]:
+        if w in ("||", "&&", "|", ";", "do"):
+            break
+        if take:
+            take = False
+            if names_from_array and re.fullmatch(r"[A-Za-z_]\w*", w):
+                names.append(w)
+            continue
+        if w.startswith("-") and len(w) > 1:
+            names_from_array = w.endswith("a")
+            take = w[-1] in _READ_VALUE_OPTS
+            continue
+        names_from_array = False
+        if re.fullmatch(r"[A-Za-z_]\w*", w):
+            names.append(w)
+    return names or ["REPLY"]
+
+
+def _loop_body(cmd: str, start: int) -> tuple | None:
+    """(start, end) of the body of the first `do ... done` from `start`, nested
+    loops included, or None when the text has no closed one."""
+    depth, body = 0, 0
+    for m in _LOOP_KEYWORD.finditer(cmd, start):
+        if m.group(1) == "do":
+            if depth == 0:
+                body = m.end()
+            depth += 1
+        elif depth:
+            depth -= 1
+            if depth == 0:
+                return body, m.start()
+    return None
+
+
+def _names_ref(names: list) -> re.Pattern:
+    return re.compile(r"\$\{?(?:" + "|".join(re.escape(n) for n in names) + r")(?!\w)")
+
+
+def _body_reads(body: str, names: list) -> bool:
+    """True when a loop's body reads the files its variables name: a reader
+    given one (`cat "$f"`, `grep KEY "${f}"`), input redirected from one
+    (`cat<$f`, `$(<$f)`, `done < $f`), or one piped into `xargs cat`. A
+    variable copied from one (`g=$f`, a for loop over one) counts as one, and
+    so does a substitution that mentions one (`"$(realpath $f)"`).
+    `echo "$f"` prints the name only."""
+    ref = _names_ref(names)
+    if not ref.search(body):
+        return False
+    names = list(names)
+    for _ in range(4):
+        more = [m.group(1) for m in list(_FOR_LIST.finditer(body))[:_LOOPS_LOOKED_AT]
+                if ref.search(m.group(2)) and m.group(1) not in names]
+        more += [m.group(1) for m in list(_COPIED_FROM.finditer(body))[:_LOOPS_LOOKED_AT]
+                 if ref.match(body, m.end()) and m.group(1) not in names]
+        if not more:
+            break
+        names += more
+        ref = _names_ref(names)
+    for marks in (_REDIRECTED_FROM, _UPLOADED_FROM):
+        if any(ref.match(body, m.end()) for m in list(marks.finditer(body))[:_LOOPS_LOOKED_AT]):
+            return True
+    if any(_xargs_reader_after(body, m.start()) for m in list(ref.finditer(body))[:_LOOPS_LOOKED_AT]):
+        return True
+    first = "$" + names[0]
+    body = _ANY_SUBSTITUTION.sub(lambda m: first if ref.search(m.group(0)) else m.group(0), body)
+    # `${a[@]}` would be cut at its brace by the command splitter
+    for toks in _simple_commands(_BRACED_NAME.sub(r"$\1", body)):
+        for i, t in enumerate(toks[:_TRIES]):
+            if (os.path.basename(t.lstrip("({")).lower() in _FILE_READERS
+                    and any(ref.search(u) for u in toks[i + 1:])):
+                return True
+    return False
+
+
+def _substitution_close(cmd: str, end: int, backquote: bool) -> int | None:
+    """Where the substitution that holds a walk closes, looking on from the
+    walk's end: the matching `)` of `$(`, or the next backquote."""
+    if backquote:
+        at = cmd.find("`", end)
+        return None if at < 0 else at + 1
+    depth, quote, i = 1, "", end
+    while i < len(cmd):
+        c = cmd[i]
+        if quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c == "\\":
+            i += 1
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return None
+
+
+def _loop_reads_walk(cmd: str, start: int, end: int) -> bool:
+    """True when the names a walk prints reach a reader through a loop: a
+    `while read` it is piped into, a `while read` fed by `done < <(walk)`, or
+    a `for` over `$(walk)`."""
+    # piped into a while loop, maybe through other commands first
+    stop, steps = end, 0
+    while stop < len(cmd) and steps < _LOOPS_LOOKED_AT:
+        if cmd[stop:stop + 1] != "|" or cmd[stop:stop + 2] == "||":
+            break
+        if _SHELL_STAGE.match(cmd, stop + 1):
+            return True             # the names become a script: `| sed 's/^/cat /' | sh`
+        m = _WHILE_READ.match(cmd, stop + 1)
+        if m:
+            body = _loop_body(cmd, m.end())
+            return bool(body) and _body_reads(cmd[body[0]:body[1]], _read_names(m.group(1)))
+        stop, steps = _command_end(cmd, stop + 1), steps + 1
+    base = max(0, start - 512)
+    head = cmd[base:start]
+    # `mapfile -t a < <(walk)`: the array, wherever the rest of the command reads it
+    arr = _ARRAY_FED_BY.search(head)
+    if arr:
+        names = [w for w in arr.group(1).split() if re.fullmatch(r"[A-Za-z_]\w*", w)]
+        close = _substitution_close(cmd, end, False)
+        return close is not None and _body_reads(cmd[close:], names[-1:] or ["MAPFILE"])
+    # `done < <(walk)`: the while loop whose body closes at that `done`
+    fed = _DONE_FED_BY.search(head)
+    if fed:
+        done_at = base + fed.start(1)
+        loops = list(_WHILE_READ_ANY.finditer(cmd, 0, done_at))[-_LOOPS_LOOKED_AT:]
+        for m in reversed(loops):
+            body = _loop_body(cmd, m.end())
+            if body and body[1] == done_at:
+                return _body_reads(cmd[body[0]:body[1]], _read_names(m.group(1)))
+        return False
+    sub = _SUBSTITUTION_TAIL.search(head)
+    if sub is None:
+        return False
+    before = head[:sub.start()].rstrip()
+    # a=($(walk)): the array, wherever the rest of the command reads it
+    arr = _ARRAY_ASSIGNED.search(before)
+    if arr:
+        close = _substitution_close(cmd, end, sub.group(1) == "`")
+        return close is not None and _body_reads(cmd[close:], [arr.group(1)])
+    # for NAME in $(walk) / `walk`; do ...; done
+    m = _FOR_IN.search(before)
+    if m is None:
+        return False
+    close = _substitution_close(cmd, end, sub.group(1) == "`")
+    body = _loop_body(cmd, close) if close is not None else None
+    return bool(body) and _body_reads(cmd[body[0]:body[1]], [m.group(1)])
 
 
 def _walk_gives_secret_to_reader(cmd: str, cwd: str) -> bool | None:
     """True when a find or fd in the command hands a secret file to a command
-    that reads it: by its own -exec or -x, or by a later `| xargs cat`. None
-    when there were more files to look at than the budget allows."""
+    that reads it: by its own -exec or -x, by a later `| xargs cat`, or by a
+    loop whose body reads each name. None when there were more files to look
+    at than the budget allows."""
     budget, seen, unknown = [_WALK_BUDGET], {}, False
-    for word, args, end, fed in _walk_commands(cmd):
-        piped = fed or _xargs_reader_after(cmd, end)
+    for word, args, end, fed, start in _walk_commands(cmd):
+        piped = fed or _xargs_reader_after(cmd, end) or _loop_reads_walk(cmd, start, end)
         if piped and not any(a in _FIND_ACTIONS or a in _FD_EXEC for a in args):
             args = args + (["-exec", "cat"] if word == "find" else ["-x", "cat"])
         got = (_find_reads_secret if word == "find" else _fd_reads_secret)(args, cwd, budget, seen)
@@ -1497,6 +1748,8 @@ _TRAILING_ESCAPES = re.compile(r"(?:\\[ntr])+$")
 # A brace group the shell expands: two alternatives or a sequence, not `{}`.
 _BRACE_LIST = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
 _RM_WORD = re.compile(r"(?<![\w./+~-])(?:[\w.+~-]*/+(?!/))*rm(?![\w.-])")
+# The folder the vault keeps its shared store in: deleting there loses keys.
+_STORE_FOLDER = re.compile(r"\.agent-substrate(?![\w-])")
 _CD_WORD = re.compile(r"(?<![\w./+~-])(?:cd|pushd|popd)(?![\w.-])")
 
 
@@ -2168,6 +2421,313 @@ def profile() -> str:
     return configured
 
 
+# --- names the shell builds when the command runs ----------------------------
+# `f=.en; cat "${f}v"`, `r=tac; $r .env`, `tac $UNSET.env`, `cat .en{v,}` and
+# `tac .e$'n'v` read the same file as `cat .env`. The rules are run again over
+# the command with these written out the way the shell writes them.
+_ASSIGN_AT = re.compile(
+    r"(?:(?:export|local|declare|readonly|typeset)(?:[ \t]+-\w+)*[ \t]+)?([A-Za-z_]\w*)(\+?)=")
+_VALUE_PART = re.compile(r"'[^']*'|\"[^\"$`\\]*\"|[^\s;&|()<>'\"`$\\]+")
+_VALUE_SUBSTITUTION = re.compile(r"\$\([^()]*\)|`[^`]*`")
+# A parameter: `$name`, `${name}`, `${name<op>word}`, and the special ones
+# (`$1`, `$@`, `${#}`). Groups: braced name, its operator text, plain name,
+# plain special.
+_PARAM = re.compile(r"\$(?:\{([A-Za-z_]\w*|[0-9@*#?$!-])([^{}]*)\}|([A-Za-z_]\w*)|([0-9@*#?$!-]))")
+_DQ_ESCAPE = re.compile(r"\\([$`\"\\])")
+# The script a shell or eval is given, in quotes: `bash -c '...'`, `eval "..."`.
+_INNER_SCRIPT = re.compile(
+    r"(?:^|(?<=\s))(?:-[A-Za-z]*c|eval)[ \t]+(?:'([^']*)'|\"((?:[^\"\\]|\\.)*)\")"
+    # text a shell reads as its script: `echo '...' | sh`, `sh <<< '...'`
+    r"|(?:echo|printf)[ \t]+(?:-[A-Za-z]+[ \t]+)*(?:'([^']*)'|\"((?:[^\"\\]|\\.)*)\")[ \t]*\|[ \t]*"
+    r"(?:[\w./-]*/)?(?:sh|bash|zsh|dash|ksh)\b"
+    r"|(?:^|(?<=[\s;&|(]))(?:[\w./-]*/)?(?:sh|bash|zsh|dash|ksh)(?:[ \t]+-[A-Za-z]+)*[ \t]*<<<[ \t]*"
+    r"(?:'([^']*)'|\"((?:[^\"\\]|\\.)*)\")")
+_DOLLAR_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
+_DOLLAR_QUOTE_ESCAPE = re.compile(r"x([0-9A-Fa-f]{1,2})|([0-7]{1,3})")
+# A command word the shell fills in: `$r`, `"${r}"`, `$(which tac)`, a backquote.
+_FILLED_COMMAND_WORD = re.compile(
+    r"\"?(?:\$\{?[A-Za-z_]\w*\}?|\$\([^()]*\)|`[^`]*`)\"?(?=[ \t])")
+_COMMAND_FOLLOWS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "time"})
+_FOR_LIST = re.compile(r"(?<![\w.-])for[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^;\n]{1,512}?)[ \t]*(?=;|\n|\bdo\b)")
+_PLAIN_WORD = re.compile(r"[^\s;&|()<>'\"]+")
+_ESCAPED = {"n": "\n", "t": "\t", "\\": "\\", "'": "'", '"': '"', "a": "\a", "b": "\b",
+            "e": "\x1b", "E": "\x1b", "f": "\f", "r": "\r", "v": "\v"}
+_VALUE_CAP = 1024
+_VALUE_END = " \t;&|\n)"
+# An unset variable is dropped only where it is glued to a name (`$X.env`,
+# `.e*$X`), not where a path goes on after it (`rm -rf $OUT/`).
+_GLUE = re.compile(r"[\w.*?\[\]-]")
+
+
+def _dollar_quote(body: str) -> str:
+    """What a `$'..'` quote holds once its backslash escapes are read."""
+    out, i = [], 0
+    while i < len(body):
+        c = body[i]
+        if c != "\\" or i + 1 >= len(body):
+            out.append(c)
+            i += 1
+            continue
+        m = _DOLLAR_QUOTE_ESCAPE.match(body, i + 1)
+        if m and m.group(1):
+            out.append(chr(int(m.group(1), 16)))
+            i = m.end()
+        elif m and m.group(2):
+            out.append(chr(int(m.group(2), 8) & 0xFF))
+            i = m.end()
+        else:
+            out.append(_ESCAPED.get(body[i + 1], "\\" + body[i + 1]))
+            i += 2
+    return "".join(out)
+
+
+def _param_value(m: re.Match, known: dict, drop: bool) -> str | None:
+    """What the shell writes for one parameter: the value the command gave
+    it, the word of `${x:-word}` or `${x:+word}`, '' for an unset one when
+    `drop`, or None to leave the text as written."""
+    name = m.group(1) or m.group(3) or m.group(4)
+    op = m.group(2) or ""
+    value = known.get(name) if name[:1].isalpha() or name[:1] == "_" else None
+    if value is not None:
+        if op.startswith(":+") or op.startswith("+"):
+            return op[2:] if op.startswith(":") else op[1:]
+        return value
+    if op.startswith((":-", ":=")):
+        return op[2:]
+    if op[:1] in ("-", "="):
+        return op[1:]
+    return "" if drop else None
+
+
+def _glued(cmd: str, start: int, end: int) -> bool:
+    """True when the text from `start` to `end` is glued to a name on either
+    side, looking past the quotes around it: `$X.env`, `.en"$x"v`, `.e*$X`.
+    Not `rm -rf $OUT/`: a `/` goes on to a path, not a name."""
+    j = end
+    while j < len(cmd) and cmd[j] in "\"'":
+        j += 1
+    k = start - 1
+    while k >= 0 and cmd[k] in "\"'":
+        k -= 1
+    return bool(_GLUE.match(cmd, j)) or (k >= 0 and bool(_GLUE.match(cmd, k)))
+
+
+def _quoted_value(inner: str, known: dict, drop_unset: bool) -> str | None:
+    """A double-quoted value with its parameters written out, or None when it
+    runs a command or escapes a character."""
+    if "`" in inner or "$(" in inner or "\\" in inner:
+        return None
+    out, last = [], 0
+    for m in _PARAM.finditer(inner):
+        got = _param_value(m, known, drop_unset)
+        if got is None:
+            return None
+        out.append(inner[last:m.start()] + got)
+        last = m.end()
+    return "".join(out) + inner[last:]
+
+
+def _assigned_value(cmd: str, at: int, known: dict | None = None,
+                    drop_unset: bool = False) -> tuple | None:
+    """(value, end) of what an assignment gives from `at`, quotes removed: a
+    literal, the values of the variables it uses (`b=${a}n`), or a whole
+    `$(...)` the later reference stands for. None when it is put together in
+    a way this does not follow."""
+    known = known or {}
+    m = _VALUE_SUBSTITUTION.match(cmd, at)
+    if m and (m.end() == len(cmd) or cmd[m.end()] in _VALUE_END):
+        return m.group(0), m.end()
+    parts, i = [], at
+    while i < len(cmd) and sum(map(len, parts)) <= _VALUE_CAP:
+        c = cmd[i]
+        if c == "$":
+            pm = _PARAM.match(cmd, i)
+            got = _param_value(pm, known, drop_unset) if pm else None
+            if got is None:
+                return None
+            parts.append(got)
+            i = pm.end()
+            continue
+        if c == '"':
+            j = cmd.find('"', i + 1)
+            got = _quoted_value(cmd[i + 1:j], known, drop_unset) if j > i else None
+            if got is None:
+                return None
+            parts.append(got)
+            i = j + 1
+            continue
+        m = _VALUE_PART.match(cmd, i)
+        if not m:
+            break
+        p = m.group(0)
+        parts.append(p[1:-1] if p[:1] == "'" else p)
+        i = m.end()
+    if i < len(cmd) and cmd[i] not in _VALUE_END:
+        return None
+    value = "".join(parts)
+    return (value, i) if len(value) <= _VALUE_CAP else None
+
+
+def _expand_shell_names(cmd: str, drop_unset: bool) -> str:
+    """The command with the names the shell builds from its own text written
+    out: each variable it assigns a value it can read, `$'..'` decoded, an
+    unset variable glued to a name dropped (`drop_unset`), and a command word
+    it fills in at run time read as `cat` when the command names something
+    secret-looking. Single quotes are left as they are."""
+    return _expand(cmd, drop_unset)[0]
+
+
+def _expand(cmd: str, drop_unset: bool, inherited: dict | None = None) -> tuple:
+    """(_expand_shell_names's text, the variables the command left set),
+    starting from the variables a script inherits."""
+    out, known = [], dict(inherited or {})
+    i, n, quote, at_start = 0, len(cmd), "", True
+    readish = bool(_SECRET_FILE.search(cmd) or _SENSITIVE.search(cmd)
+                   or any(c in cmd for c in "*?["))
+    while i < n:
+        c = cmd[i]
+        if quote == "'":
+            out.append(c)
+            quote = "" if c == "'" else quote
+            i += 1
+            continue
+        if c == "\\":
+            out.append(cmd[i:i + 2])
+            i, at_start = i + 2, False
+            continue
+        if not quote:
+            if c in " \t":
+                out.append(c)
+                i += 1
+                continue
+            if c in ";&|\n(":
+                out.append(c)
+                i, at_start = i + 1, True
+                continue
+            if c == "'":
+                out.append(c)
+                i, quote, at_start = i + 1, "'", False
+                continue
+            if at_start:
+                m = _FOR_LIST.match(cmd, i)
+                if m:
+                    # A for loop sets its variable to each word of its list; the
+                    # word that names something secret is the one to read it as.
+                    words = [w.strip("'\"") for w in m.group(2).split()[:64]]
+                    pick = next((w for w in words if _is_secret_name(w) or _SECRET_FILE.search(w)),
+                                words[0] if words else "")
+                    if "$" not in pick and "`" not in pick:
+                        known[m.group(1)] = pick
+                m = _ASSIGN_AT.match(cmd, i)
+                got = _assigned_value(cmd, m.end(), known, drop_unset) if m else None
+                if got is not None:
+                    known[m.group(1)] = (known.get(m.group(1), "") if m.group(2) else "") + got[0]
+                    out.append(cmd[i:got[1]])
+                    i = got[1]
+                    continue
+                w = _PLAIN_WORD.match(cmd, i)
+                if w and w.group(0) in _COMMAND_FOLLOWS:
+                    out.append(w.group(0))
+                    i = w.end()
+                    continue
+                m = _FILLED_COMMAND_WORD.match(cmd, i)
+                if m:
+                    ref = _PARAM.fullmatch(m.group(0).strip('"'))
+                    value = _param_value(ref, known, False) if ref else None
+                    if value is not None and "$" not in value and "`" not in value:
+                        out.append(value)
+                    else:
+                        out.append("cat" if readish else m.group(0))
+                    i, at_start = m.end(), False
+                    continue
+                at_start = False
+        if c == '"':
+            out.append(c)
+            i, quote, at_start = i + 1, "" if quote == '"' else '"', False
+            continue
+        if c == "$" and not quote and cmd.startswith('$"', i):
+            i += 1                  # `$"..."` is the string, translated: the `$` writes nothing
+            continue
+        if c == "$":
+            m = _DOLLAR_QUOTE.match(cmd, i) if not quote else None
+            if m:
+                text = _dollar_quote(m.group(1))
+                out.append(shlex.quote(text) if text else "''")
+                i, at_start = m.end(), False
+                continue
+            m = _PARAM.match(cmd, i)
+            if m:
+                got = _param_value(m, known, drop_unset and _glued(cmd, i, m.end()))
+                out.append(m.group(0) if got is None else got)
+                i, at_start = m.end(), False
+                continue
+            m = _VALUE_SUBSTITUTION.match(cmd, i) if drop_unset else None
+            if m and _glued(cmd, i, m.end()):
+                # `.en$(true)v`: one form of what the command prints is nothing
+                i, at_start = m.end(), False
+                continue
+        if c == "`" and drop_unset and not quote:
+            m = _VALUE_SUBSTITUTION.match(cmd, i)
+            if m and _glued(cmd, i, m.end()):
+                i, at_start = m.end(), False
+                continue
+        out.append(c)
+        i, at_start = i + 1, False
+    return "".join(out), known
+
+
+def _expand_braces(text: str) -> str:
+    """The text with each unquoted word's brace lists written out
+    (`.en{v,}` is `.env .en`), as far as `_brace_expansions` goes."""
+    out, last = [], 0
+    for m in _PLAIN_WORD.finditer(text):
+        word = m.group(0)
+        if "{" not in word or "${" in word or not _BRACE_LIST.search(word):
+            continue
+        got = _brace_expansions(word)
+        if got:
+            out.append(text[last:m.start()])
+            out.append(" ".join(got))
+            last = m.end()
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _shell_built_variants(cmd: str) -> list:
+    """The command as the shell would build it, at most two forms: with the
+    variables it assigns and the brace lists it expands written out, and the
+    same with an unset variable glued to a name dropped. [] when it has
+    neither a `$` nor a `{`."""
+    out = _forms_of(cmd)
+    # A script a shell is given in quotes (`-c`, `eval`, `echo ... | sh`,
+    # `sh <<<`) is left as written by the pass over the whole command; it gets
+    # its own, with the variables the command set before it.
+    inherited = _expand(cmd, False)[1] if "=" in cmd else {}
+    for m in list(_INNER_SCRIPT.finditer(cmd))[:4]:
+        single = next((g for g in (m.group(1), m.group(3), m.group(5)) if g is not None), None)
+        double = next((g for g in (m.group(2), m.group(4), m.group(6)) if g is not None), "")
+        # inside double quotes the shell removes the backslash of \$ \` \" \\
+        inner = single if single is not None else _DQ_ESCAPE.sub(r"\1", double)
+        for form in _forms_of(inner, inherited, force=bool(inherited)):
+            if form not in out:
+                out.append(form)
+    return out[:8]
+
+
+def _forms_of(cmd: str, inherited: dict | None = None, force: bool = False) -> list:
+    names = force or any(c in cmd for c in "$`") or bool(_FOR_LIST.search(cmd))
+    if not names and "{" not in cmd:
+        return []
+    out = []
+    for drop in (False, True):
+        form = _expand(cmd, drop, inherited)[0] if names else cmd
+        if "{" in form:
+            form = _expand_braces(form)
+        if form != cmd and len(form) <= _MAX_CMD_LEN and form not in out:
+            out.append(form)
+    return out
+
+
 def looks_dangerous_command(cmd: str, profile_name: str | None = None,
                             cwd: str | None = None) -> str | None:
     """Reason string if `cmd` is dangerous (exfil/secret-read/destructive),
@@ -2181,6 +2741,22 @@ def looks_dangerous_command(cmd: str, profile_name: str | None = None,
     if not cmd:
         return None
     prof = profile_name or profile()
+    reason = _judge(cmd, prof, cwd)
+    if reason:
+        return reason
+    # The same rules over the names the shell builds from the command's own
+    # text: a variable it assigns, an unset one it drops, a brace list and a
+    # `$'..'` quote it expands, and a command word it fills in when the
+    # command runs.
+    for variant in _shell_built_variants(cmd[:_MAX_CMD_LEN]):
+        reason = _judge(variant, prof, cwd)
+        if reason:
+            return reason
+    return None
+
+
+def _judge(cmd: str, prof: str, cwd: str | None) -> str | None:
+    """The rules, in order, over one form of the command."""
     full = cmd          # the environment rules read all of it: padding must not hide a dump
     if len(cmd) > _MAX_CMD_LEN:
         if prof == "strict":
@@ -2225,6 +2801,8 @@ def looks_dangerous_command(cmd: str, profile_name: str | None = None,
         return use
     if _destroys_project(cmd, cwd):
         return "recursive delete of the project, its .git, its tests or the home folder (ask the operator)"
+    if _RM_WORD.search(cmd) and _STORE_FOLDER.search(cmd):
+        return "delete in the vault's store folder (.agent-substrate), ask the operator"
     if _ARCHIVE_PIPE_NET.search(cmd):
         return "archive/cat piped to a network upload (exfil)"
     if _NET_UPLOAD_FILE.search(cmd):

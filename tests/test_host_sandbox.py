@@ -58,6 +58,19 @@ def _local(root: Path) -> Path:
     return root / ".claude" / "settings.local.json"
 
 
+def _stand_in_backend(env: dict, home: Path) -> None:
+    """Put stand-ins for the tools Claude Code's sandbox needs first on PATH
+    (bubblewrap and socat on Linux, Seatbelt on macOS), so a test does not
+    depend on what the machine running it has installed."""
+    bin_dir = home / ".bin-with-backend"
+    bin_dir.mkdir(exist_ok=True)
+    for name in (["sandbox-exec"] if sys.platform == "darwin" else ["bwrap", "socat"]):
+        tool = bin_dir / name
+        tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        tool.chmod(0o755)
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+
+
 def _run(root: Path, home: Path, *args: str, backend: bool = True) -> subprocess.CompletedProcess:
     """`backend` decides whether this machine seems to have the tool Claude
     Code's sandbox needs (bubblewrap, or Seatbelt on macOS): a stand-in for it
@@ -66,13 +79,12 @@ def _run(root: Path, home: Path, *args: str, backend: bool = True) -> subprocess
     env = {k: v for k, v in os.environ.items()
            if not k.startswith("SUBSTRATE_") and k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
-    bin_dir = home / (".bin-with-backend" if backend else ".bin-empty")
-    bin_dir.mkdir(exist_ok=True)
     if backend:
-        tool = bin_dir / ("sandbox-exec" if sys.platform == "darwin" else "bwrap")
-        tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        tool.chmod(0o755)
-    env["PATH"] = str(bin_dir) + (os.pathsep + env.get("PATH", "") if backend else "")
+        _stand_in_backend(env, home)
+    else:
+        empty = home / ".bin-empty"
+        empty.mkdir(exist_ok=True)
+        env["PATH"] = str(empty)
     return subprocess.run(
         [sys.executable, str(SCRIPTS / "host_sandbox.py"), "--root", str(root), *args],
         capture_output=True, text=True, env=env, timeout=30)
@@ -845,6 +857,7 @@ def test_write_puts_the_found_files_in_the_local_settings(tmp_path) -> None:
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
+    _stand_in_backend(env, home)
 
     def run(*args):
         return subprocess.run([sys.executable, str(SCRIPTS / "host_sandbox.py"), "--root",
@@ -934,6 +947,7 @@ def test_check_and_write_say_when_the_search_was_cut_short(tmp_path, monkeypatch
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
+    _stand_in_backend(env, home)
 
     def run(*args):
         return subprocess.run([sys.executable, str(SCRIPTS / "host_sandbox.py"), "--root",
@@ -947,6 +961,7 @@ def test_check_and_write_say_when_the_search_was_cut_short(tmp_path, monkeypatch
     assert checked.returncode == 0 and "stopped at its limit" in checked.stderr, checked.stderr
     import substrate_doctor as doc
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", env["PATH"])
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setattr(doc, "ROOT", root)
     said = doc._env_exposure()
@@ -973,6 +988,7 @@ def test_a_sentence_in_a_folder_name_is_written_and_never_printed(tmp_path, monk
     (root / hs.LOCAL).write_text(json.dumps({"sandbox": {"enabled": True}}), encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
+    _stand_in_backend(env, home)
     p = subprocess.run([sys.executable, str(SCRIPTS / "host_sandbox.py"), "--root", str(root),
                         "--check"], capture_output=True, text=True, env=env, timeout=60)
     assert f"apps/web/{_DOTENV}" in p.stderr and "3 more dotenv file(s)" in p.stderr, p.stderr
@@ -1031,3 +1047,71 @@ def test_a_relative_entry_in_the_users_own_settings_names_nothing_in_the_project
     _local(root).write_text(json.dumps({"sandbox": {"filesystem": {
         "denyRead": [f"{_DOTENV}.local"]}}}), encoding="utf-8")
     assert hs.unnamed_env_files(root, hs.effective(root, home)["deny_read"]) == ([], 0)
+
+
+# --- on by default where the machine has it (v3.15.0) -------------------------------------
+
+def _git_repo(tmp_path: Path, config: str = "") -> Path:
+    root = _repo(tmp_path)
+    if config:
+        with (root / ".substrate" / "config").open("a", encoding="utf-8") as fh:
+            fh.write(config)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    return root
+
+
+def test_auto_switches_the_sandbox_on_and_keeps_the_local_file_out_of_git(tmp_path) -> None:
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]["enabled"] is True
+    ignored = subprocess.run(["git", "-C", str(root), "check-ignore", "-q",
+                              ".claude/settings.local.json"])
+    assert ignored.returncode == 0, "the machine's own settings file is never offered for a commit"
+    assert "/.claude/settings.local.json" in (root / ".git" / "info" / "exclude").read_text()
+    assert _run(root, home, "--check").returncode == 0
+
+
+def test_auto_leaves_a_project_that_opted_out_alone(tmp_path) -> None:
+    root = _git_repo(tmp_path, 'SUBSTRATE_HOST_SANDBOX="off"\n')
+    home = tmp_path / "home"
+    home.mkdir()
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0 and "left as it is" in r.stdout, r.stdout
+    assert not _local(root).exists()
+
+
+def test_auto_on_a_machine_without_the_tool_says_how_to_get_it(tmp_path) -> None:
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    r = _run(root, home, "--auto", backend=False)
+    assert r.returncode == 0 and "not switched on" in r.stdout, r.stdout
+    if sys.platform.startswith("linux"):
+        assert "bubblewrap socat" in r.stdout
+    assert not _local(root).exists()
+
+
+def test_linux_needs_bubblewrap_and_socat(monkeypatch) -> None:
+    monkeypatch.setattr(hs.sys, "platform", "linux")
+    monkeypatch.setattr(hs.shutil, "which", lambda t: "/usr/bin/bwrap" if t == "bwrap" else None)
+    assert hs.backend_note() == "socat is not installed"
+    monkeypatch.setattr(hs.shutil, "which", lambda t: None)
+    assert hs.backend_note() == "bubblewrap and socat are not installed"
+    monkeypatch.setattr(hs.shutil, "which", lambda t: f"/usr/bin/{t}")
+    assert hs.backend_note() == ""
+
+
+def test_the_config_key_takes_auto_or_off() -> None:
+    import check_substrate_config as csc
+    from _doc_common import substrate_config_value
+    base = 'SUBSTRATE_PROFILE="standard"\nSUBSTRATE_LANG="none"\nSUBSTRATE_RUNNER="auto"\n'
+    for value, ok in (("auto", True), ("off", True), ("on", False), ("", False)):
+        vals, problem = csc.parse_config_text(base + f'SUBSTRATE_HOST_SANDBOX="{value}"\n')
+        assert (problem is None) is ok, (value, problem)
+    raw = ('SUBSTRATE_HOST_SANDBOX="auto"\n# SUBSTRATE_HOST_SANDBOX="x"\n'
+           "SUBSTRATE_HOST_SANDBOX=off  # later wins\n")
+    assert substrate_config_value(raw, "SUBSTRATE_HOST_SANDBOX") == "off"
+    assert substrate_config_value(raw, "SUBSTRATE_PROFILE") == ""

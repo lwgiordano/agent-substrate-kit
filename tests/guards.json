@@ -327,8 +327,8 @@
     {
       "id": "profile-last-wins",
       "file": "scripts/_doc_common.py",
-      "find": "            val = val[1:-1]\n        profile = val\n    return profile",
-      "replace": "            val = val[1:-1]\n        profile = profile or val\n    return profile",
+      "find": "            val = val[1:-1]\n        value = val\n    return value",
+      "replace": "            val = val[1:-1]\n        value = value or val\n    return value",
       "tests": [
         "tests/test_hook_scripts.py::test_canonical_profile_parser_agrees_with_the_shell_loader",
         "tests/test_hook_scripts.py::test_command_policy_reads_the_profile_like_the_shell_loader"
@@ -6627,6 +6627,76 @@
         "tests/test_vault.py::test_the_guard_and_the_read_rules_cover_the_shared_store"
       ],
       "why": "the agent's file tools overwrite the store's values or its fingerprint key"
+    },
+    {
+      "id": "sandbox-auto-respects-the-opt-out",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if opted_out(root):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_leaves_a_project_that_opted_out_alone"
+      ],
+      "why": "SUBSTRATE_HOST_SANDBOX=off is ignored and the sandbox is switched on anyway"
+    },
+    {
+      "id": "sandbox-auto-skips-a-machine-without-the-tool",
+      "file": "scripts/host_sandbox.py",
+      "find": "        missing = backend_note()\n        if missing:\n            print(f\"host sandbox: not switched on, {missing}. {install_hint()}\".rstrip())\n            return 0\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_on_a_machine_without_the_tool_says_how_to_get_it"
+      ],
+      "why": "the block is written where Claude Code cannot start the sandbox, and nothing says why"
+    },
+    {
+      "id": "sandbox-linux-needs-socat",
+      "file": "scripts/host_sandbox.py",
+      "find": "        missing = [t for t, exe in ((\"bubblewrap\", \"bwrap\"), (\"socat\", \"socat\")) if not shutil.which(exe)]\n",
+      "replace": "        missing = [t for t, exe in ((\"bubblewrap\", \"bwrap\"),) if not shutil.which(exe)]\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_linux_needs_bubblewrap_and_socat"
+      ],
+      "why": "a Linux machine without socat is reported as able to run the sandbox"
+    },
+    {
+      "id": "sandbox-local-settings-kept-out-of-git",
+      "file": "scripts/host_sandbox.py",
+      "find": "    note = keep_local_settings_out_of_git(root)\n",
+      "replace": "    note = \"\"\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_switches_the_sandbox_on_and_keeps_the_local_file_out_of_git"
+      ],
+      "why": "the machine's own settings file is offered for a commit"
+    },
+    {
+      "id": "upgrade-switches-the-sandbox-on",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if _hs.is_file():\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_written_upgrade_switches_the_sandbox_on_unless_the_project_opted_out"
+      ],
+      "why": "an upgrade never switches the sandbox on in a project installed before v3.15.0"
+    },
+    {
+      "id": "upgrade-render-does-not-decide-the-sandbox",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "            cmd.append(\"--no-host-sandbox\")\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_written_upgrade_switches_the_sandbox_on_unless_the_project_opted_out"
+      ],
+      "why": "the upgrade's render switches the sandbox on before the project's opt-out is restored"
+    },
+    {
+      "id": "install-ignores-the-local-settings",
+      "file": "bootstrap.sh",
+      "find": "for line in docs/CURRENT_SESSION.md docs/.todo_state.json .claude/settings.local.json .substrate/memory/",
+      "replace": "for line in docs/CURRENT_SESSION.md docs/.todo_state.json .substrate/memory/",
+      "tests": [
+        "tests/test_hook_scripts.py::test_install_writes_the_host_sandbox_key_and_ignores_the_local_settings"
+      ],
+      "why": "a fresh install offers the machine's own settings file for a commit"
     }
   ]
 }

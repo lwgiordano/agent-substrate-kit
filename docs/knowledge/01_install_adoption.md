@@ -3,6 +3,7 @@ purpose: Installation and adoption across new and existing repositories.
 asserts:
   - bootstrap.sh::_safe_mkdir_p
   - bootstrap.sh::wappend
+  - scripts/host_sandbox.py::def opted_out(root: Path) -> bool:
   - scripts/run_python_gate.sh::_ruff_args
   - bootstrap.sh::AGENTS.md.kit
   - scripts/agent_instructions.py::KIT_COPY
@@ -114,6 +115,15 @@ kit text and is dropped; the plan shows it as removed. The doctor warns when the
 copy, and when the whole file passes the 1,500-token estimate that
 `context-report --budget` also uses. The template's own part stays 500 tokens
 under that estimate.
+
+Since v3.15.0 install and a written upgrade switch the sandbox on by default:
+they run the kit's own `host_sandbox.py --auto`, which writes the block below
+unless `.substrate/config` says `SUBSTRATE_HOST_SANDBOX="off"` (what
+`bootstrap.sh --no-host-sandbox` writes) or the machine lacks the tool
+(Seatbelt on macOS; bubblewrap and socat on Linux and WSL2), in which case it
+prints how to get it. It never fails the install or the upgrade. The local
+settings file is this machine's: install lists it in `.gitignore`, and a write
+adds it to `.git/info/exclude` when Git would otherwise offer it for a commit.
 
 `./manage.sh enable host-sandbox` builds Claude Code's `sandbox` settings block
 from `.substrate/sandbox.json` (`deny_read`, plus `allowed_domains` when the

@@ -1173,7 +1173,14 @@ def substrate_profile(raw: str) -> str:
     allowed domain belongs to the caller, which is where the two
     callers differ in what an invalid value means.
     """
-    profile = ""
+    return substrate_config_value(raw, "SUBSTRATE_PROFILE")
+
+
+def substrate_config_value(raw: str, key: str) -> str:
+    """The value of one `.substrate/config` key, read by the rules
+    `substrate_profile` documents (the shell loader's, line for line), or ""
+    when the key never appears."""
+    value = ""
     for line in raw.split("\n"):
         line = line.strip()
         if not line or line.startswith("#"):
@@ -1183,14 +1190,14 @@ def substrate_profile(raw: str) -> str:
         if " #" in line:
             line = line.split(" #", 1)[0]
         line = line.rstrip()
-        key, sep, val = line.partition("=")
-        if not sep or key.strip() != "SUBSTRATE_PROFILE":
+        name, sep, val = line.partition("=")
+        if not sep or name.strip() != key:
             continue
         val = val.strip()
         if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
             val = val[1:-1]
-        profile = val
-    return profile
+        value = val
+    return value
 
 
 # HISTORY outcome labels (v3.9.0). "What happened" was recorded; "did it work"

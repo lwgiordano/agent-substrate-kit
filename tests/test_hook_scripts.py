@@ -83,6 +83,11 @@ def _run_bootstrap_into_template(boot: Path, tpl: Path, flags: tuple[str, ...]) 
         print(f"bootstrap template FAILED (rc={r.returncode}) for flags={flags}:\n"
               f"{r.stdout[-1000:]}\n{r.stderr[-1000:]}", file=sys.stderr)
         return False
+    # Install switches Claude Code's sandbox on when PATH holds its tools, and the
+    # template is built under whatever PATH the first test that asks has. The
+    # cached copy starts without the machine's local settings, so every test sees
+    # the same install; the switch itself has tests of its own.
+    (tpl / ".claude" / "settings.local.json").unlink(missing_ok=True)
     return (tpl / "manage.sh").exists()
 
 
@@ -16572,10 +16577,11 @@ def test_an_upgrade_keeps_agents_md_and_refreshes_the_kit_copy(tmp_path) -> None
     assert agents.read_text(encoding="utf-8") == current
 
 
-def test_enable_host_sandbox_runs_through_manage_sh(tmp_path) -> None:
+def test_enable_host_sandbox_runs_through_manage_sh(tmp_path, monkeypatch) -> None:
     repo, home = tmp_path / "proj", tmp_path / "home"
     repo.mkdir()
     home.mkdir()
+    monkeypatch.setenv("PATH", _sandbox_tool_env(home)["PATH"])
     if not _bootstrapped(repo):
         return
     off = _manage(repo, "enable", "host-sandbox", "--check", home=home)
@@ -16604,6 +16610,7 @@ def test_go_live_reports_the_host_sandbox_and_never_fails_on_it(tmp_path, monkey
     (repo / ".claude").mkdir(parents=True)
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", _sandbox_tool_env(home)["PATH"])
     monkeypatch.setattr(doc, "ROOT", repo)
     local = repo / ".claude" / "settings.local.json"
     row = doc._host_sandbox_row()
@@ -17592,6 +17599,7 @@ def test_go_live_and_the_doctor_say_when_an_env_file_has_no_host_sandbox(tmp_pat
     (repo / ".claude").mkdir(parents=True)
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", _sandbox_tool_env(home)["PATH"])
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setattr(doc, "ROOT", repo)
     assert doc._env_exposure() == "", "no file, nothing to say"
@@ -18183,6 +18191,7 @@ def test_the_doctor_says_when_the_sandbox_list_does_not_name_a_dotenv_file(tmp_p
     (repo / "apps" / "web").mkdir(parents=True)
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", _sandbox_tool_env(home)["PATH"])
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setattr(doc, "ROOT", repo)
     local = repo / ".claude" / "settings.local.json"
@@ -18985,3 +18994,81 @@ def test_a_delete_in_the_vaults_store_folder_needs_the_operator(tmp_path) -> Non
     for cmd in ("rm -rf " + store, "cd " + store + "/vault; rm -rf .", "rm " + store + "/vault-index.json"):
         assert _verdict(cmd, root) == want, cmd
     assert _verdict("rm -rf build", root) is None
+
+
+# --- Claude Code's own sandbox, on by default where the machine has it (v3.15.0) --------
+
+def _sandbox_tool_env(home: Path) -> dict:
+    """An environment where this machine seems to have the sandbox tool, whatever
+    the machine running the tests has: stand-ins first on PATH."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("SUBSTRATE_") and k != "CLAUDE_CONFIG_DIR"}
+    env["HOME"] = str(home)
+    bin_dir = home / ".bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name in (["sandbox-exec"] if sys.platform == "darwin" else ["bwrap", "socat"]):
+        (bin_dir / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def test_install_writes_the_host_sandbox_key_and_ignores_the_local_settings(tmp_path) -> None:
+    if not _bootstrapped(tmp_path):
+        return
+    cfg = (tmp_path / ".substrate" / "config").read_text(encoding="utf-8")
+    assert 'SUBSTRATE_HOST_SANDBOX="auto"' in cfg
+    ignored = subprocess.run(["git", "-C", str(tmp_path), "check-ignore", "-q",
+                              ".claude/settings.local.json"])
+    assert ignored.returncode == 0
+
+
+def test_install_with_no_host_sandbox_opts_the_project_out(tmp_path) -> None:
+    if not _clone_template(("--no-doctor", "--no-host-sandbox"), tmp_path):
+        return
+    cfg = (tmp_path / ".substrate" / "config").read_text(encoding="utf-8")
+    assert 'SUBSTRATE_HOST_SANDBOX="off"' in cfg
+    assert not (tmp_path / ".claude" / "settings.local.json").exists()
+
+
+def test_a_written_upgrade_switches_the_sandbox_on_unless_the_project_opted_out(tmp_path) -> None:
+    if not _bootstrapped(tmp_path):
+        return
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.email=t@example.com", "-c",
+                    "user.name=t", "commit", "-qm", "install", "--no-verify"], check=True)
+    env = _sandbox_tool_env(tmp_path.parent / "home")
+
+    def upgrade():
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPTS / "substrate_upgrade.py"), "--root", str(tmp_path),
+             "--from", str(ROOT), "--allow-unverified", "--write"],
+            cwd=ROOT, capture_output=True, text=True, timeout=300, env=env)
+
+    local = tmp_path / ".claude" / "settings.local.json"
+    cfg = tmp_path / ".substrate" / "config"
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace(
+        'SUBSTRATE_HOST_SANDBOX="auto"', 'SUBSTRATE_HOST_SANDBOX="off"'), encoding="utf-8")
+    r = upgrade()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "host sandbox: left as it is" in r.stdout and not local.exists()
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace(
+        'SUBSTRATE_HOST_SANDBOX="off"', 'SUBSTRATE_HOST_SANDBOX="auto"'), encoding="utf-8")
+    r = upgrade()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(local.read_text(encoding="utf-8"))["sandbox"]["enabled"] is True
+    assert "host sandbox:" in r.stdout
+
+
+
+def test_an_installed_project_has_the_vault_command(tmp_path) -> None:
+    """A consumer's manage.sh is rendered from templates/manage.sh.template, not
+    copied from the kit's: a command added to one and not the other is missing
+    in every project the kit is installed in."""
+    if not _bootstrapped(tmp_path):
+        return
+    r = subprocess.run(["./manage.sh", "vault", "list"], cwd=tmp_path, capture_output=True,
+                       text=True, timeout=120)
+    assert r.returncode == 0 and "the vault is empty" in r.stdout, r.stdout + r.stderr
+    assert (tmp_path / "scripts" / "vault.py").is_file()
+    assert (tmp_path / ".claude" / "skills" / "vault" / "SKILL.md").is_file()

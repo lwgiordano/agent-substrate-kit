@@ -128,7 +128,8 @@ write a program that opens the dotenv file, or prints a key `run` gave it in
 a form the mask does not know (reversed, say); answer the vault's terminal
 prompt through a pseudo-terminal it opens; show a window on a display it runs
 and click it; or run its own copy of the vault, whose window then names a
-folder of its choosing. The boundary is the OS sandbox: with it on, the
+folder of its choosing. The boundary is the OS sandbox, which install and
+upgrade switch on where the machine has the tool: with it on, the
 dotenv files and the store cannot be read inside it, and each vault command
 needs the unsandboxed retry, which Claude Code asks the person about outside
 the agent's reach.

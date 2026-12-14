@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TARGET="$(pwd)"; RUNNER="auto"; WORKFLOW="superpowers"; UI_ENABLED="no"; PROFILE="standard"; LANG_PRIMARY="auto"; FORCE="no"; INSTALL_TOOLS="no"; RUN_DOCTOR="yes"; SANDBOX="0"; REMOTE_GOVERNANCE="0"; DEV_TESTS="no"
+TARGET="$(pwd)"; RUNNER="auto"; WORKFLOW="superpowers"; UI_ENABLED="no"; PROFILE="standard"; LANG_PRIMARY="auto"; FORCE="no"; INSTALL_TOOLS="no"; RUN_DOCTOR="yes"; SANDBOX="0"; REMOTE_GOVERNANCE="0"; DEV_TESTS="no"; HOST_SANDBOX="auto"
 usage(){ cat <<'HELP'
 Agent Substrate Kit v3 bootstrap
 Options:
@@ -14,11 +14,13 @@ Options:
   --force
   --install-tools   (runs `manage.sh setup`; bootstrap FAILS if setup does not complete)
   --no-doctor
+  --no-host-sandbox   (leave Claude Code's own OS sandbox off; by default it is switched
+                       on wherever this machine has it: Seatbelt, or bubblewrap and socat)
   --dev-tests   (vendor the kit's FULL self-test suite for dogfooding; default
                 omits the heavy behavioral self-tests from the install)
 HELP
 }
-while [[ $# -gt 0 ]]; do case "$1" in --target) TARGET="$2"; shift 2;; --runner) RUNNER="$2"; shift 2;; --workflow) WORKFLOW="$2"; shift 2;; --ui) UI_ENABLED="$2"; shift 2;; --profile) PROFILE="$2"; shift 2;; --lang) LANG_PRIMARY="$2"; shift 2;; --force) FORCE="yes"; shift;; --install-tools) INSTALL_TOOLS="yes"; shift;; --no-doctor) RUN_DOCTOR="no"; shift;; --dev-tests) DEV_TESTS="yes"; shift;; -h|--help) usage; exit 0;; *) echo "Unknown option $1"; usage; exit 1;; esac; done
+while [[ $# -gt 0 ]]; do case "$1" in --target) TARGET="$2"; shift 2;; --runner) RUNNER="$2"; shift 2;; --workflow) WORKFLOW="$2"; shift 2;; --ui) UI_ENABLED="$2"; shift 2;; --profile) PROFILE="$2"; shift 2;; --lang) LANG_PRIMARY="$2"; shift 2;; --force) FORCE="yes"; shift;; --no-host-sandbox) HOST_SANDBOX="off"; shift;; --install-tools) INSTALL_TOOLS="yes"; shift;; --no-doctor) RUN_DOCTOR="no"; shift;; --dev-tests) DEV_TESTS="yes"; shift;; -h|--help) usage; exit 0;; *) echo "Unknown option $1"; usage; exit 1;; esac; done
 case "$RUNNER" in auto|uv|python|poetry) ;; *) echo "invalid runner"; exit 1;; esac
 case "$WORKFLOW" in superpowers|gsd|none) ;; *) echo "invalid workflow"; exit 1;; esac
 # `+`-separated suffixes are CLI ALIASES, not new config enums: `strict+sandbox`,
@@ -192,6 +194,7 @@ if [ ! -e .substrate/config ] || [ "$FORCE" == "yes" ]; then
     echo "SUBSTRATE_PROFILE=\"$PROFILE\""
     echo "SUBSTRATE_LANG=\"$LANG_PRIMARY\""
     echo "SUBSTRATE_RUNNER=\"$RUNNER\""
+    echo "SUBSTRATE_HOST_SANDBOX=\"$HOST_SANDBOX\"   # auto = install and upgrade switch the Claude Code sandbox on where this machine has it; off = leave it alone"
     echo "SUBSTRATE_SANDBOX=\"$SANDBOX\"   # 1 = contain agent egress via scripts/sandbox_exec.sh (backend resolved from .substrate/sandbox.json)"
     echo "SUBSTRATE_REMOTE_GOVERNANCE=\"$REMOTE_GOVERNANCE\"   # 1 = enforce remote governance (CODEOWNERS coverage + trusted-base authority); needs a GitHub remote"
     case "$LANG_PRIMARY" in
@@ -393,7 +396,7 @@ if ! grep -q 'docs/REJECTED.md' .gitattributes 2>/dev/null; then wappend .gitatt
 # the reader could not parse. Seed it only when ABSENT — never overwrite a bus.
 if ! grep -q 'AGENT_BUS.md' .gitattributes 2>/dev/null; then wappend .gitattributes; echo 'AGENT_BUS.md merge=union' >> .gitattributes; fi
 if [ ! -e AGENT_BUS.md ] && [ -f "$KIT_DIR/templates/AGENT_BUS.md.template" ]; then copy "$KIT_DIR/templates/AGENT_BUS.md.template" AGENT_BUS.md; fi
-wappend .gitignore; [ -e .gitignore ] || touch .gitignore; for line in docs/CURRENT_SESSION.md docs/.todo_state.json .substrate/memory/ .substrate/traces/ .substrate/receipts/ .substrate/usage/ .substrate/audits/ .substrate/venv/ .substrate/dep_cooldown_cache.json 'ai/audits/*/audit-report.json' __pycache__/ .venv/ .pytest_cache/ .ruff_cache/ .mypy_cache/ node_modules/ dist/ build/; do grep -qxF "$line" .gitignore || echo "$line" >> .gitignore; done
+wappend .gitignore; [ -e .gitignore ] || touch .gitignore; for line in docs/CURRENT_SESSION.md docs/.todo_state.json .claude/settings.local.json .substrate/memory/ .substrate/traces/ .substrate/receipts/ .substrate/usage/ .substrate/audits/ .substrate/venv/ .substrate/dep_cooldown_cache.json 'ai/audits/*/audit-report.json' __pycache__/ .venv/ .pytest_cache/ .ruff_cache/ .mypy_cache/ node_modules/ dist/ build/; do grep -qxF "$line" .gitignore || echo "$line" >> .gitignore; done
 [ -e docs/.todo_state.json ] || { wprep docs/.todo_state.json; echo '{"version":1,"items":[]}' > docs/.todo_state.json; }
 # Run substrate tools from the KIT, never the target's `scripts/` copy (v3.8.21 / bootstrap:323):
 # on a non-force install into a repo with a pre-existing `scripts/update_manifest.py` collision,
@@ -472,6 +475,10 @@ if [ "$RUN_DOCTOR" == "yes" ]; then
   if [ "$INSTALL_TOOLS" == "yes" ]; then DOCTOR_MODE=""; else DOCTOR_MODE="--quick"; fi
   python3 "$KIT_DIR/scripts/substrate_doctor.py" $DOCTOR_MODE || python "$KIT_DIR/scripts/substrate_doctor.py" $DOCTOR_MODE
 fi
+# Claude Code's own OS sandbox, on by default where this machine has it (v3.15.0).
+# The KIT's copy runs, on this project; it says one line and never fails the install.
+python3 "$KIT_DIR/scripts/host_sandbox.py" --auto --root "$PWD" 2>/dev/null \
+  || python "$KIT_DIR/scripts/host_sandbox.py" --auto --root "$PWD" 2>/dev/null || true
 echo; echo "==> Agent Substrate Kit v3 installed (profile=$PROFILE, lang=$LANG_PRIMARY)."; echo "Next: ./manage.sh setup && ./manage.sh doctor --operational && ./manage.sh check"
 # A project that already has code has no knowledge doc for it yet, and the docs
 # check refuses a commit until it does. Say so: the closing line used to send

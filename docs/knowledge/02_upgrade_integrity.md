@@ -83,6 +83,14 @@ The writer's own stripped-install fallback is tested against the canonical
 install-owned and optional inventories so an import failure cannot silently
 shrink the provenance baseline.
 
+After a successful write, and only then, the upgrade runs its own
+`host_sandbox.py --auto` on the target (v3.15.0): Claude Code's sandbox is
+switched on where the machine has the tool unless `SUBSTRATE_HOST_SANDBOX` is
+`off`, and the one line it prints is passed on. It never changes the
+upgrade's exit code ([install](01_install_adoption.md)). The render itself is
+given `--no-host-sandbox`: it runs before the project's own config is
+restored, so an opt-out there would not yet count.
+
 The drift map in `.substrate/install.json` is agent-writable. It detects
 accidental or ordinary local changes but is not a local cryptographic integrity
 anchor. A process that edits both a target engine and its baseline is already

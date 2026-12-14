@@ -1103,6 +1103,12 @@ def _main_after_args(a) -> int:
                "--profile", alias, "--lang", answers.get("lang", "auto"),
                "--runner", answers.get("runner", "auto"), "--workflow", answers.get("workflow", "superpowers"),
                "--ui", answers.get("ui", "no")]
+        # The render must not decide the sandbox: it runs before the project's own
+        # .substrate/config is restored, so an opt-out there would not count. The
+        # upgrade decides once, after the restore (below). A kit too old for the
+        # flag has no sandbox step to skip.
+        if "--no-host-sandbox" in (_safe_read_text(kit / "bootstrap.sh", kit, max_bytes=8 << 20) or ""):
+            cmd.append("--no-host-sandbox")
         # Capture the required_* lock values as the LAST read before the mutation (v3.8.14 / P1):
         # a concurrent RAISE landing between the check above and the render would be clobbered by
         # bootstrap+restore, so we reconcile raise-only after restore (never lower it). The
@@ -1308,6 +1314,19 @@ def _main_after_args(a) -> int:
         if _pc2:
             print(_pc2, file=sys.stderr)
             return 2
+        # Claude Code's own sandbox, on by default where this machine has it
+        # (v3.15.0). The engine's own copy runs, never the target's; it never
+        # fails the upgrade, and SUBSTRATE_HOST_SANDBOX="off" leaves it alone.
+        _hs = Path(__file__).resolve().parent / "host_sandbox.py"
+        if _hs.is_file():
+            try:
+                _r = subprocess.run([sys.executable, "-I", str(_hs), "--auto", "--root", str(root)],
+                                    capture_output=True, text=True, timeout=120)
+                _lines = [ln for ln in (_r.stdout or "").splitlines() if ln.startswith("host sandbox:")]
+                if _lines:
+                    print(_lines[-1])
+            except (OSError, subprocess.TimeoutExpired):
+                print("host sandbox: not checked (the tool did not answer); ./manage.sh enable host-sandbox --plan")
         print(f"substrate upgrade: applied {new_ver}. Review `git diff`, run `./manage.sh check`, then commit.")
         return 0
 

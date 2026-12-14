@@ -66,7 +66,8 @@ except Exception as _e:  # pragma: no cover - exercised via staged broken module
 _ALLOWED_KEYS = {"SUBSTRATE_PROFILE", "SUBSTRATE_LANG", "SUBSTRATE_RUNNER",
                  "LINT_CMD", "TYPECHECK_CMD", "TEST_CMD", "SUBSTRATE_CODE_SUFFIXES",
                  "SUBSTRATE_SANDBOX", "SUBSTRATE_REMOTE_GOVERNANCE", "SUBSTRATE_DEP_COOLDOWN",
-                 "SUBSTRATE_SECURITY_SCANNERS", "SUBSTRATE_RELEASE_BACKEND"}
+                 "SUBSTRATE_SECURITY_SCANNERS", "SUBSTRATE_RELEASE_BACKEND",
+                 "SUBSTRATE_HOST_SANDBOX"}
 # Non-negative-integer keys (validated numerically, not against a fixed enum domain).
 # SUBSTRATE_DEP_COOLDOWN=N opts into the dependency-cooldown tier — flag direct deps
 # whose resolved version published < N days ago (a fresh-version risk signal). 0 = off. v3.7.2.
@@ -77,6 +78,9 @@ _ENUMS = {
     "SUBSTRATE_RUNNER": {"auto", "uv", "python", "poetry"},
     # SUBSTRATE_SANDBOX=1 opts into the egress-containment tier (sandbox_exec.sh).
     "SUBSTRATE_SANDBOX": {"0", "1"},
+    # SUBSTRATE_HOST_SANDBOX: install and upgrade switch Claude Code's own sandbox on
+    # where the machine has it (auto, the default when absent) or leave it alone (off).
+    "SUBSTRATE_HOST_SANDBOX": {"auto", "off"},
     # SUBSTRATE_REMOTE_GOVERNANCE=1 opts into the remote-governance tier (CODEOWNERS
     # coverage, trusted-base authority) — orthogonal to the governance PROFILE so a
     # repo can be strict-LOCAL (no remote) or standard+remote. v3.6.0.

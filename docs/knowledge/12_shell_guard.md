@@ -179,8 +179,8 @@ usage"`). The evals list the first three and these two as blocked by design
 ## The control that holds
 
 For a shell read, that is the OS sandbox's read-deny list: the kernel refuses
-the open, whatever the command is called. On Claude Code,
-`./manage.sh enable host-sandbox --write` switches it on with `denyRead` from
+the open, whatever the command is called. On Claude Code, install and upgrade
+switch it on where the machine has the tool (`enable host-sandbox --write` by hand), with `denyRead` from
 `.substrate/sandbox.json` ([install](01_install_adoption.md)), and adds each
 secret dotenv file the project holds by its path (`.env.local`,
 `apps/web/.env`), by plain path, not a pattern whose meaning there Claude

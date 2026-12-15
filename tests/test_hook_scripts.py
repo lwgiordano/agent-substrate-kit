@@ -19038,10 +19038,16 @@ def test_a_written_upgrade_switches_the_sandbox_on_unless_the_project_opted_out(
     subprocess.run(["git", "-C", str(tmp_path), "-c", "user.email=t@example.com", "-c",
                     "user.name=t", "commit", "-qm", "install", "--no-verify"], check=True)
     env = _sandbox_tool_env(tmp_path.parent / "home")
+    # `./manage.sh upgrade` runs the project's own engine, whose neighbour is the
+    # project's own copy of the sandbox tool. A stand-in there must not be what runs.
+    engine = tmp_path.parent / "engine" / "scripts"
+    _shutil.copytree(SCRIPTS, engine)
+    (engine / "host_sandbox.py").write_text('print("host sandbox: the stand-in ran")\n',
+                                            encoding="utf-8")
 
     def upgrade():
         return subprocess.run(
-            [sys.executable, "-I", str(SCRIPTS / "substrate_upgrade.py"), "--root", str(tmp_path),
+            [sys.executable, "-I", str(engine / "substrate_upgrade.py"), "--root", str(tmp_path),
              "--from", str(ROOT), "--allow-unverified", "--write"],
             cwd=ROOT, capture_output=True, text=True, timeout=300, env=env)
 
@@ -19056,8 +19062,33 @@ def test_a_written_upgrade_switches_the_sandbox_on_unless_the_project_opted_out(
         'SUBSTRATE_HOST_SANDBOX="off"', 'SUBSTRATE_HOST_SANDBOX="auto"'), encoding="utf-8")
     r = upgrade()
     assert r.returncode == 0, r.stdout + r.stderr
+    assert "stand-in" not in r.stdout, r.stdout
     assert json.loads(local.read_text(encoding="utf-8"))["sandbox"]["enabled"] is True
     assert "host sandbox:" in r.stdout
+
+
+def test_install_again_with_no_host_sandbox_leaves_the_sandbox_off(tmp_path) -> None:
+    """Without --force an existing config is kept, so the flag is not written
+    into it: the flag itself must still stop this run from switching it on."""
+    if not _bootstrapped(tmp_path):
+        return
+    env = _sandbox_tool_env(tmp_path.parent / "home")
+    r = subprocess.run(["bash", str(ROOT / "bootstrap.sh"), "--target", str(tmp_path),
+                        "--no-doctor", "--no-host-sandbox"],
+                       capture_output=True, text=True, timeout=300, env=env)
+    assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
+    assert not (tmp_path / ".claude" / "settings.local.json").exists()
+    assert 'add SUBSTRATE_HOST_SANDBOX="off"' in r.stdout, r.stdout[-1500:]
+    # The note reads the config as the loader does: the last line for the key wins.
+    cfg = tmp_path / ".substrate" / "config"
+    text = cfg.read_text(encoding="utf-8")
+    cfg.write_text(text.replace('SUBSTRATE_HOST_SANDBOX="auto"', 'SUBSTRATE_HOST_SANDBOX="off"')
+                   + 'SUBSTRATE_HOST_SANDBOX="auto"\n', encoding="utf-8")
+    r = subprocess.run(["bash", str(ROOT / "bootstrap.sh"), "--target", str(tmp_path),
+                        "--no-doctor", "--no-host-sandbox"],
+                       capture_output=True, text=True, timeout=300, env=env)
+    assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
+    assert 'add SUBSTRATE_HOST_SANDBOX="off"' in r.stdout, r.stdout[-1500:]
 
 
 

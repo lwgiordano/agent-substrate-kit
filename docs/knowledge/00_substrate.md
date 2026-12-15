@@ -1,6 +1,6 @@
 ---
 purpose: Entry point for current substrate contracts and functional knowledge.
-last_human_reviewed: 2026-12-14
+last_human_reviewed: 2026-12-15
 covers:
   - bootstrap.sh
   - manage.sh

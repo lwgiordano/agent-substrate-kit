@@ -477,8 +477,17 @@ if [ "$RUN_DOCTOR" == "yes" ]; then
 fi
 # Claude Code's own OS sandbox, on by default where this machine has it (v3.15.0).
 # The KIT's copy runs, on this project; it says one line and never fails the install.
-python3 "$KIT_DIR/scripts/host_sandbox.py" --auto --root "$PWD" 2>/dev/null \
-  || python "$KIT_DIR/scripts/host_sandbox.py" --auto --root "$PWD" 2>/dev/null || true
+# --no-host-sandbox skips it on this run even when the config was not rewritten.
+if [ "$HOST_SANDBOX" = "off" ]; then
+  if [ "$FORCE" != "yes" ] && [ -f .substrate/config ] \
+     && ! grep -E '^[[:space:]]*SUBSTRATE_HOST_SANDBOX=' .substrate/config | tail -n 1 \
+          | grep -Eq "=[[:space:]]*[\"']?off[\"']?([[:space:]]|#|\$)"; then
+    echo "note: .substrate/config was kept as it was; add SUBSTRATE_HOST_SANDBOX=\"off\" to it so an upgrade leaves the sandbox off too"
+  fi
+else
+  python3 "$KIT_DIR/scripts/host_sandbox.py" --auto --root "$PWD" 2>/dev/null \
+    || python "$KIT_DIR/scripts/host_sandbox.py" --auto --root "$PWD" 2>/dev/null || true
+fi
 echo; echo "==> Agent Substrate Kit v3 installed (profile=$PROFILE, lang=$LANG_PRIMARY)."; echo "Next: ./manage.sh setup && ./manage.sh doctor --operational && ./manage.sh check"
 # A project that already has code has no knowledge doc for it yet, and the docs
 # check refuses a commit until it does. Say so: the closing line used to send

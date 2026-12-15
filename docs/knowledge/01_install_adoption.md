@@ -4,6 +4,7 @@ asserts:
   - bootstrap.sh::_safe_mkdir_p
   - bootstrap.sh::wappend
   - scripts/host_sandbox.py::def opted_out(root: Path) -> bool:
+  - scripts/host_sandbox.py::def auto_hold(root: Path, home: Path | None = None) -> str:
   - scripts/run_python_gate.sh::_ruff_args
   - bootstrap.sh::AGENTS.md.kit
   - scripts/agent_instructions.py::KIT_COPY
@@ -11,7 +12,7 @@ asserts:
   - scripts/host_sandbox.py::settings.local.json
   - scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:
   - scripts/substrate_doctor.py::def _env_exposure():
-last_human_reviewed: 2026-12-14
+last_human_reviewed: 2026-12-15
 covers:
   - bootstrap.sh
   - manage.sh
@@ -118,12 +119,21 @@ under that estimate.
 
 Since v3.15.0 install and a written upgrade switch the sandbox on by default:
 they run the kit's own `host_sandbox.py --auto`, which writes the block below
-unless `.substrate/config` says `SUBSTRATE_HOST_SANDBOX="off"` (what
-`bootstrap.sh --no-host-sandbox` writes) or the machine lacks the tool
-(Seatbelt on macOS; bubblewrap and socat on Linux and WSL2), in which case it
-prints how to get it. It never fails the install or the upgrade. The local
-settings file is this machine's: install lists it in `.gitignore`, and a write
-adds it to `.git/info/exclude` when Git would otherwise offer it for a commit.
+unless someone chose otherwise or the machine cannot run it. A choice is
+`SUBSTRATE_HOST_SANDBOX="off"` in `.substrate/config` (what
+`bootstrap.sh --no-host-sandbox` writes; the flag also skips the step on a
+re-run that keeps an existing config), a config that is there but cannot be
+read, or a settings file (local, project or user) that sets `sandbox.enabled`
+to false or cannot be read (a link, or not plain JSON). A machine without the
+tool (Seatbelt on macOS; bubblewrap and socat on Linux and WSL2) gets a line on
+how to install it. Nobody reviews `.substrate/sandbox.json` at that point, so
+`--auto` takes no network hosts and no `!` carve-out from it and keeps the
+kit's own read-deny entries whatever it lists;
+`enable host-sandbox --write` applies the file as written. It never fails the
+install or the upgrade. The local settings file is this machine's: install
+lists it in `.gitignore`, and a write adds it to `.git/info/exclude` when Git
+answers that it would offer it for a commit. An exclude file that is a link,
+a second hard link or over 1 MB is someone's own list and is left alone.
 
 `./manage.sh enable host-sandbox` builds Claude Code's `sandbox` settings block
 from `.substrate/sandbox.json` (`deny_read`, plus `allowed_domains` when the

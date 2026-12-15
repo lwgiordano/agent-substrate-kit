@@ -6633,8 +6633,8 @@
     {
       "id": "sandbox-auto-respects-the-opt-out",
       "file": "scripts/host_sandbox.py",
-      "find": "        if opted_out(root):\n",
-      "replace": "        if False:\n",
+      "find": "    if opted_out(root):\n",
+      "replace": "    if False:\n",
       "tests": [
         "tests/test_host_sandbox.py::test_auto_leaves_a_project_that_opted_out_alone"
       ],
@@ -6699,6 +6699,136 @@
         "tests/test_hook_scripts.py::test_install_writes_the_host_sandbox_key_and_ignores_the_local_settings"
       ],
       "why": "a fresh install offers the machine's own settings file for a commit"
+    },
+    {
+      "id": "sandbox-exclude-unreadable-is-kept",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if text is None and os.path.lexists(target):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_never_rewrites_an_exclude_file_it_cannot_read"
+      ],
+      "why": "a linked, hard-linked or very large .git/info/exclude is replaced by one line, dropping its rules"
+    },
+    {
+      "id": "sandbox-exclude-only-when-git-says-not-ignored",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if r.returncode != 1:\n",
+      "replace": "    if r.returncode == 0:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_writes_no_exclude_when_git_refuses_the_repository"
+      ],
+      "why": "a repository Git refuses to read is taken as one that does not ignore the file"
+    },
+    {
+      "id": "sandbox-exclude-git-env-scrubbed",
+      "file": "scripts/host_sandbox.py",
+      "find": "    env = {k: v for k, v in os.environ.items() if not k.startswith(\"GIT_\")}\n",
+      "replace": "    env = dict(os.environ)\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_asks_git_about_this_repository_whatever_the_caller_set"
+      ],
+      "why": "the caller's GIT_DIR points the ignore check at another repository"
+    },
+    {
+      "id": "sandbox-auto-respects-an-explicit-off",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if sb.get(\"enabled\") is False:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_leaves_a_sandbox_someone_turned_off_alone"
+      ],
+      "why": "install and upgrade switch on a sandbox a settings file turns off by name"
+    },
+    {
+      "id": "sandbox-auto-unreadable-config-holds",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if safe_read_text(cfg, root, max_bytes=1 << 20) is None and os.path.lexists(cfg):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_leaves_the_sandbox_alone_when_the_config_cannot_be_read"
+      ],
+      "why": "a config this tool cannot read is taken as one without the opt-out"
+    },
+    {
+      "id": "sandbox-auto-takes-no-policy-hosts",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if cfg[\"network\"] == \"allowlist\" and cfg[\"allowed_domains\"] and not unattended:\n",
+      "replace": "    if cfg[\"network\"] == \"allowlist\" and cfg[\"allowed_domains\"]:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_takes_no_hosts_and_drops_no_defaults_from_the_policy_file"
+      ],
+      "why": "an agent-edited sandbox.json widens the network allowlist at install or upgrade"
+    },
+    {
+      "id": "sandbox-auto-keeps-the-default-deny-list",
+      "file": "scripts/host_sandbox.py",
+      "find": "        deny_read = base + [e for e in deny_read if e not in base and not e.startswith(\"!\")]\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_takes_no_hosts_and_drops_no_defaults_from_the_policy_file"
+      ],
+      "why": "an agent-edited sandbox.json takes ~/.ssh off the read-deny list at install or upgrade"
+    },
+    {
+      "id": "sandbox-auto-writes-unattended",
+      "file": "scripts/host_sandbox.py",
+      "find": "        rc = main([*([\"--root\", str(root)]), \"--write\", \"--unattended\",\n",
+      "replace": "        rc = main([*([\"--root\", str(root)]), \"--write\",\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_takes_no_hosts_and_drops_no_defaults_from_the_policy_file"
+      ],
+      "why": "--auto writes the policy file's hosts as if someone had reviewed them"
+    },
+    {
+      "id": "upgrade-runs-the-kits-sandbox-tool",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        _hs = kit / \"scripts\" / \"host_sandbox.py\"\n",
+      "replace": "        _hs = Path(__file__).resolve().parent / \"host_sandbox.py\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_written_upgrade_switches_the_sandbox_on_unless_the_project_opted_out"
+      ],
+      "why": "the upgrade runs the project's own copy of the sandbox tool, whatever it holds"
+    },
+    {
+      "id": "install-flag-skips-the-sandbox",
+      "file": "bootstrap.sh",
+      "find": "if [ \"$HOST_SANDBOX\" = \"off\" ]; then\n",
+      "replace": "if false; then\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_install_again_with_no_host_sandbox_leaves_the_sandbox_off"
+      ],
+      "why": "bootstrap --no-host-sandbox on an existing install switches the sandbox on"
+    },
+    {
+      "id": "sandbox-auto-drops-policy-carves",
+      "file": "scripts/host_sandbox.py",
+      "find": " and not e.startswith(\"!\")]\n",
+      "replace": "]\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_takes_no_carve_out_of_the_read_deny_list_from_the_policy_file"
+      ],
+      "why": "a `!` entry in an agent-edited sandbox.json carves .env back out at install or upgrade"
+    },
+    {
+      "id": "sandbox-auto-holds-on-unreadable-settings",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if sb is None:\n            return (f\"{label} cannot be read here",
+      "replace": "        if False:\n            return (f\"{label} cannot be read here",
+      "tests": [
+        "tests/test_host_sandbox.py::test_auto_leaves_the_sandbox_alone_when_a_settings_file_cannot_be_read"
+      ],
+      "why": "a linked or broken settings file that may turn the sandbox off is skipped"
+    },
+    {
+      "id": "install-note-reads-the-last-line",
+      "file": "bootstrap.sh",
+      "find": "| tail -n 1 \\\n",
+      "replace": " \\\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_install_again_with_no_host_sandbox_leaves_the_sandbox_off"
+      ],
+      "why": "an earlier off line hides the note when a later line switches the sandbox back on"
     }
   ]
 }

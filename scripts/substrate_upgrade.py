@@ -1315,9 +1315,10 @@ def _main_after_args(a) -> int:
             print(_pc2, file=sys.stderr)
             return 2
         # Claude Code's own sandbox, on by default where this machine has it
-        # (v3.15.0). The engine's own copy runs, never the target's; it never
-        # fails the upgrade, and SUBSTRATE_HOST_SANDBOX="off" leaves it alone.
-        _hs = Path(__file__).resolve().parent / "host_sandbox.py"
+        # (v3.15.0). The KIT's copy runs, as install runs it: this engine is the
+        # target's own, and so is the copy beside it. It never fails the upgrade,
+        # and SUBSTRATE_HOST_SANDBOX="off" leaves it alone.
+        _hs = kit / "scripts" / "host_sandbox.py"
         if _hs.is_file():
             try:
                 _r = subprocess.run([sys.executable, "-I", str(_hs), "--auto", "--root", str(root)],

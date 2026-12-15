@@ -46,6 +46,7 @@ KNOWLEDGE_DOCS = {
 
 KNOWLEDGE_ASSERTS = {
     "scripts/host_sandbox.py::def opted_out(root: Path) -> bool:",
+    "scripts/host_sandbox.py::def auto_hold(root: Path, home: Path | None = None) -> str:",
     "scripts/command_policy.py::def _loop_reads_walk(cmd: str, start: int, end: int) -> bool:",
     "scripts/command_policy.py::def _shell_built_variants(cmd: str) -> list:",
     "scripts/vault.py::def ask_value(name: str, facts: dict, dest, terminal: bool) -> str | None:",

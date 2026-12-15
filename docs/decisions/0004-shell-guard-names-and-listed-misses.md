@@ -1,6 +1,6 @@
 # 0004: The shell guard is a tripwire, and the evals list what it misses
 
-**Status:** Proposed (the operator set the direction on 2026-12-11; accepted when the pull request that carries it merges)
+**Status:** Accepted (the operator set the direction on 2026-12-11; pull request 57, which carries it, merged on 2026-12-14)
 **Date:** 2026-12-11
 **Deciders:** operator, claude
 **Related:** [The shell guard](../knowledge/12_shell_guard.md),

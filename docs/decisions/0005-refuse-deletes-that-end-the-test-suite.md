@@ -1,6 +1,6 @@
 # 0005: The guard refuses the deletes that end the test suite or the project
 
-**Status:** Proposed (the operator asked on 2026-12-12 for the open items of v3.13.0 to be fixed; accepted when the pull request that carries it merges)
+**Status:** Accepted (the operator asked on 2026-12-12 for the open items of v3.13.0 to be fixed; pull request 60, which carries it, merged on 2026-12-14)
 **Date:** 2026-12-12
 **Deciders:** operator, claude
 **Related:** [The shell guard](../knowledge/12_shell_guard.md),

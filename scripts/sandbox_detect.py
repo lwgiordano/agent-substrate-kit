@@ -76,6 +76,10 @@ _DEFAULT_ENV = {
     "deny_patterns": ["*TOKEN*", "*SECRET*", "*KEY*", "*PASSWORD*", "*PASSWD*",
                       "AWS_*", "GITHUB_TOKEN", "GH_TOKEN", "*_API_*", "*CREDENTIAL*"],
 }
+# Where the vault (scripts/vault.py) keeps the values of shared keys. Always on
+# the read-deny list, whatever the project's policy names.
+VAULT_STORE = "~/.agent-substrate/vault"
+
 _DEFAULTS = {
     "backend": "auto",
     "network": "deny",
@@ -194,9 +198,11 @@ def secret_env_files(root: Path) -> dict:
 
 
 def deny_read_for(root: Path, cfg: dict) -> list[str]:
-    """The policy's `deny_read` list, then each secret dotenv file the project
-    holds that the list does not already name."""
+    """The policy's `deny_read` list, the vault's shared store, then each
+    secret dotenv file the project holds that the list does not already name."""
     out = list(cfg["deny_read"])
+    if VAULT_STORE not in out:
+        out.append(VAULT_STORE)
     for rel in secret_env_files(root)["paths"]:
         if rel not in out and "./" + rel not in out:
             out.append(rel)

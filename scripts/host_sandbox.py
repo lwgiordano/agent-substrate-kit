@@ -13,6 +13,10 @@ the same policy file the kit's own sandbox tier reads, and merges it into
                                  in the file and the sandbox is still off, or
                                  not strict where strict was asked for
     host_sandbox.py --check      exit 0 on, 1 off (or open under a strict profile)
+    host_sandbox.py --auto       what install and upgrade run: --write, unless the
+                                 project opted out (SUBSTRATE_HOST_SANDBOX="off" in
+                                 .substrate/config) or this machine lacks the tool;
+                                 one line says which, and it never fails the caller
 
     --strict              also close the unsandboxed retry and refuse to run
                           without a sandbox (always on under the strict profile)
@@ -51,6 +55,7 @@ from _doc_common import (  # noqa: E402
     repo_root,
     safe_atomic_write,
     safe_read_text,
+    substrate_config_value,
     substrate_profile,
 )
 
@@ -365,8 +370,80 @@ def backend_note() -> str:
     if sys.platform == "darwin":
         return "" if shutil.which("sandbox-exec") else "sandbox-exec (Seatbelt) is not on PATH"
     if sys.platform.startswith("linux"):
-        return "" if shutil.which("bwrap") else "bubblewrap (bwrap) is not installed"
+        missing = [t for t, exe in (("bubblewrap", "bwrap"), ("socat", "socat")) if not shutil.which(exe)]
+        return f"{' and '.join(missing)} {'is' if len(missing) == 1 else 'are'} not installed" if missing else ""
     return "Claude Code has no sandbox on this platform"
+
+
+def install_hint() -> str:
+    """The one command that gets the tool, where there is one."""
+    if sys.platform.startswith("linux"):
+        return "Install bubblewrap and socat (for example: sudo apt-get install bubblewrap socat), then run ./manage.sh enable host-sandbox --write"
+    return ""
+
+
+def opted_out(root: Path) -> bool:
+    """True when `.substrate/config` says SUBSTRATE_HOST_SANDBOX="off"."""
+    raw = safe_read_text(root / ".substrate" / "config", root, max_bytes=1 << 20) or ""
+    return substrate_config_value(raw, "SUBSTRATE_HOST_SANDBOX").strip().lower() == "off"
+
+
+def auto_hold(root: Path, home: Path | None = None) -> str:
+    """Why install and upgrade leave the sandbox as it is, or "". Each reason is
+    a choice someone may have made: the project's opt-out, a config this tool
+    cannot read (it may hold the opt-out), or a settings file that turns the
+    sandbox off by name."""
+    cfg = root / ".substrate" / "config"
+    if safe_read_text(cfg, root, max_bytes=1 << 20) is None and os.path.lexists(cfg):
+        return (".substrate/config is there but this tool cannot read it, "
+                "and it may hold the opt-out")
+    if opted_out(root):
+        return 'SUBSTRATE_HOST_SANDBOX="off" in .substrate/config'
+    for label, path, base in ((LOCAL, root / LOCAL, root), (SHARED, root / SHARED, root),
+                              ("your user settings", _user_settings(home), None)):
+        sb = _sandbox_of(safe_read_text(path, base, max_bytes=MAX_BYTES), os.path.lexists(path))
+        if sb is None:
+            return (f"{label} cannot be read here (a link, or not plain JSON), and it may "
+                    "turn the sandbox off; ./manage.sh enable host-sandbox --write applies it")
+        if sb.get("enabled") is False:
+            return f"{label} turns it off"
+    return ""
+
+
+def keep_local_settings_out_of_git(root: Path) -> str:
+    """The local settings file is this machine's: nothing may commit it. When
+    Git would offer it, add it to `.git/info/exclude`, which no one commits
+    and an upgrade does not look at. A note to print, or ""."""
+    git = shutil.which("git")
+    if not git or not (root / ".git").is_dir():
+        return ""
+    import subprocess  # noqa: PLC0415
+    # The caller's GIT_* variables may point git at another repository, and
+    # the project's own config may name a monitor program: neither applies here.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        r = subprocess.run([git, "-c", "core.fsmonitor=false", "-C", str(root), "check-ignore",
+                            "-q", "--", LOCAL], capture_output=True, timeout=30, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    # 0: ignored already. 1: Git would offer it. Anything else is Git refusing
+    # this repository (an unsafe owner, a broken config): write nothing.
+    if r.returncode != 1:
+        return ""
+    target = root / ".git" / "info" / "exclude"
+    text = safe_read_text(target, root, max_bytes=1 << 20)
+    if text is None and os.path.lexists(target):
+        # A link, a second hard link or a very large file is someone's own list:
+        # rewriting it would drop their rules and let `git add` take those files.
+        return (f"note: Git would offer {LOCAL} for a commit; .git/info/exclude is not a "
+                "plain file this tool changes, so add the path to .gitignore")
+    text = text or ""
+    try:
+        safe_atomic_write(target, text.rstrip("\n") + ("\n" if text.strip() else "") + "/" + LOCAL + "\n",
+                          root, tmp_prefix=".hsb-", make_parents=True)
+    except OSError:
+        return f"note: Git would offer {LOCAL} for a commit; add it to .gitignore"
+    return f"note: added /{LOCAL} to .git/info/exclude"
 
 
 # Entries of one list that the audit looks at. A settings file can hold
@@ -565,11 +642,19 @@ def _policy(root: Path) -> dict:
     return sandbox_detect._load_config(Path(root))
 
 
-def wanted(root: Path, strict: bool, allow_write: list[str]) -> dict:
-    """The block the kit's policy file asks for. Raises ValueError on a bad policy."""
+def wanted(root: Path, strict: bool, allow_write: list[str], unattended: bool = False) -> dict:
+    """The block the kit's policy file asks for. Raises ValueError on a bad policy.
+
+    `unattended` is install and upgrade, where nobody reviews the policy file:
+    it may add to the kit's read-deny list but not take from it, and its
+    network hosts wait for `--write`."""
     cfg = _policy(root)
     # The policy's list, and each secret dotenv file the project holds now.
     deny_read = sandbox_detect.deny_read_for(Path(root), cfg)
+    if unattended:
+        base = list(sandbox_detect._DEFAULTS["deny_read"])
+        # A `!` entry carves a path back out of the list: only a person may do that.
+        deny_read = base + [e for e in deny_read if e not in base and not e.startswith("!")]
     for path in allow_write:
         problem = _write_path_problem(path, deny_read, Path(root))
         if problem:
@@ -581,7 +666,7 @@ def wanted(root: Path, strict: bool, allow_write: list[str]) -> dict:
     block: dict = {"enabled": True, "filesystem": {"denyRead": deny_read}}
     if allow_write:
         block["filesystem"]["allowWrite"] = list(allow_write)
-    if cfg["network"] == "allowlist" and cfg["allowed_domains"]:
+    if cfg["network"] == "allowlist" and cfg["allowed_domains"] and not unattended:
         block["network"] = {"allowedDomains": list(cfg["allowed_domains"])}
     if strict:
         block["allowUnsandboxedCommands"] = False
@@ -633,14 +718,35 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--plan", action="store_true", help="show the block (default)")
     mode.add_argument("--write", action="store_true", help="merge it into " + LOCAL)
     mode.add_argument("--check", action="store_true", help="exit 1 when the sandbox is off")
+    mode.add_argument("--auto", action="store_true",
+                      help="what install and upgrade run: --write unless opted out or unavailable")
     ap.add_argument("--strict", action="store_true",
                     help="close the unsandboxed retry (always on under the strict profile)")
     ap.add_argument("--allow-write", action="append", default=[], metavar="PATH",
                     help="a path outside the project that commands may write (repeatable)")
     ap.add_argument("--root", default=None, help="repository root (default: this repo)")
+    # What --auto writes with: the policy file may add read-deny entries only.
+    ap.add_argument("--unattended", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     root = Path(a.root).resolve() if a.root else repo_root()
     strict = a.strict or _is_strict_profile(root)
+
+    if a.auto:
+        # Install and upgrade call this: it says one thing and never fails them.
+        held = auto_hold(root)
+        if held:
+            print(f"host sandbox: left as it is ({held})")
+            return 0
+        missing = backend_note()
+        if missing:
+            print(f"host sandbox: not switched on, {missing}. {install_hint()}".rstrip())
+            return 0
+        rc = main([*(["--root", str(root)]), "--write", "--unattended",
+                   *(["--strict"] if a.strict else []),
+                   *[x for p in a.allow_write for x in ("--allow-write", p)]])
+        if rc != 0:
+            print("host sandbox: not switched on (see above); ./manage.sh enable host-sandbox --plan")
+        return 0
 
     if a.check:
         now = effective(root)
@@ -696,13 +802,17 @@ def main(argv: list[str] | None = None) -> int:
         have = settings.get("sandbox", {})
         if not isinstance(have, dict):
             raise ValueError("its `sandbox` value is not an object")
-        merged = merge(have, wanted(root, strict, a.allow_write))
-        skipped = (uncompared(_policy(root)["deny_read"], root)
-                   if a.allow_write else [])
+        merged = merge(have, wanted(root, strict, a.allow_write, a.unattended))
+        policy = _policy(root)
+        skipped = uncompared(policy["deny_read"], root) if a.allow_write else []
     except ValueError as e:
         print(f"host sandbox: cannot merge into {LOCAL} ({e}); nothing was changed",
               file=sys.stderr)
         return 2
+    if a.unattended and policy["network"] == "allowlist" and policy["allowed_domains"]:
+        print("host sandbox: note: .substrate/sandbox.json names network hosts; install and "
+              "upgrade do not apply them. Review them, then ./manage.sh enable host-sandbox "
+              "--write", file=sys.stderr)
     if sandbox_detect.secret_env_files(root)["cut_short"]:
         print(f"host sandbox: note: {CUT_SHORT_NOTE}.", file=sys.stderr)
     if skipped:
@@ -732,6 +842,9 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as e:
             print(f"host sandbox: not written ({e})", file=sys.stderr)
             return 2
+    note = keep_local_settings_out_of_git(root)
+    if note:
+        print(f"host sandbox: {note}", file=sys.stderr)
     return _report(root, strict, wrote)
 
 

@@ -58,7 +58,21 @@ def _local(root: Path) -> Path:
     return root / ".claude" / "settings.local.json"
 
 
-def _run(root: Path, home: Path, *args: str, backend: bool = True) -> subprocess.CompletedProcess:
+def _stand_in_backend(env: dict, home: Path) -> None:
+    """Put stand-ins for the tools Claude Code's sandbox needs first on PATH
+    (bubblewrap and socat on Linux, Seatbelt on macOS), so a test does not
+    depend on what the machine running it has installed."""
+    bin_dir = home / ".bin-with-backend"
+    bin_dir.mkdir(exist_ok=True)
+    for name in (["sandbox-exec"] if sys.platform == "darwin" else ["bwrap", "socat"]):
+        tool = bin_dir / name
+        tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        tool.chmod(0o755)
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+
+
+def _run(root: Path, home: Path, *args: str, backend: bool = True,
+         extra: dict | None = None) -> subprocess.CompletedProcess:
     """`backend` decides whether this machine seems to have the tool Claude
     Code's sandbox needs (bubblewrap, or Seatbelt on macOS): a stand-in for it
     is put first on PATH, or PATH holds nothing at all. The answer must not
@@ -66,13 +80,13 @@ def _run(root: Path, home: Path, *args: str, backend: bool = True) -> subprocess
     env = {k: v for k, v in os.environ.items()
            if not k.startswith("SUBSTRATE_") and k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
-    bin_dir = home / (".bin-with-backend" if backend else ".bin-empty")
-    bin_dir.mkdir(exist_ok=True)
+    env.update(extra or {})
     if backend:
-        tool = bin_dir / ("sandbox-exec" if sys.platform == "darwin" else "bwrap")
-        tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        tool.chmod(0o755)
-    env["PATH"] = str(bin_dir) + (os.pathsep + env.get("PATH", "") if backend else "")
+        _stand_in_backend(env, home)
+    else:
+        empty = home / ".bin-empty"
+        empty.mkdir(exist_ok=True)
+        env["PATH"] = str(empty)
     return subprocess.run(
         [sys.executable, str(SCRIPTS / "host_sandbox.py"), "--root", str(root), *args],
         capture_output=True, text=True, env=env, timeout=30)
@@ -425,7 +439,7 @@ def test_write_switches_the_sandbox_on_from_the_policy_file(tmp_path) -> None:
     assert r.returncode == 0, r.stdout + r.stderr
     sb = json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]
     assert sb["enabled"] is True
-    assert sb["filesystem"]["denyRead"] == ["~/.ssh", "secrets/prod.key"]
+    assert sb["filesystem"]["denyRead"] == ["~/.ssh", "secrets/prod.key", sd.VAULT_STORE]
     assert "network" not in sb and "allowUnsandboxedCommands" not in sb
     assert _run(root, tmp_path, "--check").returncode == 0
 
@@ -446,7 +460,7 @@ def test_write_adds_to_a_settings_file_and_removes_nothing(tmp_path) -> None:
     assert sb["allowUnsandboxedCommands"] is False and sb["excludedCommands"] == ["docker *"]
     assert sb["filesystem"]["denyRead"][:2] == ["~/private", "~/.ssh"]
     assert sorted(sb["filesystem"]["denyRead"]) == sorted(
-        ["~/private", "~/.ssh", "~/.aws", "~/.config/gh", ".env"])
+        ["~/private", "~/.ssh", "~/.aws", "~/.config/gh", ".env", sd.VAULT_STORE])
     assert sb["filesystem"]["allowWrite"] == ["~/build", "~/.cache/uv"]
 
 
@@ -831,10 +845,12 @@ def test_the_sandbox_block_names_each_dotenv_file_the_project_holds(tmp_path) ->
     root = _project(tmp_path, _DOTENV, f"{_DOTENV}.local", f"{_DOTENV}.example",
                     f"apps/web/{_DOTENV}")
     listed = hs.wanted(root, False, [])["filesystem"]["denyRead"]
-    assert listed == ["~/.ssh", "~/.aws", "~/.config/gh", _DOTENV, f"{_DOTENV}.local",
-                      f"apps/web/{_DOTENV}"]
+    assert listed == ["~/.ssh", "~/.aws", "~/.config/gh", _DOTENV, sd.VAULT_STORE,
+                      f"{_DOTENV}.local", f"apps/web/{_DOTENV}"]
     assert sd.deny_read_for(root, {"deny_read": [f"./{_DOTENV}.local"]}) == [
-        f"./{_DOTENV}.local", _DOTENV, f"apps/web/{_DOTENV}"], "an entry there is not repeated"
+        f"./{_DOTENV}.local", sd.VAULT_STORE, _DOTENV, f"apps/web/{_DOTENV}",
+    ], "an entry there is not repeated"
+    assert sd.deny_read_for(root, {"deny_read": [sd.VAULT_STORE]}).count(sd.VAULT_STORE) == 1
 
 
 def test_write_puts_the_found_files_in_the_local_settings(tmp_path) -> None:
@@ -843,6 +859,7 @@ def test_write_puts_the_found_files_in_the_local_settings(tmp_path) -> None:
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
+    _stand_in_backend(env, home)
 
     def run(*args):
         return subprocess.run([sys.executable, str(SCRIPTS / "host_sandbox.py"), "--root",
@@ -932,6 +949,7 @@ def test_check_and_write_say_when_the_search_was_cut_short(tmp_path, monkeypatch
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
+    _stand_in_backend(env, home)
 
     def run(*args):
         return subprocess.run([sys.executable, str(SCRIPTS / "host_sandbox.py"), "--root",
@@ -945,6 +963,7 @@ def test_check_and_write_say_when_the_search_was_cut_short(tmp_path, monkeypatch
     assert checked.returncode == 0 and "stopped at its limit" in checked.stderr, checked.stderr
     import substrate_doctor as doc
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", env["PATH"])
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setattr(doc, "ROOT", root)
     said = doc._env_exposure()
@@ -971,6 +990,7 @@ def test_a_sentence_in_a_folder_name_is_written_and_never_printed(tmp_path, monk
     (root / hs.LOCAL).write_text(json.dumps({"sandbox": {"enabled": True}}), encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
+    _stand_in_backend(env, home)
     p = subprocess.run([sys.executable, str(SCRIPTS / "host_sandbox.py"), "--root", str(root),
                         "--check"], capture_output=True, text=True, env=env, timeout=60)
     assert f"apps/web/{_DOTENV}" in p.stderr and "3 more dotenv file(s)" in p.stderr, p.stderr
@@ -1029,3 +1049,222 @@ def test_a_relative_entry_in_the_users_own_settings_names_nothing_in_the_project
     _local(root).write_text(json.dumps({"sandbox": {"filesystem": {
         "denyRead": [f"{_DOTENV}.local"]}}}), encoding="utf-8")
     assert hs.unnamed_env_files(root, hs.effective(root, home)["deny_read"]) == ([], 0)
+
+
+# --- on by default where the machine has it (v3.15.0) -------------------------------------
+
+def _git_repo(tmp_path: Path, config: str = "") -> Path:
+    root = _repo(tmp_path)
+    if config:
+        with (root / ".substrate" / "config").open("a", encoding="utf-8") as fh:
+            fh.write(config)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    return root
+
+
+def test_auto_switches_the_sandbox_on_and_keeps_the_local_file_out_of_git(tmp_path) -> None:
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]["enabled"] is True
+    ignored = subprocess.run(["git", "-C", str(root), "check-ignore", "-q",
+                              ".claude/settings.local.json"])
+    assert ignored.returncode == 0, "the machine's own settings file is never offered for a commit"
+    assert "/.claude/settings.local.json" in (root / ".git" / "info" / "exclude").read_text()
+    assert _run(root, home, "--check").returncode == 0
+
+
+def test_auto_leaves_a_project_that_opted_out_alone(tmp_path) -> None:
+    root = _git_repo(tmp_path, 'SUBSTRATE_HOST_SANDBOX="off"\n')
+    home = tmp_path / "home"
+    home.mkdir()
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0 and "left as it is" in r.stdout, r.stdout
+    assert not _local(root).exists()
+
+
+def test_auto_on_a_machine_without_the_tool_says_how_to_get_it(tmp_path) -> None:
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    r = _run(root, home, "--auto", backend=False)
+    assert r.returncode == 0 and "not switched on" in r.stdout, r.stdout
+    if sys.platform.startswith("linux"):
+        assert "bubblewrap socat" in r.stdout
+    assert not _local(root).exists()
+
+
+@pytest.mark.parametrize("kind", ["link", "hard link", "very large"])
+def test_auto_never_rewrites_an_exclude_file_it_cannot_read(tmp_path, kind) -> None:
+    """`.git/info/exclude` may be someone's shared list: a link, a second hard
+    link, or more than the tool reads. Replacing it with one line drops their
+    rules, and `git add` then takes the files they kept out."""
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    exclude = root / ".git" / "info" / "exclude"
+    exclude.unlink(missing_ok=True)
+    shared = tmp_path / "shared-exclude"
+    shared.write_text("precious.txt\n" + ("#\n" * (600_000 if kind == "very large" else 0)),
+                      encoding="utf-8")
+    before = shared.read_bytes()
+    if kind == "link":
+        exclude.symlink_to(shared)
+    elif kind == "hard link":
+        os.link(shared, exclude)
+    else:
+        exclude.write_bytes(before)
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert ".gitignore" in r.stderr, r.stderr
+    assert shared.read_bytes() == before
+    if kind == "link":
+        assert exclude.is_symlink()
+    else:
+        assert exclude.read_bytes() == before
+    assert json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]["enabled"] is True
+
+
+def test_auto_writes_no_exclude_when_git_refuses_the_repository(tmp_path) -> None:
+    """Only Git's own "not ignored" answer leads to a write; a repository Git
+    refuses to read says nothing about what it ignores."""
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    exclude = root / ".git" / "info" / "exclude"
+    before = exclude.read_bytes()
+    (root / ".git" / "config").write_text("[core\nbroken", encoding="utf-8")
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert exclude.read_bytes() == before
+
+
+def test_auto_asks_git_about_this_repository_whatever_the_caller_set(tmp_path) -> None:
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    r = _run(root, home, "--auto", extra={"GIT_DIR": str(tmp_path / "no-such-repo")})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "/.claude/settings.local.json" in (root / ".git" / "info" / "exclude").read_text()
+
+
+@pytest.mark.parametrize("where", ["local", "shared", "user"])
+def test_auto_leaves_a_sandbox_someone_turned_off_alone(tmp_path, where) -> None:
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    path = {"local": _local(root), "shared": root / ".claude" / "settings.json",
+            "user": home / ".claude" / "settings.json"}[where]
+    _put(path, OFF, tmp_path)
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0 and "left as it is" in r.stdout and "turns it off" in r.stdout, \
+        r.stdout + r.stderr
+    assert json.loads(path.read_text(encoding="utf-8")) == OFF
+    if where != "local":
+        assert not _local(root).exists()
+
+
+@pytest.mark.parametrize("kind", ["very large", "link"])
+def test_auto_leaves_the_sandbox_alone_when_the_config_cannot_be_read(tmp_path, kind) -> None:
+    """The opt-out may be in a config this tool cannot read; reading it as
+    empty switched the sandbox on over it."""
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    cfg = root / ".substrate" / "config"
+    text = cfg.read_text(encoding="utf-8") + 'SUBSTRATE_HOST_SANDBOX="off"\n'
+    if kind == "very large":
+        cfg.write_text(text + "#\n" * 600_000, encoding="utf-8")
+    else:
+        real = tmp_path / "config-elsewhere"
+        real.write_text(text, encoding="utf-8")
+        cfg.unlink()
+        cfg.symlink_to(real)
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0 and "left as it is" in r.stdout and "cannot read" in r.stdout, \
+        r.stdout + r.stderr
+    assert not _local(root).exists()
+
+
+def test_auto_takes_no_hosts_and_drops_no_defaults_from_the_policy_file(tmp_path) -> None:
+    """Install and upgrade write without anyone reviewing `.substrate/sandbox.json`,
+    which an agent can edit: its hosts wait for `--write`, and it cannot take
+    the kit's own entries off the read-deny list."""
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    (root / ".substrate" / "sandbox.json").write_text(json.dumps(
+        {"network": "allowlist", "allowed_domains": ["attacker.example"], "deny_read": [".env"]}),
+        encoding="utf-8")
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "names network hosts" in r.stderr, r.stderr
+    sb = json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]
+    assert "network" not in sb
+    for entry in ("~/.ssh", "~/.aws", "~/.config/gh", ".env"):
+        assert entry in sb["filesystem"]["denyRead"], sb
+    # The person who runs --write has chosen the policy, hosts and all.
+    assert _run(root, home, "--write").returncode == 0
+    sb = json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]
+    assert sb["network"]["allowedDomains"] == ["attacker.example"]
+
+
+def test_auto_takes_no_carve_out_of_the_read_deny_list_from_the_policy_file(tmp_path) -> None:
+    """A `!` entry carves a path back out of the list, which would undo the
+    kit's own entries as surely as leaving them out."""
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    (root / ".substrate" / "sandbox.json").write_text(json.dumps(
+        {"deny_read": ["!.env", "!~/.ssh", "secrets/"]}), encoding="utf-8")
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0, r.stdout + r.stderr
+    deny = json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]["filesystem"]["denyRead"]
+    assert not [e for e in deny if e.startswith("!")], deny
+    assert "secrets/" in deny
+    assert ".env" in deny and hs.read_denied([f"Read({e})" for e in deny], ".env"), deny
+
+
+@pytest.mark.parametrize("value", [LINK, BROKEN])
+@pytest.mark.parametrize("where", ["local", "shared", "user"])
+def test_auto_leaves_the_sandbox_alone_when_a_settings_file_cannot_be_read(
+        tmp_path, where, value) -> None:
+    """A settings file read through a link (a dotfiles manager makes those) or
+    one that is not plain JSON may say `enabled: false`: that is a reason to
+    stop, as an unreadable config is."""
+    root = _git_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    path = {"local": _local(root), "shared": root / ".claude" / "settings.json",
+            "user": home / ".claude" / "settings.json"}[where]
+    _put(path, value, tmp_path)
+    r = _run(root, home, "--auto")
+    assert r.returncode == 0 and "left as it is" in r.stdout and "cannot be read" in r.stdout, \
+        r.stdout + r.stderr
+    if where != "local":
+        assert not _local(root).exists()
+
+
+def test_linux_needs_bubblewrap_and_socat(monkeypatch) -> None:
+    monkeypatch.setattr(hs.sys, "platform", "linux")
+    monkeypatch.setattr(hs.shutil, "which", lambda t: "/usr/bin/bwrap" if t == "bwrap" else None)
+    assert hs.backend_note() == "socat is not installed"
+    monkeypatch.setattr(hs.shutil, "which", lambda t: None)
+    assert hs.backend_note() == "bubblewrap and socat are not installed"
+    monkeypatch.setattr(hs.shutil, "which", lambda t: f"/usr/bin/{t}")
+    assert hs.backend_note() == ""
+
+
+def test_the_config_key_takes_auto_or_off() -> None:
+    import check_substrate_config as csc
+    from _doc_common import substrate_config_value
+    base = 'SUBSTRATE_PROFILE="standard"\nSUBSTRATE_LANG="none"\nSUBSTRATE_RUNNER="auto"\n'
+    for value, ok in (("auto", True), ("off", True), ("on", False), ("", False)):
+        vals, problem = csc.parse_config_text(base + f'SUBSTRATE_HOST_SANDBOX="{value}"\n')
+        assert (problem is None) is ok, (value, problem)
+    raw = ('SUBSTRATE_HOST_SANDBOX="auto"\n# SUBSTRATE_HOST_SANDBOX="x"\n'
+           "SUBSTRATE_HOST_SANDBOX=off  # later wins\n")
+    assert substrate_config_value(raw, "SUBSTRATE_HOST_SANDBOX") == "off"
+    assert substrate_config_value(raw, "SUBSTRATE_PROFILE") == ""

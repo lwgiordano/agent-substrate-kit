@@ -98,8 +98,16 @@ Copilot (`.github/hooks/`) in addition to Claude.
 - Never enable `--dangerously-bypass-hook-trust` (Codex) or
   `--dangerously-skip-permissions` (Claude) in committed config —
   `check_agent_harness.py` flags both as BLOCK.
-- The exfil guard is a **tripwire, not a sandbox**. For high-stakes
-  work, also run the agent without ambient access to real secrets.
+- The exfil guard is a **tripwire, not a sandbox**. It reads command
+  text: a command that names `.env`, `.env.<suffix>`, `~/.ssh`, `~/.aws`
+  or `~/.config/gh` is refused whatever the verb (`.env.example`,
+  `.env.sample` and `.env.template` stay readable), and a read that never
+  names the file (`grep -r WORD .`) is not seen. On Claude Code,
+  `./manage.sh enable host-sandbox --write` switches on the OS sandbox,
+  whose read-deny list is the control that holds for a shell read.
+  `./manage.sh go-live` and the doctor warn while it is off in a project
+  that has a `.env`. For high-stakes work, also run the agent without
+  ambient access to real secrets.
 - (Strict, high-stakes) anchor the memory chain outside the repo:
   `./manage.sh memory anchor` writes the head hash to a git note; push
   `refs/notes/substrate-memory` to a protected remote so a local

@@ -3,7 +3,7 @@ purpose: Upgrade provenance, authority floors, transactions, and postconditions.
 asserts:
   - scripts/substrate_upgrade.py::_exec_module_from_source
   - scripts/substrate_upgrade.py::_apply_capability_floor
-last_human_reviewed: 2026-12-11
+last_human_reviewed: 2026-12-15
 covers:
   - bootstrap.sh
   - manage.sh
@@ -82,6 +82,15 @@ ownership constants must match it; a self-consistent fallback is not authority.
 The writer's own stripped-install fallback is tested against the canonical
 install-owned and optional inventories so an import failure cannot silently
 shrink the provenance baseline.
+
+After a successful write, and only then, the upgrade runs the kit's
+`host_sandbox.py --auto` on the target (v3.15.0), not the copy beside the
+target's engine, which is the target's own: Claude Code's sandbox is
+switched on where the machine has the tool unless `SUBSTRATE_HOST_SANDBOX` is
+`off`, and the one line it prints is passed on. It never changes the
+upgrade's exit code ([install](01_install_adoption.md)). The render itself is
+given `--no-host-sandbox`: it runs before the project's own config is
+restored, so an opt-out there would not yet count.
 
 The drift map in `.substrate/install.json` is agent-writable. It detects
 accidental or ordinary local changes but is not a local cryptographic integrity

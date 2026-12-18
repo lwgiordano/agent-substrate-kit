@@ -244,6 +244,7 @@ KIT_TEST_FILES = {
     "tests/test_edit_presence.py",
     "tests/test_agent_instructions.py",
     "tests/test_host_sandbox.py",
+    "tests/test_vault.py",
 }
 # Heavy behavioral self-tests STRIPPED from a consumer install (bootstrap): on
 # byte-identical vendored code they re-prove what the kit's OWN CI already proves,

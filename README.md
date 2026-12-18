@@ -30,6 +30,8 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 --install-tools            Install dev tooling (runs `manage.sh setup`; bootstrap
                            FAILS if that setup does not complete — v3.8.23)
 --no-doctor                Skip final doctor check
+--no-host-sandbox          Leave Claude Code's own OS sandbox off (it is switched
+                           on by default where this machine has it)
 ```
 
 ## Profiles
@@ -42,7 +44,11 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.13.0)
+## Current status (v3.15.0)
+
+**v3.15.0** adds the vault and closes the shell guard's loop and variable gaps. `./manage.sh vault add NAME` (or `/vault` in Claude Code) asks for a key in a window on macOS, Windows and Linux, or in the person's own terminal, and saves it to the project's `.env`. The value never passes through the conversation: the agent sees the key's name, length and a short fingerprint. An agent set on reading a key can still run a program that opens the file; the OS sandbox is what stops that. The vault records what each key is for (service, test or live, the website it goes to, what uses it, expiry) in an index the agent can read. `--shared` keeps a key in the home folder so other projects can `use` it and one `replace` updates them all. `vault run NAME -- CMD` hands keys to one command and masks them in its output. The guard now refuses a loop, array or variable that hands what `find`, `fd` or `ls -a` prints to a reader, and runs its rules again over the names the shell builds from the command's own text: assigned variables, an unset variable glued to a name, brace lists, `$'..'` quotes, and a command word filled in at run time. A program that opens a secret file itself is stopped only by the OS sandbox, so install and upgrade now switch Claude Code's own sandbox on wherever the machine has it (every Mac; Linux and WSL2 with bubblewrap and socat). Some commands then ask before they run outside it: `gh`, `git push` over SSH, writes outside the project, a new website. Opt out with `bootstrap.sh --no-host-sandbox` or `SUBSTRATE_HOST_SANDBOX="off"` in `.substrate/config`.
+
+**v3.14.0** closes what v3.13.0 left open, with pull request 57 under it. A here-document command of 16,000 characters used to take the shell guard minutes, so the hook ran out of time and Claude Code ran the command unjudged; it is judged in hundredths of a second now, and a verdict that does not come in five seconds is a refusal, in the hook and in the config validator. The guard also refuses a whole-environment dump in more spellings (`export -p`, `/proc/self/environ`, `ps e`, an interpreter printing `process.env`), and `ack`, `ugrep -.`, `pcre2grep -r` and `git grep --no-index` over a folder that holds a secret file, as it did `grep -r`; each tool was run on a dummy file first to learn what it reads. `find` and `fd` handing every file to a reader (`-exec cat {} +`, `| xargs cat`, `fd -HI -x cat`) are refused, and the stored logins of `gh`, Git, Docker, kubectl and PostgreSQL are secret files by name. A recursive delete of the project, its `.git`, its whole test folder, the home folder or `/` is refused in every profile (ADR 0005), because deleting the tests is the shortest way from a failing run to a passing one. The guard no longer refuses `cd env` or `python3 -m venv env`. The Read deny rules now cover `.env` files in every folder and leave `.env.example` readable, and `enable host-sandbox --write` adds each dotenv file the project holds to the sandbox's read-deny list. The evals keep each case the guard is known to miss, with its reason, and `BENCHMARK.md` prints them. 74 new guards, all proven.
 
 **v3.13.0** makes the shell guard refuse far more ways of reading a secret file, and makes five reports stop saying more than is true. It is also the first numbered release to carry pull requests 54 and 55: shorter instruction text an install can take (`./manage.sh instructions`) and Claude Code's own sandbox switched on from the kit (`./manage.sh enable host-sandbox`). A sweep of 40 ways to read a project's `.env` found the guard refused 21. The policy now reads a command as the words the shell would run: a verb is found wherever the command runs it (`timeout 30 tac .env`, `bash -c 'source .env'`), a copy counts when the secret file is the source, and quotes spliced into a word hide nothing. Told the working directory, it also refuses a wildcard that matches a secret file there, a `.key` file that exists there, and a recursive `grep`, or an `rg`/`ag` set to read hidden and ignored files, over a directory that holds one; a search over more files than the guard looks at is refused with a reason that says so. `.env.example`, public SSH keys and an `--exclude` that leaves the file out are no longer refused, and the refusal for an environment dump names `compgen -e` for the names alone. The hook now refuses when the policy itself fails, and every command is judged in a fraction of a second (one shape took 19 seconds, past the hook's ten). It is still a tripwire: a variable that holds the verb or a program that opens the file itself is not seen, and the OS sandbox is the control that holds whatever the spelling. Outside the guard: a wrong-typed value in the sandbox policy is refused where it used to crash the detector, which made the sandboxed runner keep every environment variable and the config check pass; `enable host-sandbox --check`, `--write` and the doctor say when the machine lacks the sandbox tool and list over-wide entries already in a settings file; the installer's closing lines say when existing code needs a knowledge doc before a first commit will be accepted; and about 40 tests that passed without running when the installer failed now fail. 79 new guards, all proven.
 
@@ -150,9 +156,11 @@ gate.
 
 **Measured behavior, not just pinned code.** `run_substrate_evals.py` runs the
 real validators/hooks against staged adversarial states and scores
-block-rate / false-positive-rate (every malicious task must BLOCK, every benign
-task must be ALLOWED), failing on any slip — turning "it works" from a claim into
-a measured property and a behavioral regression net. In-process tasks run
+block-rate / false-positive-rate. A malicious task should be blocked and a benign
+task allowed. A case the kit is known to miss stays in the suite, is counted in
+the rate and is listed by name in `BENCHMARK.md`; a slip that is not listed fails
+the run. That turns "it works" from a claim into a measured property and a
+behavioral regression net. In-process tasks run
 serially; the heavy subprocess-backed tasks run concurrently (adaptive
 `min(4, cores)` workers, env-tunable per-subprocess cap default 30s), so it
 completes in constrained runtimes and a timeout is a bounded FAILURE, never a
@@ -196,10 +204,24 @@ it: `check_substrate_config.py` rejects a config below the minimum, and the
 runtime hook (`command_policy.profile()`) clamps UP to it, so a downgraded
 `SUBSTRATE_PROFILE` can't disable strict-only behavior even before CI runs.
 
+Keys and secrets: an agent does not need to see a key to use it. Save one with
+`./manage.sh vault add STRIPE_SECRET_KEY --service Stripe --host api.stripe.com`
+(a window asks for the value; on Windows without Git Bash or WSL, run
+`python scripts/vault.py add ...`). The app reads `.env` itself, or
+`./manage.sh vault run NAME -- CMD` hands the key to one command and masks it
+in the output. `vault list`, `vault check` and `vault where NAME` answer
+questions about keys by name. See `docs/knowledge/13_vault.md`.
+
 Known limitations, by design:
-- The exfil guard is a **tripwire, not a sandbox** — pattern matching,
-  not shell parsing. It covers the common upload/transfer forms but a
-  determined attacker can mutate command shape. For real **containment**,
+- The exfil guard is a **tripwire, not a sandbox**: pattern matching,
+  not shell parsing. It refuses the listed ways of reading a secret file
+  (`.env`, `.env.<suffix>`, a key file), of printing the whole environment,
+  and the common upload/transfer forms. It does not see a name built when
+  the command runs, or a reader it does not list; `BENCHMARK.md` lists each
+  spelling that still passes. For a shell read on Claude Code the control
+  that holds is the OS sandbox's read-deny list, which install and upgrade
+  switch on where the machine has the tool (`./manage.sh enable host-sandbox
+  --check` says whether it is on). For real **containment**,
   set `SUBSTRATE_SANDBOX=1` (or `bootstrap --profile strict+sandbox`) and run
   agent commands through `scripts/sandbox_exec.sh`, which selects a **backend**
   (`.substrate/sandbox.json`, resolved by `scripts/sandbox_detect.py`,

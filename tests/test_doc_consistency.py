@@ -40,9 +40,21 @@ KNOWLEDGE_DOCS = {
     "09_deterministic_validators.md": "Deterministic validator layers, pinned copies, and append-only gates.",
     "10_lessons_recall.md": "Lessons with evidence, the record the chain attests, outcome labels, and recall.",
     "11_receipts_projects.md": "Work receipts and read-only multi-project status.",
+    "12_shell_guard.md": "What the shell guard refuses and cannot see, and the control that holds for a shell read.",
+    "13_vault.md": "The vault, which saves keys from the person to a dotenv file without the agent seeing them.",
 }
 
 KNOWLEDGE_ASSERTS = {
+    "scripts/host_sandbox.py::def opted_out(root: Path) -> bool:",
+    "scripts/host_sandbox.py::def auto_hold(root: Path, home: Path | None = None) -> str:",
+    "scripts/command_policy.py::def _loop_reads_walk(cmd: str, start: int, end: int) -> bool:",
+    "scripts/command_policy.py::def _shell_built_variants(cmd: str) -> list:",
+    "scripts/vault.py::def ask_value(name: str, facts: dict, dest, terminal: bool) -> str | None:",
+    "scripts/vault.py::def value_file(root: Path, name: str | None) -> Path:",
+    "scripts/vault.py::def _refuse_run(cmd: list[str]) -> str | None:",
+    "scripts/vault.py::def shared_values() -> Path:",
+    'scripts/sandbox_detect.py::VAULT_STORE = "~/.agent-substrate/vault"',
+    "templates/claude/settings.json.template::Read(~/.agent-substrate/vault/**)",
     "bootstrap.sh::_safe_mkdir_p",
     "scripts/_doc_common.py::history_outcome_problem",
     "scripts/_doc_common.py::release_evidence_status",
@@ -98,6 +110,19 @@ KNOWLEDGE_ASSERTS = {
     "scripts/session_handoff.py::_safe_history_line",
     "scripts/substrate_upgrade.py::_apply_capability_floor",
     "scripts/substrate_upgrade.py::_exec_module_from_source",
+    # The shell guard: a read-denied path is refused by name, and what stays open is listed.
+    "scripts/command_policy.py::def _dumps_environment(full: str, cmd: str) -> str:",
+    "scripts/command_policy.py::def _env_word_dumps(full: str) -> bool:",
+    "scripts/command_policy.py::def _destroys_project(cmd: str, cwd: str | None) -> bool:",
+    "scripts/command_policy.py::def _walk_gives_secret_to_reader(cmd: str, cwd: str) -> bool | None:",
+    "scripts/command_policy.py::def _command_text(text: str) -> tuple[str, list]:",
+    "scripts/command_policy.py::POLICY_SECONDS = 5.0",
+    "scripts/sandbox_detect.py::def secret_env_files(root: Path) -> dict:",
+    "templates/claude/settings.json.template::Read(!.env.example)",
+    "templates/claude/settings.json.template::Read(./**/.env.*)",
+    "scripts/run_substrate_evals.py::KNOWN_NOT_BLOCKED = {",
+    "scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:",
+    "scripts/substrate_doctor.py::def _env_exposure():",
 }
 
 ROOT_ENTRYPOINTS = {"bootstrap.sh", "manage.sh", "package_release.sh", "agentsync.sh"}

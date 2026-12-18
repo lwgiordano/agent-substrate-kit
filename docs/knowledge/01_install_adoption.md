@@ -3,12 +3,16 @@ purpose: Installation and adoption across new and existing repositories.
 asserts:
   - bootstrap.sh::_safe_mkdir_p
   - bootstrap.sh::wappend
+  - scripts/host_sandbox.py::def opted_out(root: Path) -> bool:
+  - scripts/host_sandbox.py::def auto_hold(root: Path, home: Path | None = None) -> str:
   - scripts/run_python_gate.sh::_ruff_args
   - bootstrap.sh::AGENTS.md.kit
   - scripts/agent_instructions.py::KIT_COPY
   - scripts/agent_instructions.py::TOKEN_BUDGET
   - scripts/host_sandbox.py::settings.local.json
-last_human_reviewed: 2026-12-11
+  - scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:
+  - scripts/substrate_doctor.py::def _env_exposure():
+last_human_reviewed: 2026-12-15
 covers:
   - bootstrap.sh
   - manage.sh
@@ -113,10 +117,31 @@ copy, and when the whole file passes the 1,500-token estimate that
 `context-report --budget` also uses. The template's own part stays 500 tokens
 under that estimate.
 
+Since v3.15.0 install and a written upgrade switch the sandbox on by default:
+they run the kit's own `host_sandbox.py --auto`, which writes the block below
+unless someone chose otherwise or the machine cannot run it. A choice is
+`SUBSTRATE_HOST_SANDBOX="off"` in `.substrate/config` (what
+`bootstrap.sh --no-host-sandbox` writes; the flag also skips the step on a
+re-run that keeps an existing config), a config that is there but cannot be
+read, or a settings file (local, project or user) that sets `sandbox.enabled`
+to false or cannot be read (a link, or not plain JSON). A machine without the
+tool (Seatbelt on macOS; bubblewrap and socat on Linux and WSL2) gets a line on
+how to install it. Nobody reviews `.substrate/sandbox.json` at that point, so
+`--auto` takes no network hosts and no `!` carve-out from it and keeps the
+kit's own read-deny entries whatever it lists;
+`enable host-sandbox --write` applies the file as written. It never fails the
+install or the upgrade. The local settings file is this machine's: install
+lists it in `.gitignore`, and a write adds it to `.git/info/exclude` when Git
+answers that it would offer it for a commit. An exclude file that is a link,
+a second hard link or over 1 MB is someone's own list and is left alone.
+
 `./manage.sh enable host-sandbox` builds Claude Code's `sandbox` settings block
 from `.substrate/sandbox.json` (`deny_read`, plus `allowed_domains` when the
 network policy is an allowlist) and merges it into
-`.claude/settings.local.json`. It writes the local file because an upgrade
+`.claude/settings.local.json`. The vault's shared store
+(`~/.agent-substrate/vault`, [the vault](13_vault.md)) and each secret dotenv
+file the project holds join `denyRead`, a file by its path; `--check` and the doctor name one made since
+([the shell guard](12_shell_guard.md)). It writes the local file because an upgrade
 replaces `.claude/settings.json` whole. The merge only adds: it never removes
 an entry or reopens a retry. The strict profile, or `--strict`, also sets
 `allowUnsandboxedCommands: false` and `failIfUnavailable: true`. After writing,
@@ -139,7 +164,15 @@ An `allowed_domains` entry must be a host name: letters, digits, hyphens and
 dots, with no port, path, space or address range. A wildcard is accepted only
 as one `*.` in front of a full domain; there is no public-suffix list, so
 `*.co.uk` passes. The sandbox covers shell commands on the Claude host only, and `go-live`
-reports it in a `host_sandbox` row that never fails.
+reports it in a `host_sandbox` row that never fails. When the project root holds
+a `.env` file (the example files do not count) and the sandbox is not on, that
+row is a warning and the doctor's security checks say the same: the shell guard
+reads command text, so the file is one unnamed read away
+([the shell guard](12_shell_guard.md)). The doctor lists the folder, reads no
+file and prints only a plain file name; a folder called `.env` is not counted. `host_sandbox.read_denied` judges a `permissions.deny` list by the
+`Read(...)` rule syntax Claude Code documents, the `!` carve-out included, and
+the doctor uses it to tell a list that denies `.env` from one that only
+mentions it.
 
 ## Source and installed layouts
 
@@ -148,10 +181,10 @@ locations under `.substrate/`. Code that can run in either layout resolves both
 locations explicitly and treats an absent required asset as an error rather than
 silently skipping work.
 
-The source kit holds twelve functional knowledge documents. A consumer install
+The source kit holds fourteen functional knowledge documents. A consumer install
 gets one generated `docs/knowledge/00_substrate.md` with a live inventory of its
 installed scripts. Upgrade preserves consumer-authored sibling knowledge docs
-and does not add the eleven source-only documents to the owned overwrite set.
+and does not add the thirteen source-only documents to the owned overwrite set.
 The generated `00_substrate.md` and installed `_template.md` are provenance-owned;
 additional project knowledge siblings remain governed context but stay outside
 the upgrade drift baseline.

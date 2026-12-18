@@ -196,8 +196,11 @@ def _committed_history_entries() -> tuple[Counter, Counter | None, str | None]:
     base = _base_commit(git_try)
     if base is None:
         return at_head, None, None
-    # Each parent of an in-progress merge counts only for what it shares with the base.
-    bases = [base[0]] + [mb.strip() for mb in (git_try("merge-base", r, base[0]) for r in refs[1:])
+    # Each parent of an in-progress merge counts for what the base BRANCH has of it.
+    # Measured against base[0], the fork point, this added nothing: merging the
+    # base branch into a pull request's branch read the base's newer entries as new.
+    tip = git("rev-parse", "--verify", f"{base[1]}^{{commit}}").strip()
+    bases = [base[0]] + [mb.strip() for mb in (git_try("merge-base", r, tip) for r in refs[1:])
                          if mb]
     return entries_at(bases), at_head, base[1]
 

@@ -44,6 +44,7 @@ from _doc_common import safe_read_text as _dc_safe_read_text
 # converts that to exit 2 — never silently allow a command value.
 try:
     from command_policy import CommandPolicyUnavailable, looks_dangerous_command
+    from command_policy import CommandPolicyTimeout, deadline
     _POLICY_IMPORT_ERROR = None
 except Exception as _e:  # pragma: no cover - exercised via staged broken module
     _POLICY_IMPORT_ERROR = _e
@@ -55,10 +56,18 @@ except Exception as _e:  # pragma: no cover - exercised via staged broken module
         raise CommandPolicyUnavailable(
             f"command_policy.py failed to import: {_POLICY_IMPORT_ERROR}")
 
+    class CommandPolicyTimeout(Exception):
+        pass
+
+    def deadline(seconds=None):
+        import contextlib
+        return contextlib.nullcontext()
+
 _ALLOWED_KEYS = {"SUBSTRATE_PROFILE", "SUBSTRATE_LANG", "SUBSTRATE_RUNNER",
                  "LINT_CMD", "TYPECHECK_CMD", "TEST_CMD", "SUBSTRATE_CODE_SUFFIXES",
                  "SUBSTRATE_SANDBOX", "SUBSTRATE_REMOTE_GOVERNANCE", "SUBSTRATE_DEP_COOLDOWN",
-                 "SUBSTRATE_SECURITY_SCANNERS", "SUBSTRATE_RELEASE_BACKEND"}
+                 "SUBSTRATE_SECURITY_SCANNERS", "SUBSTRATE_RELEASE_BACKEND",
+                 "SUBSTRATE_HOST_SANDBOX"}
 # Non-negative-integer keys (validated numerically, not against a fixed enum domain).
 # SUBSTRATE_DEP_COOLDOWN=N opts into the dependency-cooldown tier — flag direct deps
 # whose resolved version published < N days ago (a fresh-version risk signal). 0 = off. v3.7.2.
@@ -69,6 +78,9 @@ _ENUMS = {
     "SUBSTRATE_RUNNER": {"auto", "uv", "python", "poetry"},
     # SUBSTRATE_SANDBOX=1 opts into the egress-containment tier (sandbox_exec.sh).
     "SUBSTRATE_SANDBOX": {"0", "1"},
+    # SUBSTRATE_HOST_SANDBOX: install and upgrade switch Claude Code's own sandbox on
+    # where the machine has it (auto, the default when absent) or leave it alone (off).
+    "SUBSTRATE_HOST_SANDBOX": {"auto", "off"},
     # SUBSTRATE_REMOTE_GOVERNANCE=1 opts into the remote-governance tier (CODEOWNERS
     # coverage, trusted-base authority) — orthogonal to the governance PROFILE so a
     # repo can be strict-LOCAL (no remote) or standard+remote. v3.6.0.
@@ -127,7 +139,13 @@ def _shell_danger_patterns():
 def _command_is_dangerous(val, profile, shell_danger):
     """Reason if a config command value is dangerous: exfil policy OR
     harness shell-danger. Both, because they cover different threats."""
-    reason = looks_dangerous_command(val, profile)
+    # Under the hook's time limit: a value the policy cannot judge in time is
+    # refused here, as it is in the hook, and does not hang the check.
+    try:
+        with deadline():
+            reason = looks_dangerous_command(val, profile)
+    except CommandPolicyTimeout:
+        return "the command policy reached no verdict in time"
     if reason:
         return reason
     for label, rx in shell_danger:

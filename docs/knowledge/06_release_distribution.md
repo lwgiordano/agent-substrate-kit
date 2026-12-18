@@ -1,6 +1,6 @@
 ---
 purpose: Release packaging, signing, manifests, and artifact verification.
-last_human_reviewed: 2026-12-14
+last_human_reviewed: 2026-12-18
 covers:
   - manage.sh
   - package_release.sh
@@ -8,6 +8,7 @@ covers:
   - scripts/_verify_backends.py
   - scripts/build_review_bundle.py
   - scripts/release_gate.sh
+  - scripts/release_inventory.py
   - scripts/setup_release_key.sh
   - scripts/sync_action_pins.py
   - scripts/update_manifest.py
@@ -15,15 +16,67 @@ covers:
   - scripts/write_install_json.py
 asserts:
   - workflows/release-keyless.yml.template::operator-verified
+  - scripts/release_inventory.py::def never_ships(path: str) -> str:
+  - package_release.sh::release_inventory.py" verify
 ---
 
 # Release and distribution
 
 [Back to the substrate map](00_substrate.md).
 
-The release path packages the current source tree, records exact provenance, and
-verifies the built artifact rather than trusting an in-place checkout. The root
-`package_release.sh` and `manage.sh release` route through the same release gate.
+A release is four separate things, and each says only what it did.
+
+1. **The source gate.** `./manage.sh release` runs `scripts/release_gate.sh` on
+   the checkout: every validator, the tests, the guard proof and the evals, and
+   it records a release-pass for the commit in the local memory chain. It does
+   not build an archive. Until v3.15.2 the instructions called it "package +
+   verify from the built artifact".
+2. **The archive.** `package_release.sh` (kit source only) builds the zip and
+   runs its checks from the extracted archive, never the checkout. `--smoke`
+   runs a static validator chain and spot checks; `--full` adds the test suite.
+3. **The signature.** With `SUBSTRATE_RELEASE_SECKEY` set, the packager signs
+   the zip and verifies it against the committed trust key. It refuses to sign
+   a build with uncommitted changes.
+4. **Publication.** Nothing here uploads anything. An archive is published when
+   a person attaches it to a GitHub release, and the last ones attached are
+   v3.7.18 to v3.7.24. A consumer upgrades from a kit checkout
+   (`--allow-unverified`) or from a signed zip it was given.
+
+`RELEASE_MANIFEST.json` keeps them apart: `source_gate` says whether this
+checkout holds a verified release-pass for the commit, `verification_mode` and
+`test_summary` say what ran from the archive, `signed` says whether it was
+signed, and `published` is always false.
+
+## What the archive holds
+
+The zip is the files Git tracks, as they stand in the working tree, and nothing
+else (`scripts/release_inventory.py`, v3.15.2). It used to be a walk of the
+folder minus a list of cache paths, so a file nobody had committed went in
+whenever it was not on that list: a dotenv file, the machine's own
+`.claude/settings.local.json`, the vault's index. The hygiene check looked for
+cache paths and passed, and the manifest named a clean commit. Now:
+
+- A file Git does not track cannot enter. Packaging a folder that is not the top
+  of a Git checkout is refused: there is no reviewed list of files.
+- A tracked file on the never-ship list stops the build: local state
+  (`.substrate/memory/`, `receipts/`, `usage/`, `traces/`, `.superpowers/`), a
+  secret dotenv file, the machine's settings, a key or credential file by name.
+- The finished zip is read back before anything is signed and must hold exactly
+  the tracked files, each with its mode and content.
+- `source_tree_sha256` is the SHA-256 of one line per file sorted by path,
+  `<git mode> <sha256 of content>  <path>`. It was the hash of the sorted
+  content hashes, so a renamed file or a changed mode kept it. A changed
+  timestamp does not change it, and two builds of one commit are the same bytes.
+- Tracked files with uncommitted changes are packaged as they stand and the
+  manifest's `git_commit` ends in `-dirty`. Whether the files are the commit's
+  is decided by hashing each one as Git hashes a blob and comparing it with the
+  commit's tree, with replace refs off. `git status` is not asked: it skips a
+  file marked skip-worktree or assume-unchanged.
+- The zip is hashed and signed only if its bytes are the ones that were read
+  back.
+
+All seven published archives were compared with the tree at their tags on
+2026-12-18: each holds exactly the tracked files.
 
 ## Artifact contents
 
@@ -33,8 +86,8 @@ knowledge siblings are not installed by default. Cheap installed-file and smoke
 tests remain in consumer repositories; `--dev-tests` opts into the full source
 self-test suite. Local state never ships: the memory chain, traces, work
 receipts (`.substrate/receipts/`), the hooks' usage log (`.substrate/usage/`) and
-execution scratch (`.superpowers/`) are left out of the source hash, the zip, and
-the zip-hygiene check.
+execution scratch (`.superpowers/`) are untracked, are on the never-ship list,
+and are named in the zip-hygiene check.
 
 The kit's workflows and the consumer workflow templates pin every action to a
 full commit SHA, with its version as a comment (`uses: actions/checkout@<sha>

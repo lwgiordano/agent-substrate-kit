@@ -2837,13 +2837,13 @@ def test_upgrade_answers_from_config_strips_inline_comments(tmp_path) -> None:
     assert ans["sandbox"] == "1", repr(ans["sandbox"])
 
 
-def _bootstrap_std_repo(tmp_path, name="r"):
+def _bootstrap_std_repo(tmp_path, name="r", flags=(), env=None):
     repo = tmp_path / name
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     r = subprocess.run(["bash", str(ROOT / "bootstrap.sh"), "--target", str(repo),
-                        "--profile", "standard", "--lang", "none", "--no-doctor"],
-                       capture_output=True, text=True, timeout=180)
+                        "--profile", "standard", "--lang", "none", "--no-doctor", *flags],
+                       capture_output=True, text=True, timeout=180, env=env)
     return repo if r.returncode == 0 else None
 
 
@@ -3088,17 +3088,26 @@ def test_upgrade_completeness_covers_kit_overwrite_set(tmp_path) -> None:
     assert marker in victim.read_text(), ".pre-commit-config.yaml edit overwritten despite being unvouched"
 
 
-def test_upgrade_overwrite_set_parity_with_bootstrap(tmp_path) -> None:
+@pytest.mark.parametrize("sandbox", ["switched on", "left off"])
+def test_upgrade_overwrite_set_parity_with_bootstrap(tmp_path, sandbox) -> None:
     """v3.8.19 (upgrade:258 guard-the-guard): _kit_overwrite_set mirrors bootstrap.sh's dest
     mapping by hand, so it can silently drift when bootstrap gains a new destination. Run the
     REAL bootstrap into a fresh repo: every file it creates must be in _kit_overwrite_set(ROOT)
     or the small documented exempt set (append-only / only-if-missing / regenerated files).
-    A failure here means bootstrap gained a dest the upgrade drift gate doesn't protect."""
+    A failure here means bootstrap gained a dest the upgrade drift gate doesn't protect.
+
+    v3.15.2: since v3.15.0 an install also writes `.claude/settings.local.json` on a
+    machine that has the sandbox tool. This test ran with whatever the machine had, so it
+    passed on Linux CI and failed on every Mac. Both cases are run here whatever the
+    machine: stand-ins for the tool, and the flag that leaves the sandbox off."""
     if not (SCRIPTS / "substrate_upgrade.py").exists() or not (ROOT / "bootstrap.sh").exists():
         return
-    repo = _bootstrap_std_repo(tmp_path)
+    env = _sandbox_tool_env(tmp_path / "home")
+    repo = _bootstrap_std_repo(tmp_path, env=env,
+                               flags=() if sandbox == "switched on" else ("--no-host-sandbox",))
     if repo is None:
         return
+    assert (repo / ".claude" / "settings.local.json").exists() == (sandbox == "switched on")
     import importlib
     sys.path.insert(0, str(SCRIPTS))
     su = importlib.import_module("substrate_upgrade")
@@ -3108,7 +3117,11 @@ def test_upgrade_overwrite_set_parity_with_bootstrap(tmp_path) -> None:
         "docs/.todo_state.json", "docs/ARCHITECTURE.md",   # only-if-missing seeds
         "docs/INTENT.md", "AGENT_BUS.md",                   # (v3.9.1: bus seed, preserved)
         ".substrate/install.json", "docs/manifest.json",   # regenerated provenance/index
+        # The machine's own settings: the install merges its sandbox block in and a
+        # render never overwrites the file (substrate_upgrade.NEVER_OVERWRITTEN).
+        ".claude/settings.local.json",
     }
+    assert set(su.NEVER_OVERWRITTEN) <= exempt and not set(su.NEVER_OVERWRITTEN) & dest_set
     created = []
     for p in sorted(repo.rglob("*")):
         if not p.is_file() or p.is_symlink():
@@ -9864,13 +9877,17 @@ def test_package_release_hygiene_is_pipefail_safe_and_excludes_venv() -> None:
     if not pr.exists():
         return
     text = pr.read_text(encoding="utf-8")
-    assert '"$NAME/.venv/*"' in text, "zip must exclude .venv"
-    assert "./.venv/*" in text, "source-tree hash must exclude .venv"
-    # v3.4.4: the maintainer's runtime memory log (.substrate/memory/) is bloat,
-    # not a seed — exclude the whole dir from the zip + source hash, and the
-    # hygiene gate must BLOCK if it leaks. (Consuming repos get a fresh chain.)
-    assert '"*/.substrate/memory/*"' in text, "zip must exclude .substrate/memory"
-    assert "! -path '*/.substrate/memory/*'" in text, "source-tree hash must exclude .substrate/memory"
+    # v3.15.2: the zip and the source identity come from the tracked files
+    # (scripts/release_inventory.py), so neither can hold .venv or the
+    # maintainer's memory log; the never-ship list refuses both even if tracked.
+    import release_inventory as ri
+    assert "release_inventory.py\" build" in text and "release_inventory.py\" verify" in text
+    # What is hashed and signed is the bytes that were checked, and the tree's
+    # state comes from the files themselves, not from `git status`.
+    assert '"$ART_SHA" != "${_CHECKED##* }"' in text
+    assert "release_inventory.py\" state" in text and "git status" not in text.split("_STATE=")[1]
+    assert "zip -rq" not in text, "the archive must not be a walk of the folder"
+    assert ri.never_ships(".venv/bin/python") and ri.never_ships(".substrate/memory/events.jsonl")
     assert "/\\.substrate/memory/" in text, "hygiene gate must flag .substrate/memory leaks"
     assert 'unzip -l "$ZIP_VER") | grep -Eq' not in text, "SIGPIPE-prone hygiene pipe still present"
     assert "mktemp" in text, "hygiene must read a listing file so grep status is authoritative"
@@ -9902,12 +9919,17 @@ def test_package_release_review_bundle_metadata_clean_creation() -> None:
 
 def test_package_release_excludes_local_venv_end_to_end() -> None:
     """A stray .venv/ at the kit root must NOT enter the artifact (proves the
-    cleanup + exclusion + hygiene fix end to end). Best-effort: skips if --smoke
-    cannot complete in this environment."""
+    cleanup + exclusion + hygiene fix end to end).
+
+    v3.15.2: this test looked for the zip under the kit's old folder name and
+    returned when it was not there, and returned again when the build failed, so
+    in every checkout it asserted nothing. It reads the name from the folder,
+    and a build that fails is a failure. It needs a Git checkout, as packaging
+    does: the copy inside a release archive has none."""
     import shutil, tempfile
     pr = ROOT / "package_release.sh"
-    if not pr.exists():
-        return
+    if not pr.exists() or not (ROOT / ".git").exists():
+        pytest.skip("packaging needs the kit's own Git checkout")
     pre_existing = (ROOT / ".venv").exists()
     # Prove .venv exclusion with a sentinel file INSIDE .venv — NEVER clobber the
     # real interpreter. Writing a fake `.venv/bin/python` corrupts an active dev/CI
@@ -9918,18 +9940,17 @@ def test_package_release_excludes_local_venv_end_to_end() -> None:
         sentinel.parent.mkdir(parents=True, exist_ok=True)
         sentinel.write_text("stray — must be excluded from the artifact", encoding="utf-8")
         p = subprocess.run(["bash", "package_release.sh", "--smoke"],
-                           cwd=str(ROOT), text=True, capture_output=True, timeout=180)
-        if p.returncode != 0:
-            return  # environment couldn't run --smoke; not this test's concern
+                           cwd=str(ROOT), text=True, capture_output=True, timeout=600)
+        assert p.returncode == 0, p.stdout[-1500:] + p.stderr[-1500:]
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        zp = ROOT / "dist" / f"agent_substrate_kit_v3-{version}.zip"
-        if not zp.exists():
-            return
+        zp = ROOT / "dist" / f"{ROOT.name}-{version}.zip"
+        assert zp.exists(), sorted(x.name for x in (ROOT / "dist").iterdir())
         listing = subprocess.check_output(["unzip", "-l", str(zp)], text=True)
         assert "/.venv/" not in listing, "artifact shipped .venv/ from a dirty source root"
         assert "/.substrate/memory/" not in listing, "artifact shipped .substrate/memory/ runtime state (bloat)"
         # review bundle must carry no macOS AppleDouble (._*) / .DS_Store metadata
-        bundle = ROOT / "dist" / f"agent_substrate_kit_v3-{version}-review-bundle.tar.gz"
+        bundle = ROOT / "dist" / f"{ROOT.name}-{version}-review-bundle.tar.gz"
+        assert bundle.exists()
         if bundle.exists():
             ex = Path(tempfile.mkdtemp())
             try:
@@ -9940,8 +9961,8 @@ def test_package_release_excludes_local_venv_end_to_end() -> None:
                 lp = subprocess.run(["tar", "-tzf", str(bundle)], text=True, capture_output=True, timeout=30)
                 assert lp.returncode == 0 and lp.stderr == "", f"bundle list warnings: {lp.stderr!r}"
                 got = sorted(x for x in lp.stdout.splitlines() if x and not x.endswith("/"))
-                want = sorted([f"agent_substrate_kit_v3-{version}.zip",
-                               f"agent_substrate_kit_v3-{version}.zip.sha256",
+                want = sorted([f"{ROOT.name}-{version}.zip",
+                               f"{ROOT.name}-{version}.zip.sha256",
                                "RELEASE_MANIFEST.json", "README_REVIEW.md"])
                 assert got == want, f"bundle is not exactly the four review files: {got}"
             finally:
@@ -9964,10 +9985,11 @@ def test_package_release_is_non_destructive_to_source_tree() -> None:
     text = pr.read_text(encoding="utf-8")
     for bad in ('"$KITROOT/.venv"', '"$KITROOT/.substrate/venv"', '"$KITROOT/node_modules"'):
         assert bad not in text, f"package_release deletes {bad} in place (destructive to the source tree)"
-    # exclusions that keep the artifact + hash clean WITHOUT mutating the tree:
-    assert "! -path './.venv/*'" in text, "source-tree hash must exclude .venv"
-    assert "! -path '*/.substrate/venv/*'" in text, "source-tree hash must exclude .substrate/venv"
-    assert '"$NAME/.venv/*"' in text, "zip must exclude .venv from the artifact"
+    # What keeps the artifact + identity clean WITHOUT mutating the tree: only
+    # tracked files are read (v3.15.2), and these are refused even if tracked.
+    import release_inventory as ri
+    for local in (".venv/x", ".substrate/venv/x", "node_modules/x"):
+        assert ri.never_ships(local), local
 
 
 def test_design_md_is_governed_surface() -> None:
@@ -18778,6 +18800,48 @@ def test_more_deletes_of_protected_folders(tmp_path, monkeypatch) -> None:
     assert _verdict("cat <<-'X' > f\n\trm -rf tests\n\tX\nrm -rf .git", root) == _DELETE
 
 
+def test_a_system_folder_is_protected_where_it_is_a_link(tmp_path, monkeypatch) -> None:
+    """macOS keeps /etc and /var as links into /private. The rule counted the parts
+    of the resolved path, so `rm -rf /etc` resolved to /private/etc, had one part
+    too many, and passed: the test above failed on every Mac and passed on Linux
+    CI. The links are stood in for here, so both platforms run the same case."""
+    root = _checkout_with_dotenv(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    real = os.path.realpath
+
+    def as_on_a_mac(path, *args, **kwargs):
+        out = real(path, *args, **kwargs)
+        for top in ("/etc", "/var"):
+            if out == top or out.startswith(top + "/"):
+                return "/private" + out
+        return out
+
+    monkeypatch.setattr(os.path, "realpath", as_on_a_mac)
+    for cmd in ("rm -rf /etc", "sudo rm -rf /var", "rm -rf /etc/", "rm -rf /private/etc",
+                "rm -rf /private", "rm -rf /usr", "rm -rf /home",
+                # Every entry of a system folder is the folder.
+                "rm -rf /etc/*", "rm -rf /private/*", "rm -rf /usr/.*", "rm -rf /private/etc/*",
+                "rm -rf /.*", "rm -rf /e*", "rm -rf /us?"):
+        assert _verdict(cmd, root) == _DELETE, cmd
+    for cmd in ("rm -rf /var/tmp/build", "rm -rf /tmp/build", "rm -rf /private/var/tmp/build",
+                "rm -rf build", "rm -rf /tmp/build-*", "rm -rf /var/tmp/build/*",
+                "rm -rf /private/var/folders/ab/T/x/*",
+                # The scratch folder is emptied as a matter of course.
+                "rm -rf /tmp/*", "rm -rf /private/tmp/*", "rm -rf /tmp/??"):
+        assert _verdict(cmd, root) is None, cmd
+    # A project that sits right under the root, as /app does in a container, is
+    # not a system folder: a relative wildcard there is a delete in the project.
+    import command_policy as cp
+    for args in (["-rf", "*"], ["-rf", "./*"], ["-rf", "build/*"], ["-rf", "node_modules"]):
+        assert not cp._deletes_protected(args, "/app-that-is-not-there", {}), args
+    assert cp._deletes_protected(["-rf", "/app-that-is-not-there/*"], "/app-that-is-not-there", {})
+    # The root is the root however it is reached.
+    assert cp._deletes_protected(["-rf", "*"], "/", {})
+    assert cp._deletes_protected(["-rf", "../*"], "/app-that-is-not-there", {})
+
+
 def test_a_delete_past_the_length_cap_is_refused(tmp_path) -> None:
     root = _checkout_with_dotenv(tmp_path)
     pad = "x " * 8500
@@ -19132,6 +19196,128 @@ def test_a_written_upgrade_switches_the_sandbox_on_unless_the_project_opted_out(
     assert "stand-in" not in r.stdout, r.stdout
     assert json.loads(local.read_text(encoding="utf-8"))["sandbox"]["enabled"] is True
     assert "host sandbox:" in r.stdout
+
+
+def test_upgrades_survive_what_ordinary_use_changes(tmp_path) -> None:
+    """`.gitignore` and `.gitattributes` gain lines (the vault adds one, so do people)
+    and Claude Code writes `.claude/settings.local.json` whenever a permission is saved.
+    All three were hash-baselined, so the upgrade after the first such change refused as
+    "locally-modified machinery". A render never overwrites them. An edit to a script
+    the render does overwrite must still refuse."""
+    if not _bootstrapped(tmp_path):
+        return
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), "-c", "user.email=t@example.com", "-c",
+                        "user.name=t", *args], check=True, capture_output=True)
+
+    git("add", "-A")
+    git("commit", "-qm", "install", "--no-verify")
+    env = _sandbox_tool_env(tmp_path.parent / "home")
+
+    def upgrade():
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPTS / "substrate_upgrade.py"), "--root", str(tmp_path),
+             "--from", str(ROOT), "--allow-unverified", "--write"],
+            cwd=ROOT, capture_output=True, text=True, timeout=300, env=env)
+
+    local = tmp_path / ".claude" / "settings.local.json"
+    record = tmp_path / ".substrate" / "install.json"
+    r = upgrade()
+    assert r.returncode == 0 and local.exists(), r.stdout + r.stderr
+    for n in (1, 2):
+        # What ordinary use does between two upgrades.
+        settings = json.loads(local.read_text(encoding="utf-8"))
+        settings.setdefault("permissions", {}).setdefault("allow", []).append(f"Bash(tool{n} *)")
+        local.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+        for name in (".gitignore", ".gitattributes"):
+            with (tmp_path / name).open("a", encoding="utf-8") as fh:
+                fh.write(f"my-own-line-{n}\n")
+        if n == 2:
+            # A record written before v3.15.2 still holds their hashes.
+            data = json.loads(record.read_text(encoding="utf-8"))
+            for name in (".gitignore", ".gitattributes", ".claude/settings.local.json"):
+                data["owned_file_sha256"][name] = "0" * 64
+            record.write_text(json.dumps(data), encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-qm", f"ordinary use {n}", "--no-verify")
+        r = upgrade()
+        assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
+        owned = json.loads(record.read_text(encoding="utf-8"))["owned_file_sha256"]
+        assert not {".gitignore", ".gitattributes", ".claude/settings.local.json"} & set(owned)
+        git("add", "-A")
+        git("commit", "-qm", f"upgrade {n}", "--no-verify", "--allow-empty")
+    kept = json.loads(local.read_text(encoding="utf-8"))
+    assert kept["permissions"]["allow"] == ["Bash(tool1 *)", "Bash(tool2 *)"]
+    assert kept["sandbox"]["enabled"] is True
+    for name in (".gitignore", ".gitattributes"):
+        text = (tmp_path / name).read_text(encoding="utf-8")
+        assert "my-own-line-1\n" in text and "my-own-line-2\n" in text, name
+    assert ".substrate/memory/" in (tmp_path / ".gitignore").read_text(encoding="utf-8")
+    # The control: a script the render overwrites.
+    script = tmp_path / "scripts" / "lint_on_write.py"
+    script.write_text(script.read_text(encoding="utf-8") + "\n# a local edit\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-qm", "a local edit to kit machinery", "--no-verify")
+    r = upgrade()
+    assert r.returncode == 2 and "locally-modified" in r.stdout + r.stderr, r.stdout + r.stderr
+    assert "scripts/lint_on_write.py" in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("name", [".gitignore", ".gitattributes"])
+def test_upgrade_refuses_a_link_at_a_file_it_never_overwrites(tmp_path, name) -> None:
+    """Taking the never-overwritten files out of the baseline also took them out
+    of the check that refuses a link where a kit file should be, which walks the
+    baseline's keys. A render appends to these two, and stopped half way at a
+    link; the upgrade refuses before it starts, by name."""
+    if not _bootstrapped(tmp_path):
+        return
+    inside = tmp_path / "docs" / "the-real-file"
+    inside.write_text("kept elsewhere in the project\n", encoding="utf-8")
+    target = tmp_path / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if os.path.lexists(target):
+        target.unlink()
+    target.symlink_to(inside)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.email=t@example.com", "-c",
+                    "user.name=t", "commit", "-qm", "a link", "--no-verify"], check=True)
+    r = subprocess.run(
+        [sys.executable, "-I", str(SCRIPTS / "substrate_upgrade.py"), "--root", str(tmp_path),
+         "--from", str(ROOT), "--allow-unverified", "--write"],
+        cwd=ROOT, capture_output=True, text=True, timeout=300,
+        env=_sandbox_tool_env(tmp_path.parent / "home"))
+    assert r.returncode == 2, r.stdout[-800:] + r.stderr[-800:]
+    # Refused up front by the link check, by name, before any render starts.
+    refusal = [ln for ln in r.stderr.splitlines() if "owned destination(s) are symlinks" in ln]
+    assert refusal and name in refusal[0], r.stdout[-800:] + r.stderr[-800:]
+    assert inside.read_text(encoding="utf-8") == "kept elsewhere in the project\n"
+
+
+def test_upgrade_goes_ahead_when_the_machines_settings_file_is_a_link(tmp_path) -> None:
+    """Someone keeps `.claude/settings.local.json` as a link to a file of the
+    project. A render never touches that file, and the step that merges the
+    sandbox block in refuses a link by itself without failing the upgrade: the
+    upgrade has no reason to refuse. (A link that leaves the project is refused
+    wherever it is, as before.)"""
+    if not _bootstrapped(tmp_path):
+        return
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.email=t@example.com", "-c",
+                    "user.name=t", "commit", "-qm", "install", "--no-verify"], check=True)
+    kept = tmp_path / ".claude" / "machine-settings.json"
+    kept.write_text('{"permissions": {"allow": ["Bash(mine *)"]}}\n', encoding="utf-8")
+    local = tmp_path / ".claude" / "settings.local.json"
+    local.unlink(missing_ok=True)
+    local.symlink_to("machine-settings.json")
+    r = subprocess.run(
+        [sys.executable, "-I", str(SCRIPTS / "substrate_upgrade.py"), "--root", str(tmp_path),
+         "--from", str(ROOT), "--allow-unverified", "--write"],
+        cwd=ROOT, capture_output=True, text=True, timeout=300,
+        env=_sandbox_tool_env(tmp_path.parent / "home"))
+    assert r.returncode == 0, r.stdout[-800:] + r.stderr[-800:]
+    assert local.is_symlink()
+    assert json.loads(kept.read_text(encoding="utf-8")) == {"permissions": {"allow": ["Bash(mine *)"]}}
 
 
 def test_install_again_with_no_host_sandbox_leaves_the_sandbox_off(tmp_path) -> None:

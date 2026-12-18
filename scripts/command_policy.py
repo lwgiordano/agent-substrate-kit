@@ -1664,6 +1664,14 @@ def _protected_by_name(op: str, tests_by_name: bool) -> bool:
     return ".git" in norm.split(os.sep) or (tests_by_name and norm in _TEST_DIRS)
 
 
+def _right_under_root(path: str) -> bool:
+    """A folder right under `/` (/etc, /home, /usr), as typed or as it resolves.
+    macOS keeps /etc, /var and /tmp as links into /private, so the resolved path
+    alone has one part too many there, and a recursive delete of /etc passed."""
+    parts = [p for p in path.split(os.sep) if p]
+    return len(parts) == 1 or (len(parts) == 2 and parts[0] == "private")
+
+
 def _deletes_protected(args: list, cwd: str | None, seen: dict) -> bool:
     """True when `rm` (or `git rm`) with these arguments deletes, recursively,
     the project, its `.git`, one of its top-level test folders as a whole, or
@@ -1711,15 +1719,16 @@ def _deletes_protected(args: list, cwd: str | None, seen: dict) -> bool:
                 if wildcards <= 16 and _wildcard_deletes_protected(named, cwd, protected, home, seen):
                     return True
                 continue
-            real = os.path.realpath(os.path.join(cwd, os.path.expanduser(named)))
+            typed = os.path.normpath(os.path.join(cwd, os.path.expanduser(named)))
+            real = os.path.realpath(typed)
         except (OSError, ValueError):
             continue
         if real in protected or (root and (root + os.sep).startswith(real.rstrip(os.sep) + os.sep)):
             return True
         if real == home or home.startswith(real.rstrip(os.sep) + os.sep):
             return True
-        if real.count(os.sep) == 1:
-            return True  # a folder right under `/`: /etc, /home, /usr
+        if _right_under_root(typed) or _right_under_root(real):
+            return True
     return False
 
 
@@ -1731,10 +1740,26 @@ def _wildcard_deletes_protected(named: str, cwd: str, protected: set, home: str,
     front, _, pat = named.rstrip("/").rpartition("/")
     if any(c in front for c in "*?[") or len(pat) > 256:
         return False
-    folder = os.path.realpath(os.path.join(cwd, os.path.expanduser(front or ".")))
+    absolute = named.startswith("/")
+    if absolute and not front:
+        front = "/"  # `/e*`: the folder is the root, not the one the command runs in
+    typed = os.path.normpath(os.path.join(cwd, os.path.expanduser(front or ".")))
+    folder = os.path.realpath(typed)
+    at_root = "/" in (typed, folder)
+    if pat.strip("*?") in ("", "."):
+        # Every entry of `/`, however it is reached, or of a system folder named
+        # by its own path: /etc/*, /private/*. A project that sits right under
+        # the root (/app in a container) is reached by a relative name and
+        # judged below, and the scratch folder is emptied as a matter of course.
+        system = absolute and (_right_under_root(typed) or _right_under_root(folder)) \
+            and typed not in ("/tmp", "/private/tmp")
+        if at_root or system:
+            return True
     entries, complete = _listing(folder, seen)
     visible = [(n, d) for n, d in entries if not n.startswith(".") or pat.startswith(".")]
     hits = [(n, d) for n, d in visible if fnmatch.fnmatchcase(n, pat)]
+    if at_root and any(d for _, d in hits):
+        return True  # `/e*`: a wildcard under the root that takes a top-level folder
     if any(d and os.path.join(folder, n) in protected for n, d in hits):
         return True
     if folder == home and any(n.startswith(".") for n, _ in hits):

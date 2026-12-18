@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Content-hash-recorded kit packaging + artifact self-test (maintainer tool).
 #
-# Builds a VERSIONED zip with provenance (artifact sha256 + a CONTENT
+# Builds a VERSIONED zip with provenance (artifact sha256 + a
 # `source_tree_sha256` in RELEASE_MANIFEST.json), then verifies it FROM THE
-# EXTRACTED ARTIFACT — never the working tree. NOTE: the zip is content-
-# reproducible (the source_tree hash is stable) but NOT bit-for-bit
-# deterministic — archive metadata (mtimes, order, attrs) varies. Trust the
-# `source_tree_sha256`, not a byte-identical zip, to compare two builds.
+# EXTRACTED ARTIFACT — never the working tree.
+#
+# The zip holds the files Git tracks and nothing else (v3.15.2,
+# scripts/release_inventory.py). It used to be the whole folder minus a list of
+# cache paths, so a dotenv file or the machine's own Claude settings went in
+# and the hygiene check passed. `source_tree_sha256` is taken over each file's
+# path, mode and content; it used to be taken over the contents alone, so a
+# renamed file gave the same hash. Two builds of one commit are the same bytes.
 #
 # Modes:
 #   --smoke   FAST verification (~6-15s): version/sha, zip hygiene, a fresh
@@ -59,38 +63,61 @@ find "$KITROOT" -name '.DS_Store' -delete 2>/dev/null || true
 # venv-dependent eval/smoke tests). Cache dirs/.DS_Store are pruned above only
 # because they regenerate for free; no toolchain or runtime state is removed.
 
-# Source-tree hash: stable hash of all tracked source files (order-independent).
-echo "==> Hashing source tree"
-SRC_HASH="$(cd "$KITROOT" && find . -type f \
-    ! -path './.git/*' ! -path './dist/*' ! -path '*/__pycache__/*' \
-    ! -path './.venv/*' ! -path '*/.substrate/venv/*' ! -path './node_modules/*' \
-    ! -path '*/.substrate/traces/*' ! -path '*/.substrate/memory/*' \
-    ! -path '*/.substrate/receipts/*' ! -path '*/.substrate/usage/*' \
-    ! -path './.superpowers/*' \
-    ! -path '*/.pytest_cache/*' ! -path '*/.ruff_cache/*' ! -path '*/.mypy_cache/*' \
-    ! -name '*.pyc' ! -name '.DS_Store' \
-    -exec shasum -a 256 {} + | awk '{print $1}' | sort | shasum -a 256 | awk '{print $1}')"
-GIT_COMMIT="$(cd "$KITROOT" && git rev-parse --short HEAD 2>/dev/null || echo 'none')"
 # Provenance honesty (v3.7.4 audit P1): the manifest's git_commit must point at the
-# packaged content. If the tree has UNCOMMITTED changes to tracked files, the artifact
-# is NOT the commit — mark it `<commit>-dirty` so a reviewer is never sent to a commit
-# whose source differs from the zip. Package AFTER committing for a clean provenance.
-if [ "$GIT_COMMIT" != "none" ] && [ -n "$(cd "$KITROOT" && git status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+# packaged content. If the files that will be packaged are not exactly the commit's,
+# the artifact is NOT the commit — mark it `<commit>-dirty` so a reviewer is never
+# sent to a commit whose source differs from the zip. v3.15.2: the tool compares
+# each file's bytes with the commit. `git status` was asked before, and it says
+# nothing about a file marked skip-worktree or assume-unchanged, nor does it
+# answer for this repository when GIT_DIR points at another.
+_STATE="$(python3 "$KITROOT/scripts/release_inventory.py" state --root "$KITROOT")"
+GIT_COMMIT="${_STATE%% *}"
+if [ "${_STATE#* }" != "clean" ]; then
   GIT_COMMIT="${GIT_COMMIT}-dirty"
-  echo "    WARN: working tree has uncommitted changes — manifest git_commit=$GIT_COMMIT (commit first for clean provenance)"
+  echo "    WARN: ${_STATE#* } — manifest git_commit=$GIT_COMMIT (commit first for clean provenance)"
 fi
+# A signature says "this is that commit". With uncommitted changes in the
+# archive it would not be, so a signed build of a dirty tree is refused, before
+# anything is built and again before anything is signed (v3.15.2).
+_no_signed_dirty_build(){
+  if [ -n "${SUBSTRATE_RELEASE_SECKEY:-}" ] && [ "${GIT_COMMIT%-dirty}" != "$GIT_COMMIT" ]; then
+    echo "release: BLOCK — the working tree has uncommitted changes; commit them before a signed build" >&2
+    exit 1
+  fi
+}
+_no_signed_dirty_build
 
-echo "==> Building $ZIP_VER"
+# The archive is the tracked files, as they stand in the working tree. A file Git
+# does not track cannot enter it, whatever its name; a tracked file with a
+# private name (a dotenv file, a key) stops the build. Not a Git checkout: no
+# reviewed list of files, so no build.
+echo "==> Building $ZIP_VER from the tracked files"
+if [ -L "$DIST" ]; then echo "release: BLOCK — $DIST is a link; the archive is written into a real folder" >&2; exit 1; fi
 mkdir -p "$DIST"
-rm -f "$ZIP_VER" "$ZIP_PLAIN"
-( cd "$PARENT" && zip -rq "$ZIP_VER" "$NAME" \
-    -x "$NAME/.git/*" "$NAME/dist/*" "$NAME/.venv/*" "$NAME/node_modules/*" \
-       "*/__pycache__/*" "*/.pytest_cache/*" "*/.ruff_cache/*" "*/.mypy_cache/*" \
-       "*/.substrate/venv/*" "*/.substrate/traces/*" "*/.substrate/memory/*" \
-       "*/.substrate/receipts/*" "*/.substrate/usage/*" "*/.superpowers/*" )
+# Each output is written as a new file: a link left at one of these names would
+# otherwise be written through.
+rm -f "$ZIP_VER" "$ZIP_PLAIN" "$ZIP_VER.sha256" "$ZIP_VER.minisig" "$DIST/RELEASE_MANIFEST.json"
+_BUILT="$(python3 "$KITROOT/scripts/release_inventory.py" build --root "$KITROOT" \
+            --name "$NAME" --zip "$ZIP_VER")"
+SRC_HASH="${_BUILT%% *}"; _REST="${_BUILT#* }"; NFILES="${_REST%% *}"
+# The build read the files again: if they stopped being the commit's since the
+# state was taken above, the label says so and nothing is signed.
+if [ "${_REST#* }" != "clean" ] && [ "${GIT_COMMIT%-dirty}" = "$GIT_COMMIT" ]; then
+  GIT_COMMIT="${GIT_COMMIT}-dirty"
+fi
+# Read the finished archive back BEFORE anything is signed: it must hold exactly
+# the tracked files, each with its mode and content, and its identity must be
+# the one just recorded.
+echo "==> Archive holds exactly the tracked files"
+_CHECKED="$(python3 "$KITROOT/scripts/release_inventory.py" verify --root "$KITROOT" \
+    --name "$NAME" --zip "$ZIP_VER" --expect "$SRC_HASH")"
+echo "    $NFILES files, source identity ${SRC_HASH:0:16}…"
 cp "$ZIP_VER" "$ZIP_PLAIN"
-NFILES="$(cd "$PARENT" && unzip -l "$ZIP_VER" | tail -1 | awk '{print $2}')"
 ART_SHA="$(shasum -a 256 "$ZIP_VER" | awk '{print $1}')"
+# What is hashed and signed from here on is the bytes that were just checked.
+if [ "$ART_SHA" != "${_CHECKED##* }" ]; then
+  echo "release: BLOCK — the archive changed after it was checked" >&2; exit 1
+fi
 echo "$ART_SHA  ${NAME}-${VER}.zip" > "$ZIP_VER.sha256"
 echo "    $NFILES files, sha256 ${ART_SHA:0:16}…"
 
@@ -103,6 +130,7 @@ echo "    $NFILES files, sha256 ${ART_SHA:0:16}…"
 # (packaging never fails on it); the consumer-side check fails CLOSED only when a
 # signature is REQUIRED. (v3.7.13 — installer/upgrade trust root, Phase 1a.)
 SIGNED="false"; ART_SIG=""
+_no_signed_dirty_build
 if [ -n "${SUBSTRATE_RELEASE_SECKEY:-}" ] && command -v minisign >/dev/null 2>&1; then
   if minisign -S -s "$SUBSTRATE_RELEASE_SECKEY" -m "$ZIP_VER" \
        -t "agent_substrate_kit ${VER} ${GIT_COMMIT} sha256:${ART_SHA}" >/dev/null 2>&1; then
@@ -209,7 +237,10 @@ if [ "$_lock_rc" -ne 2 ] || ! printf '%s' "$_lock_out" | grep -q "below the requ
 fi
 rm -rf "$TREPO"
 echo "    strict profile-lock ok"
-TEST_SUMMARY="smoke: standard-none bootstrap+full-local-chain + strict-profile-lock PASS"
+# What smoke ran, in its own words: scripts/run_smoke_verification.py is a
+# static chain plus spot checks, not the full local chain, and the manifest used
+# to call it that.
+TEST_SUMMARY="smoke: standard-none bootstrap + smoke validator chain + strict-profile-lock PASS"
 
 # --- SMOKE-INSTALL (optional, explicit): the OPERATIONAL path the fast --smoke
 # deliberately skips — a full bootstrap + `manage.sh setup` (creates the
@@ -261,6 +292,12 @@ if [ "$MODE" = "full" ]; then
 fi
 
 # --- provenance manifest ---
+# The source gate (./manage.sh release) is another step, run on the checkout.
+# The manifest says whether THIS checkout holds a verified release-pass for the
+# commit, and it never says "published": nothing here uploads (v3.15.2).
+SOURCE_GATE="$(python3 -I "$KITROOT/scripts/release_inventory.py" source-gate --root "$KITROOT" \
+                 --commit "${GIT_COMMIT%-dirty}" 2>/dev/null || echo "not checked")"
+[ "${GIT_COMMIT%-dirty}" = "$GIT_COMMIT" ] || SOURCE_GATE="none: the working tree has uncommitted changes"
 cat > "$DIST/RELEASE_MANIFEST.json" <<JSON
 {
   "name": "$NAME",
@@ -271,7 +308,11 @@ cat > "$DIST/RELEASE_MANIFEST.json" <<JSON
   "artifact_sha256": "$ART_SHA",
   "artifact_signature": "$ART_SIG",
   "signed": $SIGNED,
+  "published": false,
+  "source_gate": "$SOURCE_GATE",
   "source_tree_sha256": "$SRC_HASH",
+  "source_identity": "sha256 over one line per tracked file, sorted by path: <git mode> <sha256 of content>  <path>",
+  "inventory": "git ls-files",
   "file_count": $NFILES,
   "verification_mode": "$MODE",
   "test_summary": "$TEST_SUMMARY",

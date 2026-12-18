@@ -195,7 +195,18 @@ PRESERVE_DIRS = ["design-system", "docs/decisions", "docs/postmortems"]
 
 # Never drift-check the provenance file itself — it is rewritten every upgrade and is
 # excluded from its own baseline (see write_install_json._BASELINE_EXCLUDE). v3.7.16 P1.
-_DRIFT_EXCLUDE = {".substrate/install.json"}
+#
+# v3.15.2: nor the three files the render never overwrites. `.gitignore` and
+# `.gitattributes` are appended to, by the install, by the vault and by anyone
+# who adds a line. `.claude/settings.local.json` is the machine's own: Claude Code
+# writes it each time a permission is saved, and the kit only merges its sandbox
+# block in. All three were hash-baselined, so the first ordinary change to one
+# refused every later upgrade as "locally-modified machinery". A change to them
+# is not something a render can lose. write_install_json no longer hashes them;
+# they are listed here as well because an older baseline still holds their hashes.
+APPENDED_TO = (".gitignore", ".gitattributes")
+NEVER_OVERWRITTEN = (*APPENDED_TO, ".claude/settings.local.json")
+_DRIFT_EXCLUDE = {".substrate/install.json", *NEVER_OVERWRITTEN}
 
 def _retired_knowledge_baseline_entry(rel: str, coverage: set[str] | None) -> bool:
     """Whether NEW-kit ownership retires an old recursive knowledge entry.
@@ -727,7 +738,7 @@ def _unsafe_owned_dests(root: Path, baseline: dict | None,
     for rel in [
         r for r in owned
         if isinstance(r, str) and not _retired_knowledge_baseline_entry(r, coverage)
-    ] + list(PRESERVE_FILES):
+    ] + list(PRESERVE_FILES) + list(APPENDED_TO):
         p = root / rel
         try:
             if p.is_symlink():

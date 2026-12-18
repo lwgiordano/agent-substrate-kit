@@ -14,7 +14,7 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 ./manage.sh doctor
 ./manage.sh check
 ./manage.sh evals     # prove the policy behaves (block-rate / false-positive-rate)
-./manage.sh release   # package + verify from the built artifact
+./manage.sh release   # the release gate: every check, the guard proof and the evals
 ```
 
 ## Bootstrap options

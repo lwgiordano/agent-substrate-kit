@@ -3,7 +3,8 @@ purpose: Upgrade provenance, authority floors, transactions, and postconditions.
 asserts:
   - scripts/substrate_upgrade.py::_exec_module_from_source
   - scripts/substrate_upgrade.py::_apply_capability_floor
-last_human_reviewed: 2026-12-15
+  - scripts/substrate_upgrade.py::NEVER_OVERWRITTEN
+last_human_reviewed: 2026-12-18
 covers:
   - bootstrap.sh
   - manage.sh
@@ -91,6 +92,18 @@ switched on where the machine has the tool unless `SUBSTRATE_HOST_SANDBOX` is
 upgrade's exit code ([install](01_install_adoption.md)). The render itself is
 given `--no-host-sandbox`: it runs before the project's own config is
 restored, so an opt-out there would not yet count.
+
+Three files are never drift-checked and never hashed into the baseline, because
+a render never overwrites them: `.gitignore` and `.gitattributes`, which an
+install only appends to, and `.claude/settings.local.json`, the machine's own
+file, into which the upgrade only merges the sandbox block. Each changes in
+ordinary use. A person or the vault adds an ignore line; Claude Code writes the
+settings file each time a permission is saved. Until v3.15.2 all three were
+baselined, and the first such change made every later upgrade refuse as
+"locally-modified machinery". A record written before then still holds their
+hashes, so the upgrade skips them by name as well. An edit to a file the render
+does overwrite still refuses, and a link at either file an install appends to
+is refused before the render starts, as it is for a baselined file.
 
 The drift map in `.substrate/install.json` is agent-writable. It detects
 accidental or ordinary local changes but is not a local cryptographic integrity

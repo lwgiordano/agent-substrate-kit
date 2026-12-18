@@ -504,27 +504,53 @@ def test_release_package_excludes_every_local_state_store():
         pytest.skip("source-kit packaging")
     text = (ROOT / "package_release.sh").read_text()
     hygiene = next(line for line in text.splitlines() if line.startswith("_JUNK_RE="))
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import release_inventory as ri
     for store in (".substrate/receipts", ".superpowers", ".substrate/memory",
                   ".substrate/traces", ".substrate/usage"):
-        assert f"/{store}/*'" in text, f"source hash includes {store}"
-        assert f'"*/{store}/*"' in text, f"zip includes {store}"
+        # v3.15.2: the zip and the source identity hold tracked files only, and a
+        # tracked file in one of these stores stops the build.
+        assert ri.never_ships(f"{store}/x.json"), f"a tracked file in {store} would ship"
         assert "/" + store.replace(".", "\\.") + "/" in hygiene, f"zip hygiene misses {store}"
 
 
+_GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+
+
+def _kit_checkout(tmp_path):
+    """A Git checkout of the kit's files as they stand: a package is built from
+    what Git tracks, so a plain copy of the folder cannot be packaged."""
+    import shutil
+    kit = tmp_path / ROOT.name
+    shutil.copytree(ROOT, kit, ignore=shutil.ignore_patterns(
+        ".git", ".venv", "venv", "dist", "__pycache__", ".pytest_cache", ".ruff_cache",
+        "node_modules", "receipts", "usage", "memory", "traces", ".superpowers",
+        "settings.local.json", "install.json"))
+    for args in (["init", "-q"], ["add", "-A"], [*_GIT_ID, "commit", "-qm", "the kit"]):
+        subprocess.run(["git", *args], cwd=kit, check=True, capture_output=True)
+    return kit
+
+
+# Files a maintainer's folder holds in ordinary use. None is tracked.
+_LOCAL_FILES = (".env", ".env.local", ".claude/settings.local.json", ".substrate/vault-index.json",
+                ".substrate/receipts/11111111-1111-4111-8111-111111111111/task.json",
+                ".substrate/usage/events.jsonl", ".superpowers/note.md", "my-notes.txt")
+
+
 def test_release_package_really_leaves_out_local_state(tmp_path):
-    """v3.10.4: build a real package from a copy of the kit with a receipt and a
-    .superpowers note planted in it. Neither may be in the zip, and the recorded
-    source hash must equal the hash of a build without them."""
+    """v3.10.4, v3.15.2: build a real package from a checkout of the kit, then again
+    with local files planted in it. The package was a walk of the folder minus a
+    list of cache paths, so a dotenv file, the machine's own Claude settings and
+    the vault's index all went in, the hygiene check passed, and the manifest named
+    a clean commit. None may be in the zip, and the second build must be the first
+    one: the same members, the same source identity, the same bytes."""
     import shutil
     import zipfile
     if not (ROOT / "package_release.sh").exists():
         pytest.skip("source-kit packaging")
-    if shutil.which("zip") is None:
-        pytest.skip("zip not installed")
-    kit = tmp_path / ROOT.name
-    shutil.copytree(ROOT, kit, ignore=shutil.ignore_patterns(
-        ".git", ".venv", "venv", "dist", "__pycache__", ".pytest_cache", ".ruff_cache",
-        "node_modules", "receipts", "usage", ".superpowers"))
+    if shutil.which("git") is None or shutil.which("unzip") is None:
+        pytest.skip("git and unzip are needed to package")
+    kit = _kit_checkout(tmp_path)
 
     def build():
         proc = subprocess.run(["bash", "package_release.sh", "--smoke"], cwd=kit,
@@ -532,21 +558,244 @@ def test_release_package_really_leaves_out_local_state(tmp_path):
         assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-1000:]
         manifest = json.loads((kit / "dist" / "RELEASE_MANIFEST.json").read_text())
         [zip_path] = (kit / "dist").glob(f"{ROOT.name}-*.zip")
-        return manifest["source_tree_sha256"], zipfile.ZipFile(zip_path).namelist()
+        return manifest, zipfile.ZipFile(zip_path).namelist()
 
-    clean_hash, _ = build()
-    receipt = kit / ".substrate" / "receipts" / "11111111-1111-4111-8111-111111111111"
-    receipt.mkdir(parents=True)
-    (receipt / "task.json").write_text('{"planted": true}\n')
-    (kit / ".superpowers").mkdir()
-    (kit / ".superpowers" / "note.md").write_text("planted\n")
-    usage = kit / ".substrate" / "usage"
-    usage.mkdir(parents=True, exist_ok=True)
-    (usage / "events.jsonl").write_text('{"planted": true}\n')
-    planted_hash, names = build()
-    assert not [n for n in names if ".substrate/receipts" in n or ".superpowers" in n
-                or ".substrate/usage" in n]
-    assert planted_hash == clean_hash, "local state changed the release source hash"
+    clean, clean_names = build()
+    assert not clean["git_commit"].endswith("-dirty")
+    # Each output is a new file: a link left at an output's name was written through.
+    victim = tmp_path / "victim.txt"
+    victim.write_text("VICTIM\n")
+    [checksum] = (kit / "dist").glob(f"{ROOT.name}-*.zip.sha256")
+    outputs = (checksum, kit / "dist" / "RELEASE_MANIFEST.json")
+    for out in outputs:
+        out.unlink()
+        out.symlink_to(victim)
+    for rel in _LOCAL_FILES:
+        (kit / rel).parent.mkdir(parents=True, exist_ok=True)
+        (kit / rel).write_text("PLANTED=harmless\n")
+    planted, names = build()
+    assert victim.read_text() == "VICTIM\n", "an output was written through a link"
+    assert not any(out.is_symlink() for out in outputs)
+    inside = {n.split("/", 1)[1] for n in names if "/" in n}
+    assert not inside & set(_LOCAL_FILES), sorted(inside & set(_LOCAL_FILES))
+    assert names == clean_names
+    assert planted["source_tree_sha256"] == clean["source_tree_sha256"]
+    assert planted["artifact_sha256"] == clean["artifact_sha256"], "two builds of one commit differ"
+    assert planted["git_commit"] == clean["git_commit"]
+    assert planted["file_count"] == len(names) == clean["file_count"]
+
+
+@pytest.mark.parametrize("how", ["edited", "skip-worktree", "assume-unchanged", "staged"])
+def test_a_signed_build_of_uncommitted_changes_is_refused(tmp_path, how):
+    """A signature says the archive is that commit. The packager labelled a dirty
+    build `<commit>-dirty` and signed it all the same. It also asked `git status`,
+    which says nothing about a file marked skip-worktree or assume-unchanged: a
+    changed file read as clean and the archive held it."""
+    import shutil
+    if not (ROOT / "package_release.sh").exists():
+        pytest.skip("source-kit packaging")
+    kit = tmp_path / "kit"
+    (kit / "scripts").mkdir(parents=True)
+    for rel in ("package_release.sh", "VERSION", "scripts/release_inventory.py",
+                "scripts/_doc_common.py", "scripts/sandbox_detect.py"):
+        shutil.copy(ROOT / rel, kit / rel)
+    for args in (["init", "-q"], ["add", "-A"], [*_GIT_ID, "commit", "-qm", "first"]):
+        subprocess.run(["git", *args], cwd=kit, check=True, capture_output=True)
+    if how in ("skip-worktree", "assume-unchanged"):
+        subprocess.run(["git", "update-index", f"--{how}", "VERSION"], cwd=kit, check=True)
+    (kit / "VERSION").write_text("9.9.9\n")
+    if how == "staged":
+        subprocess.run(["git", "add", "VERSION"], cwd=kit, check=True)
+    status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=kit,
+                            capture_output=True, text=True).stdout
+    assert (status == "") == (how in ("skip-worktree", "assume-unchanged")), status
+    tool = [sys.executable, "-I", str(kit / "scripts" / "release_inventory.py")]
+    state = subprocess.run([*tool, "state", "--root", str(kit)], capture_output=True, text=True)
+    assert state.returncode == 0 and " dirty: 1 tracked file(s) differ" in state.stdout, state
+    assert "VERSION" in state.stdout
+    if how == "edited":
+        # A replace ref makes Git answer for another commit: with HEAD replaced by
+        # a commit that holds the edit, the changed tree read as the commit's own.
+        git = ["git", *_GIT_ID]
+        first = subprocess.run(["git", "rev-parse", "HEAD"], cwd=kit, capture_output=True,
+                               text=True).stdout.strip()
+        subprocess.run([*git, "commit", "-qam", "second"], cwd=kit, check=True)
+        second = subprocess.run(["git", "rev-parse", "HEAD"], cwd=kit, capture_output=True,
+                                text=True).stdout.strip()
+        subprocess.run(["git", "reset", "-q", "--soft", first], cwd=kit, check=True)
+        subprocess.run(["git", "reset", "-q"], cwd=kit, check=True)
+        subprocess.run(["git", "replace", first, second], cwd=kit, check=True)
+        state = subprocess.run([*tool, "state", "--root", str(kit)], capture_output=True, text=True)
+        assert " dirty: 1 tracked file(s) differ" in state.stdout, state.stdout + state.stderr
+    env = dict(os.environ)
+    env["SUBSTRATE_RELEASE_SECKEY"] = str(tmp_path / "no-such-key")
+    p = subprocess.run(["bash", "package_release.sh", "--smoke"], cwd=kit, env=env,
+                       capture_output=True, text=True, timeout=120)
+    assert p.returncode == 1 and "uncommitted changes" in p.stderr, p.stdout + p.stderr
+    assert not (kit / "dist").exists() or not list((kit / "dist").glob("*.zip"))
+
+
+@pytest.mark.parametrize("path", [
+    ".env", "apps/web/.env.local", ".envrc", "prod.env", ".aws/credentials", ".git-credentials",
+    ".pgpass", ".htpasswd", "infra/terraform.tfstate", "kubeconfig", ".kube/config",
+    "service-account.json", "secrets.yml", "config/credentials.json", ".docker/config.json",
+    ".gnupg/pubring.kbx", "dist/kit.zip",
+    ".claude.json", ".claude/sessions/a.jsonl", ".substrate/vault/.env", "id_ed25519",
+    "sub/.claude/settings.local.json", "sub/.substrate/install.json", "certs/server.pem",
+    ".substrate/memory/events.jsonl", "pkg/__pycache__/x.pyc", "Dist/kit.zip",
+    "vendor/x/.git/config",
+])
+def test_a_private_name_never_ships(path):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import release_inventory as ri
+    assert ri.never_ships(path), path
+
+
+def test_ordinary_names_ship():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import release_inventory as ri
+    for path in (".env.example", "docs/environment.md", "scripts/check_leaks.py", "keys.md",
+                 ".substrate/trust/minisign.pub", ".claude/settings.json", ".substrate/config",
+                 "tests/test_vault.py", "docs/knowledge/13_vault.md", ".gitignore",
+                 # A document, a module and a fixture folder are not a store of secrets.
+                 "docs/secrets.md", "scripts/secrets.py", "docs/credentials",
+                 "tests/fixtures/dist/a.md", "docs/dist/index.md", "env.example"):
+        assert not ri.never_ships(path), path
+
+
+def test_the_archive_is_a_new_file_not_a_link_someone_left(tmp_path):
+    repo = _small_checkout(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    victim = tmp_path / "victim.txt"
+    victim.write_text("VICTIM\n")
+    (out / "a.part").symlink_to(victim)
+    p = _inventory(repo, "build", out / "a")
+    assert p.returncode == 0 and p.stdout.split()[2] == "clean", p.stdout + p.stderr
+    assert victim.read_text() == "VICTIM\n" and (out / "a").is_file()
+    linked = tmp_path / "linked"
+    linked.symlink_to(out)
+    p = _inventory(repo, "build", linked / "b")
+    assert p.returncode == 1 and "is a link" in p.stderr, p.stderr
+
+
+def _small_checkout(tmp_path):
+    repo = tmp_path / "small"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "notes.md").write_text("an ordinary note\n")
+    (repo / "scripts" / "run.sh").write_text("#!/bin/sh\n")
+    (repo / "scripts" / "run.sh").chmod(0o755)
+    for args in (["init", "-q"], ["add", "-A"], [*_GIT_ID, "commit", "-qm", "first"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    return repo
+
+
+def _inventory(repo, cmd, archive, *extra):
+    tool = str(ROOT / "scripts" / "release_inventory.py")
+    return subprocess.run([sys.executable, "-I", tool, cmd, "--root", str(repo), "--name", "kit",
+                           "--zip", str(archive), *extra],
+                          capture_output=True, text=True, timeout=120)
+
+
+def _commit(repo, message):
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", *_GIT_ID, "commit", "-qm", message], cwd=repo, check=True,
+                   capture_output=True)
+
+
+def test_the_source_identity_names_paths_and_modes_not_only_contents(tmp_path):
+    """The source hash was the hash of the sorted content hashes: a renamed file
+    or a changed mode gave the same hash as before. A changed timestamp must not
+    change it, nor the archive."""
+    repo = _small_checkout(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    def built(name):
+        p = _inventory(repo, "build", out / name)
+        assert p.returncode == 0, p.stderr
+        return p.stdout.split()[0], (out / name).read_bytes()
+
+    first, _ = built("a")
+    subprocess.run(["git", "mv", "notes.md", "renamed.md"], cwd=repo, check=True)
+    _commit(repo, "rename")
+    renamed, _ = built("b")
+    (repo / "renamed.md").chmod(0o755)
+    _commit(repo, "mode")
+    moded, moded_bytes = built("c")
+    os.utime(repo / "renamed.md", (1_000_000_000, 1_000_000_000))
+    touched, touched_bytes = built("d")
+    assert len({first, renamed, moded}) == 3, "a rename or a mode change kept the identity"
+    assert touched == moded and touched_bytes == moded_bytes
+
+
+def test_a_package_holds_tracked_files_and_refuses_private_names(tmp_path):
+    import zipfile
+    repo = _small_checkout(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    for rel in (".env", ".claude/settings.local.json", "scratch.txt"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("PLANTED=harmless\n")
+    p = _inventory(repo, "build", out / "a")
+    assert p.returncode == 0, p.stderr
+    with zipfile.ZipFile(out / "a") as z:
+        assert sorted(z.namelist()) == ["kit/notes.md", "kit/scripts/run.sh"]
+        modes = {i.filename: (i.external_attr >> 16) & 0o777 for i in z.infolist()}
+    assert modes == {"kit/notes.md": 0o644, "kit/scripts/run.sh": 0o755}
+    # Tracked by mistake: the name alone stops the build, and nothing is written.
+    subprocess.run(["git", "add", "-f", ".env"], cwd=repo, check=True, capture_output=True)
+    p = _inventory(repo, "build", out / "b")
+    assert p.returncode == 1 and ".env (a dotenv file)" in p.stderr, p.stderr
+    assert not (out / "b").exists()
+    # Not a Git checkout: there is no reviewed list of files, so no build.
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "notes.md").write_text("a note\n")
+    p = _inventory(plain, "build", out / "c")
+    assert p.returncode == 1 and "not a Git checkout" in p.stderr, p.stderr
+    assert not (out / "c").exists()
+
+
+def test_the_finished_archive_is_checked_against_the_tracked_files(tmp_path):
+    """Read back before anything is signed: an added member, a changed member, a
+    lost member or a different recorded identity each stop the release."""
+    import zipfile
+    repo = _small_checkout(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    built = _inventory(repo, "build", out / "good")
+    ident = built.stdout.split()[0]
+    checked = _inventory(repo, "verify", out / "good", "--expect", ident)
+    assert checked.returncode == 0, checked.stderr
+    # The caller signs only bytes with this hash: the ones that were read here.
+    read = hashlib.sha256((out / "good").read_bytes()).hexdigest()
+    assert checked.stdout.split() == [ident, read]
+    p = _inventory(repo, "verify", out / "good", "--expect", "0" * 64)
+    assert p.returncode == 1 and "source identity" in p.stderr, p.stderr
+
+    def rewritten(name, change):
+        with zipfile.ZipFile(out / "good") as src, zipfile.ZipFile(out / name, "w") as dst:
+            for info in src.infolist():
+                data = src.read(info)
+                if change == "content" and info.filename == "kit/notes.md":
+                    data = b"something else\n"
+                if change == "lost" and info.filename == "kit/notes.md":
+                    continue
+                dst.writestr(info, data)
+            if change == "added":
+                dst.writestr("kit/.env", "PLANTED=harmless\n")
+            if change == "untracked":
+                dst.writestr("kit/extra.txt", "extra\n")
+            if change == "folder":
+                dst.writestr("kit/empty/", "")
+        return _inventory(repo, "verify", out / name)
+
+    for change, said in (("added", "must never be in a release"), ("untracked", "not tracked"),
+                         ("content", "different mode or content"), ("lost", "tracked but absent"),
+                         ("folder", "a folder entry")):
+        p = rewritten(change, change)
+        assert p.returncode == 1 and said in p.stderr, (change, p.stderr)
 
 
 def _receipt_project(root):

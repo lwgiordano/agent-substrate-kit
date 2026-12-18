@@ -33,7 +33,7 @@
         "manage.sh",
         "package_release.sh"
       ],
-      "last_human_reviewed": "2026-12-15",
+      "last_human_reviewed": "2026-12-18",
       "path": "docs/knowledge/00_substrate.md",
       "purpose": "Entry point for current substrate contracts and functional knowledge."
     },
@@ -54,7 +54,7 @@
         "scripts/update_manifest.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-12-15",
+      "last_human_reviewed": "2026-12-18",
       "path": "docs/knowledge/01_install_adoption.md",
       "purpose": "Installation and adoption across new and existing repositories."
     },
@@ -72,7 +72,7 @@
         "scripts/verify_release.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-12-15",
+      "last_human_reviewed": "2026-12-18",
       "path": "docs/knowledge/02_upgrade_integrity.md",
       "purpose": "Upgrade provenance, authority floors, transactions, and postconditions."
     },
@@ -116,7 +116,7 @@
         "scripts/setup_branch_protection.sh",
         "scripts/substrate_profile.py"
       ],
-      "last_human_reviewed": "2026-12-14",
+      "last_human_reviewed": "2026-12-18",
       "path": "docs/knowledge/04_policy_governance.md",
       "purpose": "Command policy, hooks, sandboxing, and local or remote governance."
     },
@@ -137,7 +137,7 @@
         "scripts/prove_guards.py",
         "scripts/substrate_audit.py"
       ],
-      "last_human_reviewed": "2026-12-14",
+      "last_human_reviewed": "2026-12-18",
       "path": "docs/knowledge/05_evals_assurance.md",
       "purpose": "Behavioral evals, the malicious and benign corpus, and assurance limits."
     },
@@ -149,13 +149,14 @@
         "scripts/_verify_backends.py",
         "scripts/build_review_bundle.py",
         "scripts/release_gate.sh",
+        "scripts/release_inventory.py",
         "scripts/setup_release_key.sh",
         "scripts/sync_action_pins.py",
         "scripts/update_manifest.py",
         "scripts/verify_release.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-12-14",
+      "last_human_reviewed": "2026-12-18",
       "path": "docs/knowledge/06_release_distribution.md",
       "purpose": "Release packaging, signing, manifests, and artifact verification."
     },
@@ -242,7 +243,7 @@
         "scripts/check_exfil_guard.py",
         "scripts/command_policy.py"
       ],
-      "last_human_reviewed": "2026-12-14",
+      "last_human_reviewed": "2026-12-18",
       "path": "docs/knowledge/12_shell_guard.md",
       "purpose": "What the shell guard refuses and cannot see, and the control that holds for a shell read."
     },

@@ -161,8 +161,10 @@ HISTORY_HEADER = """\
 # HISTORY.md — Append-only project changelog
 
 **DO NOT EDIT prior entries.** Update only via `scripts/append_history.py`.
-This file is `merge=union` in `.gitattributes` — concurrent branches' entries
-combine without conflicts.
+This file is `merge=union` in `.gitattributes`: concurrent branches' entries
+combine without conflicts. The union merge works line by line, so
+`scripts/check_history_sha.py` fails if a merge damages an entry, and
+`--repair` puts it back.
 
 """
 
@@ -198,14 +200,20 @@ def compose_entry(
     knowledge: str,
     outcome: str | None = None,
 ) -> str:
+    """The entry's own free text comes last. Git merges HISTORY with the union
+    driver, which works line by line: when two branches' new entries end with
+    the same lines, it keeps one copy and the first entry loses them. Every entry
+    that ended with its `**Outcome:**` label could lose it that way, so the label
+    now sits before the Knowledge field. check_history_sha fails on any entry a
+    merge still damages."""
     return (
         f"## {timestamp} — {token} — {sha}\n"
         f"**Summary:** {summary}\n"
         f"**Files:** {files}\n"
         f"**Intent:** {intent}\n"
-        f"**Knowledge:** {knowledge}\n"
         + (f"**Outcome:** {outcome}\n" if outcome is not None else "")
-        + "\n"
+        + f"**Knowledge:** {knowledge}\n"
+        "\n"
     )
 
 

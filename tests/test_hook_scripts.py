@@ -17417,6 +17417,63 @@ def test_config_check_reads_a_detector_crash_as_an_invalid_policy(tmp_path) -> N
     assert "invalid sandbox policy" in p.stderr, p.stderr
 
 
+# --- v3.15.1: pull request 56 found the same fault the same day; its two wider tests ----------
+
+def test_sandbox_detect_answers_whatever_a_policy_key_holds(tmp_path, capsys) -> None:
+    """Every key the policy knows, holding each kind of JSON value, in every mode.
+    The keys are read from the loader, so one added later is swept too. An answer
+    is exit 0, 2 or 3, and a refusal is the loader's own: `main()` also turns any
+    other failure into exit 2, and that net is not what should catch a wrong type."""
+    import sandbox_detect
+    values = [[], {}, [[]], [{}], {"a": []}, 5, 1.5, None, True, "x", "", ["x"], [1]]
+    shapes: list = [{key: v} for key in sandbox_detect._DEFAULTS for v in values]
+    shapes += [{"env": {key: v}} for key in sandbox_detect._DEFAULT_ENV for v in values]
+    shapes += [[], {}, 5, None, "x"]
+    (tmp_path / ".substrate").mkdir()
+    out = tmp_path / "srt-settings.json"
+    for shape in shapes:
+        (tmp_path / ".substrate" / "sandbox.json").write_text(json.dumps(shape), encoding="utf-8")
+        for mode in (["--backend"], ["--json"], ["--emit-env-names"],
+                     ["--emit-srt-settings", str(out)], []):
+            rc = sandbox_detect.main(["sandbox_detect.py", "--root", str(tmp_path), *mode])
+            said = capsys.readouterr().err
+            assert rc in (0, 2, 3), (shape, mode, rc)
+            assert "could not be read (" not in said, (shape, mode, said)
+
+
+def test_config_check_passes_only_the_detector_exits_it_knows(tmp_path) -> None:
+    """The check asks the detector about the policy and knows its answers: 0 and
+    3 pass (3 when no backend is required), 2 is a refusal. A detector that ends
+    any other way has judged nothing. The detector is a stand-in here, because
+    no policy is known to crash the real one; exits 0 and 3 are the controls."""
+    import shutil
+    scripts = tmp_path / "scripts"
+    shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    sub = tmp_path / ".substrate"
+    sub.mkdir()
+    (sub / "config").write_text('SUBSTRATE_PROFILE="standard"\n', encoding="utf-8")
+    (sub / "sandbox.json").write_text('{"backend": "auto"}', encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+    env["SUBSTRATE_PROJECT_DIR"] = str(tmp_path)
+
+    def check(detector: str) -> subprocess.CompletedProcess:
+        (scripts / "sandbox_detect.py").write_text(detector, encoding="utf-8")
+        return subprocess.run([sys.executable, "-I", str(scripts / "check_substrate_config.py")],
+                              cwd=str(tmp_path), env=env, capture_output=True, text=True,
+                              timeout=30)
+
+    for answer in (0, 3):
+        p = check(f"import sys\nsys.exit({answer})\n")
+        assert p.returncode == 0 and "check-substrate-config: ok" in p.stdout, p.stdout + p.stderr
+    for detector in ("import sys\nsys.exit(1)\n", "import sys\nsys.exit(2)\n",
+                     "import sys\nsys.exit(70)\n",
+                     "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n"):
+        p = check(detector)
+        assert p.returncode == 2, f"{detector!r}: rc={p.returncode}\n{p.stdout}{p.stderr}"
+        assert "invalid sandbox policy" in p.stderr, p.stderr
+        assert "check-substrate-config: ok" not in p.stdout, p.stdout
+
+
 # --- v3.13.0: the installer's last line must be true in a project that already has code -------
 
 def test_bootstrap_says_when_existing_code_has_no_knowledge_doc(tmp_path) -> None:

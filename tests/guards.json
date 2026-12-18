@@ -6950,6 +6950,26 @@
         "tests/test_history_evidence_portability.py::test_nothing_is_appended_to_a_file_a_merge_damaged"
       ],
       "why": "an entry appended to a damaged file is recorded with the damaged copy, and --repair then breaks the memory chain"
+    },
+    {
+      "id": "config-check-passes-a-host-without-a-backend",
+      "file": "scripts/check_substrate_config.py",
+      "find": "        if r.returncode not in (0, 3):\n",
+      "replace": "        if r.returncode != 0:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_config_check_passes_only_the_detector_exits_it_knows"
+      ],
+      "why": "the config check fails every project on a machine with no sandbox backend, required or not"
+    },
+    {
+      "id": "sandbox-detect-list-keys-hold-strings",
+      "file": "scripts/sandbox_detect.py",
+      "find": "        if not isinstance(cfg[key], list) or not all(isinstance(x, str) for x in cfg[key]):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_detect_answers_whatever_a_policy_key_holds"
+      ],
+      "why": "a number or an object in allowed_domains or deny_read reaches the code that reads them as strings"
     }
   ]
 }

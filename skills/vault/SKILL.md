@@ -20,7 +20,10 @@ records what each key is for and is safe to read.
 - Name keys the way the code reads them (`STRIPE_SECRET_KEY`). Run
   `./manage.sh vault check` first when unsure.
 - `forget` deletes a value; the person allows it in a window. Run it only when
-  they asked for the key to be deleted.
+  they asked for the key to be deleted. It deletes the copy on this machine:
+  tell the person to cancel the key with the service that issued it too.
+- `replace` and `forget` act on the file the key was saved to. Pass `--file`
+  only to move a key or when the vault asks which file.
 
 ## Commands
 
@@ -37,7 +40,27 @@ records what each key is for and is safe to read.
 | delete X | `./manage.sh vault forget X` (the person allows it in a window) |
 
 `--shared` also keeps the key in the home folder's store, so another project
-can `use` it and one `replace` updates every project that uses it.
+can `use` it and one `replace` updates every project that uses it. If the
+store already has a key of that name, `add --shared` is refused: run `use`.
+
+## When the command exits 4
+
+A shared key was replaced in some projects and not in others. The output
+names each one that was not updated or was left alone, and why. Tell the
+person which projects still hold the old value; `./manage.sh vault use NAME`
+run in such a project brings it up to date. Do not report the key as rotated.
+A project whose folder is not there stays listed; if the person says it is
+gone for good, `./manage.sh vault link NAME --shared --unlink-project PATH`
+takes it off the list.
+
+## When the vault refuses a value or a file
+
+Some values cannot be written so that every dotenv reader gets them back
+unchanged (one holding `${`, or mixing quotes, backslashes and `#`). The
+vault refuses them and saves nothing: say so, and suggest a key without
+those characters. It also leaves a dotenv file alone when a line in it is in
+a form readers disagree on, and names the line: the person fixes the line,
+or the key goes to another file with `--file .env.local`.
 
 ## When the command exits 3
 
@@ -52,7 +75,8 @@ form), then `vault link` records what it is for.
 The app reads `.env` itself (a dotenv library, `node --env-file=.env`), or
 `vault run` hands the named keys to one command and masks them in what it
 prints. Give it only a command you would trust with the key: the command can
-still send the key anywhere, as an app reading `.env` can. `run` refuses
+still send the key anywhere, as an app reading `.env` can, and a value of
+fewer than 4 characters is not masked at all. `run` refuses
 shells, printers, wrappers (`sudo`, `npx`) and code given on the command line
 or stdin; start the program itself, with its code in a file.
 

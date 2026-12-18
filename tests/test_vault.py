@@ -91,8 +91,9 @@ def _run(argv, capsys):
         "back\\slash",
         "=leading",
         "ünïcode",
-        "${HOME}",
         'it\'s $x "q"',
+        "C:\\Users\\x",
+        "ends-in-a-backslash\\",
     ],
 )
 def test_a_value_reads_back_as_written(value) -> None:
@@ -474,6 +475,20 @@ def _second_project(tmp_path, name="other"):
     return other
 
 
+def _plant_member(tmp_path, name, shared_entry, key="K", value=KEY):
+    """A folder written by hand to look like a project using a shared key:
+    its dotenv file holds the key, its index marks it shared with the id, and
+    the shared entry lists it."""
+    other = _second_project(tmp_path, name)
+    (other / DOTENV).write_text(f"{key}={value}\n")
+    (other / ".gitignore").write_text(DOTENV + "\n")
+    (other / ".substrate" / "vault-index.json").write_text(
+        json.dumps({"version": 1, "keys": {key: {"shared": True, "shared_id": shared_entry["id"]}}})
+    )
+    shared_entry.setdefault("linked", []).append(str(other))
+    return other
+
+
 def test_use_writes_nothing_until_the_person_allows_it(
     project, capsys, tmp_path, monkeypatch
 ) -> None:
@@ -514,15 +529,27 @@ def test_a_shared_replace_names_every_project_it_writes_to(
     root, home, answers, asked = project
     answers.append(KEY)
     _run(["add", "K", "--shared"], capsys)
-    planted = _second_project(tmp_path, "planted")
-    (planted / DOTENV).write_text("K=x\n")
     index = home / ".agent-substrate" / "vault-index.json"
     data = json.loads(index.read_text())
-    data["keys"]["K"]["linked"].append(str(planted))
+    # A folder on the list alone is not written to: the project has to say,
+    # in its own index, that it uses this shared key.
+    listed = _second_project(tmp_path, "listed")
+    (listed / DOTENV).write_text("K=x\n")
+    data["keys"]["K"]["linked"].append(str(listed))
+    # An agent can plant that too, and mark the folder as holding an old
+    # value. The window is then what stops it: the folder is named there.
+    planted = _plant_member(tmp_path, "planted", data["keys"]["K"], value="x")
+    data["keys"]["K"]["behind"] = [str(planted)]
     index.write_text(json.dumps(data))
     answers.append(KEY2)
-    assert _run(["replace", "K"], capsys)[0] == 0
-    assert str(planted) in asked[-1][2] and str(root) in asked[-1][2]
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 0, out
+    # In the list of places the value is saved to, not only in the note that
+    # says where it replaces whatever is there.
+    saved_to = asked[-1][2].split("It is saved to ")[1].split(" and is not shown")[0]
+    assert str(planted) in saved_to and str(root) in saved_to
+    assert str(listed) not in asked[-1][2]
+    assert (listed / DOTENV).read_text() == "K=x\n" and "holds its own K" in out
 
 
 def test_the_confirm_windows_default_to_cancel(monkeypatch) -> None:
@@ -682,8 +709,19 @@ def test_forget_deletes_only_when_the_person_allows_it(project, capsys, monkeypa
         vault.main(["forget", "K", "--yes"])
     capsys.readouterr()
     CONFIRM["allow"] = True
-    assert _run(["forget", "K"], capsys)[0] == 0
+    code, out = _run(["forget", "K"], capsys)
+    assert code == 0 and f"removed K from {DOTENV} and the index" in out
     assert "K" not in vault.names_in((root / DOTENV).read_text())
+    # A record with no value behind it: what is removed is said as it is.
+    assert _run(["link", "K", "--service", "S"], capsys)[0] == 0
+    code, out = _run(["forget", "K"], capsys)
+    assert code == 0 and f"K had no value in {DOTENV}; removed it from the index" in out
+    # Nothing to delete is said before anyone is asked.
+    before = len(asked)
+    code, out = _run(["forget", "K"], capsys)
+    assert code == 1 and "not in the vault" in out and len(asked) == before
+    answers.append(KEY)
+    _run(["add", "K"], capsys)
     monkeypatch.setattr(vault, "window_kind", lambda: None)
     code, out = _run(["forget", "K"], capsys)
     assert code == vault.NEEDS_PERSON and "./manage.sh vault forget K --terminal" in out
@@ -825,8 +863,10 @@ def test_lines_split_where_dotenv_readers_split_them() -> None:
     """A form feed or a Unicode separator inside a line is not a new line to a
     dotenv reader; `str.splitlines()` would make it one."""
     text = "A=1\x0cB=2\nC=3\r\n"
-    assert vault.names_in(text) == ["A", "C"]
-    assert vault.value_of(text, "C") == "3"
+    with pytest.raises(vault.VaultError, match="control character"):
+        vault.names_in(text)
+    assert vault.names_in("A=1\nC=3\r\n") == ["A", "C"]
+    assert vault.value_of("A=1\nC=3\r\n", "C") == "3"
 
 
 # --- the second security read (v3.15.0) -----------------------------------------------
@@ -870,9 +910,7 @@ def test_a_value_bound_for_more_places_than_a_window_lists_is_refused(
     index = home / ".agent-substrate" / "vault-index.json"
     data = json.loads(index.read_text())
     for n in range(vault.MAX_PLACES):
-        other = _second_project(tmp_path, f"p{n}")
-        (other / DOTENV).write_text("K=x\n")
-        data["keys"]["K"]["linked"].append(str(other))
+        _plant_member(tmp_path, f"p{n}", data["keys"]["K"])
     index.write_text(json.dumps(data))
     before = len(asked)
     answers.append(KEY2)
@@ -924,3 +962,827 @@ def test_an_index_entry_of_the_wrong_shape_is_ignored(project, capsys) -> None:
     assert code == 0 and "C: NOT SAVED | S" in out and "A:" not in out
     answers.append(KEY)
     assert _run(["add", "B"], capsys)[0] == 0
+
+
+# --- what the readers agree on (v3.15.3) ------------------------------------------------
+#
+# tests/test_vault_readers.py runs the real readers. The cases here are the
+# ones they were found to disagree on, kept so the suite holds them offline.
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "${HOME}",                  # python-dotenv expands it, in single quotes too
+        "pre${X}post",
+        "it's \"q\" #x",            # no quoting holds a ', a " and a # for every reader
+        "'starts with a quote\\",   # single quotes: it holds one; double: a backslash
+        "`tick's \"q\"",
+        "ab'c\\\ufeff",             # unquoted, and JavaScript strips a byte-order mark
+    ],
+)
+def test_a_value_no_form_carries_is_refused_before_anything_is_saved(
+    project, capsys, value
+) -> None:
+    root, _, answers, _ = project
+    (root / DOTENV).write_text("A=1\n")
+    answers.append(value)
+    code, out = _run(["add", "K"], capsys)
+    assert code == 1 and "nothing was saved" in out, out
+    assert (root / DOTENV).read_text() == "A=1\n"
+    assert not (root / ".substrate" / "vault-index.json").exists()
+    assert not (root / ".gitignore").exists(), "something was written before the refusal"
+    with pytest.raises(vault.VaultError):
+        vault.with_value("A=1\n", "K", value)
+
+
+def test_each_form_is_the_one_every_reader_takes_back() -> None:
+    """What was written before: `${X}` in single quotes (python-dotenv expands
+    it), a doubled backslash in single quotes (python-dotenv halves it), a
+    quote or a backslash escaped in double quotes (Node and the dotenv package
+    keep the backslash), and a value ending in a backslash in single quotes
+    (python-dotenv then loses every key when a later line holds a quote)."""
+    assert vault._quote("plain-123") == "plain-123"
+    assert vault._quote("two words") == "'two words'"
+    assert vault._quote("it's") == '"it\'s"'
+    assert vault._quote("ends\\") == "ends\\"
+    assert vault._quote("a\\\\b") == "a\\\\b"
+    assert vault._quote("sp ace\\") == "sp ace\\"
+    assert vault._quote("it's \"q\"") == "it's \"q\""
+    assert vault._quote("it's c:\\x") == "it's c:\\x"
+
+
+def test_a_value_inside_a_quoted_note_is_not_an_assignment() -> None:
+    """The audit's file: a note that spans lines, one of them starting with the
+    name of a real key further down. The editor took each physical line as an
+    assignment, so a replace rewrote the line inside the note and deleted the
+    real one."""
+    text = 'NOTE="first line\nK=inside the note\nlast line"\nK=real\nOTHER=1\n'
+    assert vault.names_in(text) == ["NOTE", "K", "OTHER"]
+    assert vault.value_of(text, "K") == "real"
+    assert vault.value_of(text, "NOTE") == "first line\nK=inside the note\nlast line"
+    assert vault.with_value(text, "K", "new") == text.replace("K=real", "K=new")
+    assert vault.with_value(text, "K", None) == text.replace("K=real\n", "")
+    assert vault.with_value(text, "NOTE", "short") == "NOTE=short\nK=real\nOTHER=1\n"
+    single = "NOTE='a\nK=inside\nb'  # kept\nK=real\n"
+    assert vault.with_value(single, "K", "new") == single.replace("K=real", "K=new")
+
+
+def test_every_other_byte_of_the_file_is_kept() -> None:
+    text = ("# top\r\n\r\nA = 1  \r\nexport K='old'\r\n  # indented\r\n"
+            "B=\"two words\"   # why\r\nK=older")
+    out = vault.with_value(text, "K", "new")
+    assert out == text.replace("export K='old'", "K=new").replace("K=older", "")
+    assert vault.with_value("A=1", "K", "v") == "A=1\nK=v\n"
+    assert vault.with_value("A=1\r\n", "K", "v") == "A=1\r\nK=v\r\n"
+    assert vault.with_value("\n\nA=1\n\n\n", "A", "2") == "\n\nA=2\n\n\n"
+    assert vault.with_value("", "K", "v") == "K=v\n" and vault.with_value("K=v\n", "K", None) == ""
+
+
+_UNREADABLE = {
+    "a quote that is never closed": 'A=1\nNOTE="open\nB=2\n',
+    "a lone quote on a line": "A=1\n'\nB='2'\n",
+    "a word with no =": "A=1\nstray\nB=2\n",
+    "a value of white space only": "A=1\nEMPTYISH= \nB=2\n",
+    "a backslash before the closing quote": 'A=1\nNOTE="a\\"\nB=2\n',
+    "text after the closing quote": "A=1\nNOTE='v'junk\nB=2\n",
+    "a backtick value over two lines": "A=1\nNOTE=`a\nb`\nB=2\n",
+    # A second look, with the characters the first comparison left out.
+    "a carriage return that ends no line": "A=1\nK2=old\rZ=keep\n",
+    "a form feed": "A=1\nB=x\x0cy\n",
+    "a byte-order mark": "\ufeffA=1\nB=2\n",
+    "a no-break space after the =": "A=1\nB=\xa0'q'\n",
+    "export and a tab": "A=1\nexport\tB=2\n",
+    "export with no value": "A=1\nexport B=\n",
+    "an indented comment holding =": "A=1\n  # B=2\n",
+}
+
+
+@pytest.mark.parametrize("form", sorted(_UNREADABLE))
+def test_a_file_the_readers_disagree_on_is_left_byte_for_byte(project, capsys, form) -> None:
+    """Each form here is read differently by python-dotenv, Node and the dotenv
+    package (a lone quote makes python-dotenv drop the lines after it; Node
+    takes the next line as the value of `NAME= `). The vault cannot change one
+    key in such a file and say what any program then reads."""
+    root, _, answers, asked = project
+    text = _UNREADABLE[form]
+    (root / DOTENV).write_bytes(text.encode())
+    (root / ".gitignore").write_text(DOTENV + "\n")
+    answers.append(KEY)
+    code, out = _run(["add", "K"], capsys)
+    assert code == 1 and f"{DOTENV}: line" in out and "--file" in out, out
+    assert not asked, "the person was asked for a value that could not be saved"
+    assert (root / DOTENV).read_bytes() == text.encode()
+    code, out = _run(["run", "A", "--", "git", "--version"], capsys)
+    assert code == 1 and f"{DOTENV}: line" in out
+    # Listing still works, and says what it could not read.
+    code, out = _run(["list"], capsys)
+    assert code == 0 and "note:" in out
+    # Another file of the project takes the key.
+    answers.append(KEY)
+    assert _run(["add", "K", "--file", DOTENV + ".local"], capsys)[0] == 0
+    assert (root / DOTENV).read_bytes() == text.encode()
+
+
+def test_a_value_with_a_control_character_is_never_written() -> None:
+    """A value typed by the person is checked before this. One copied from the
+    shared store by `use` is not: the writer refuses it itself."""
+    for value in ("a\tb", "a\rb", "a\x0cb", "a\nb", "a\x00b", "a\u2028b"):
+        with pytest.raises(vault.VaultError, match="control character"):
+            vault.with_value("A=1\n", "K", value)
+
+
+def test_a_line_end_inside_a_quoted_value_is_a_line_feed() -> None:
+    """Node and the dotenv package drop the carriage return of a CRLF inside a
+    quoted value, and python-dotenv reads the file with universal newlines."""
+    text = "NOTE='a\r\nb'\r\nK=v\r\n"
+    assert vault.value_of(text, "NOTE") == "a\nb"
+    assert vault.with_value(text, "K", "w") == "NOTE='a\r\nb'\r\nK=w\r\n"
+
+
+def test_nothing_is_read_from_a_file_the_vault_refuses(project, capsys) -> None:
+    """`list` and `check` used to fall back to reading such a file line by
+    line. The last line of a key that spans lines ends in `=`, and was printed
+    as a key's name."""
+    root, _, _, _ = project
+    tail = "c2VjcmV0Rm9vQmFy"
+    (root / DOTENV).write_text(f"PEM='-----BEGIN KEY-----\nAAAA\n{tail}=\n-----END KEY-----'\n"
+                               "A-B=odd line\n")
+    (root / (DOTENV + ".example")).write_text(f"X=1\n{tail}2=\nstray words\n")
+    (root / ".substrate" / "vault-index.json").write_text(
+        json.dumps({"version": 1, "keys": {"PEM": {"service": "S"}}}))
+    for argv in (["list"], ["list", "--json"], ["check"]):
+        code, out = _run(argv, capsys)
+        assert tail not in out and "BEGIN" not in out, (argv, out)
+        assert "note:" in out and f"{DOTENV}: line 5" in out, (argv, out)
+    code, out = _run(["list"], capsys)
+    assert code == 0 and "PEM: CANNOT TELL" in out
+
+
+def test_a_path_too_long_to_show_in_full_is_refused(project, capsys) -> None:
+    """The window cut each path at 160 characters: a deep folder could hide
+    where it ends from the person checking it."""
+    root, _, answers, asked = project
+    deep = "/".join(["d" * 40] * 5)
+    answers.append(KEY)
+    code, out = _run(["add", "K", "--file", f"{deep}/{DOTENV}"], capsys)
+    assert code == 1 and "too long to show the person in full" in out and not asked, out
+
+
+def test_a_file_that_is_not_utf8_is_refused(project, capsys) -> None:
+    root, _, answers, _ = project
+    (root / DOTENV).write_bytes(b"A=caf\xe9\n")
+    answers.append(KEY)
+    code, out = _run(["add", "K"], capsys)
+    assert code == 1 and "not UTF-8" in out
+    assert (root / DOTENV).read_bytes() == b"A=caf\xe9\n"
+
+
+@pytest.mark.parametrize(
+    "line,why",
+    [
+        ('K="a\\nb"', "backslash in double quotes"),
+        ("K='a\\\\b'", "doubled backslash"),
+        ("K=`ticked`", "backticks"),
+        ("K=abc#def", "`#`"),
+        ("K=pre${HOME}", "expand"),
+        ("K=x\xa0", "white space only some readers strip"),
+        ("K=x\ufeff", "white space only some readers strip"),
+    ],
+)
+def test_a_value_the_readers_read_differently_is_not_handed_to_a_command(
+    project, capsys, line, why
+) -> None:
+    root, _, _, _ = project
+    (root / DOTENV).write_text(line + "\nOK='fine' # note\n")
+    assert vault.value_of(line + "\nOK='fine' # note\n", "OK") == "fine"
+    code, out = _run(["run", "K", "--", "git", "--version"], capsys)
+    assert code == 1 and why in out and "vault replace K" in out, out
+
+
+# --- a shared key, from each project's side (v3.15.3) ------------------------------------
+
+
+def _shared_index(home):
+    return json.loads((home / ".agent-substrate" / "vault-index.json").read_text())
+
+
+def _two_projects(project, capsys, tmp_path, monkeypatch, name="K"):
+    """`root` adds a shared key and `other` takes it with `use`."""
+    root, home, answers, asked = project
+    answers.append(KEY)
+    assert _run(["add", name, "--shared"], capsys)[0] == 0
+    other = _second_project(tmp_path)
+    _serve(monkeypatch, other)
+    assert _run(["use", name], capsys)[0] == 0
+    _serve(monkeypatch, root)
+    return root, other, home, answers, asked
+
+
+def test_a_project_that_forgot_a_shared_key_keeps_the_one_it_saved_after(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """The audit's run: A shares a key, B takes it, forgets it, and saves its
+    own under the same name. A then replaced the shared one, and B's own value
+    was overwritten while B's index still said `shared: false`. Forget left B
+    on the shared key's list, and the writer trusted the list."""
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    _serve(monkeypatch, other)
+    assert _run(["forget", "K"], capsys)[0] == 0
+    assert _shared_index(home)["keys"]["K"]["linked"] == [str(root)]
+    own = "sk_test_" + "ownValueOfTheSecondProject00"
+    answers.append(own)
+    assert _run(["add", "K"], capsys)[0] == 0
+    _serve(monkeypatch, root)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 0 and str(other) not in out, out
+    assert vault.value_of((other / DOTENV).read_text(), "K") == own
+    # A list written by v3.15.0, which still names the project: its own index
+    # says it is not using the shared key, and that is what counts.
+    data = _shared_index(home)
+    data["keys"]["K"]["linked"].append(str(other))
+    (home / ".agent-substrate" / "vault-index.json").write_text(json.dumps(data))
+    answers.append(KEY)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 0 and "holds its own K" in out, out
+    assert vault.value_of((other / DOTENV).read_text(), "K") == own
+    assert _shared_index(home)["keys"]["K"]["linked"] == [str(root)]
+    entry = json.loads((other / ".substrate" / "vault-index.json").read_text())["keys"]["K"]
+    assert entry["shared"] is False and "shared_id" not in entry
+
+
+def test_a_second_project_cannot_add_a_shared_key_under_a_taken_name(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """Two projects each ran `add K --shared`. Both succeeded: the second
+    changed the store, and the first kept the old value while still listed."""
+    root, home, answers, asked = project
+    answers.append(KEY)
+    assert _run(["add", "K", "--shared"], capsys)[0] == 0
+    other = _second_project(tmp_path)
+    _serve(monkeypatch, other)
+    before = len(asked)
+    for verb in ("add", "replace"):
+        answers[:] = [KEY2]
+        code, out = _run([verb, "K", "--shared"], capsys)
+        assert code == 1 and "vault use K" in out and len(asked) == before, (verb, out)
+    store = home / ".agent-substrate" / "vault" / DOTENV
+    assert vault.value_of(store.read_text(), "K") == KEY
+    assert not (other / DOTENV).exists()
+    # Its own key under that name is still its to keep, and is never shared by a replace.
+    (other / DOTENV).write_text("K=local\n")
+    answers[:] = [KEY2]
+    code, out = _run(["replace", "K", "--shared"], capsys)
+    assert code == 1 and vault.value_of((other / DOTENV).read_text(), "K") == "local"
+
+
+def test_a_shared_replace_that_misses_a_project_exits_4_and_records_it(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """With one project's write failing, the replace printed `not updated` and
+    exited 0 with two different values in use. The exit code now says so, the
+    shared index records who is behind, and `use` there finishes the job."""
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    real_write = vault._write
+
+    def failing(path, text, private):
+        if Path(path) == other / DOTENV:
+            raise vault.VaultError("the disk is full; nothing was changed")
+        return real_write(path, text, private)
+
+    monkeypatch.setattr(vault, "_write", failing)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == vault.PARTIAL == 4, out
+    assert f"{other}: not updated" in out and "vault use K" in out and KEY2 not in out
+    assert vault.value_of((root / DOTENV).read_text(), "K") == KEY2
+    assert vault.value_of((other / DOTENV).read_text(), "K") == KEY
+    assert _shared_index(home)["keys"]["K"]["behind"] == [str(other)]
+    code, out = _run(["list", "--shared"], capsys)
+    assert "not yet updated in " + str(other) in out
+    monkeypatch.setattr(vault, "_write", real_write)
+    # The retry is safe to run again: `use` in the project that is behind.
+    _serve(monkeypatch, other)
+    assert _run(["use", "K"], capsys)[0] == 0
+    assert vault.value_of((other / DOTENV).read_text(), "K") == KEY2
+    assert "behind" not in _shared_index(home)["keys"]["K"]
+    # A project that is behind is written by the next replace, whatever it holds.
+    _serve(monkeypatch, root)
+    data = _shared_index(home)
+    data["keys"]["K"]["behind"] = [str(other)]
+    (home / ".agent-substrate" / "vault-index.json").write_text(json.dumps(data))
+    (other / DOTENV).write_text("K=an-older-value\n")
+    answers.append(KEY)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 0 and f"{other}: updated" in out, out
+    assert vault.value_of((other / DOTENV).read_text(), "K") == KEY
+    # The value there was not checked, so the window said which file that is.
+    body = project[3][-1][2]
+    assert f"In {other / DOTENV} it replaces whatever value is there" in body
+    assert f"In {root / DOTENV}" not in body
+
+
+def test_a_shared_replace_that_cannot_write_its_own_project_says_what_was_written(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """The store is written first. If this project's own file then fails, the
+    store holds the new value and the answer is not `nothing was changed`."""
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    real_write = vault._write
+
+    def failing(path, text, private):
+        if Path(path) == root / DOTENV:
+            raise vault.VaultError("the disk is full; nothing was changed")
+        return real_write(path, text, private)
+
+    monkeypatch.setattr(vault, "_write", failing)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == vault.PARTIAL and "the shared store now holds the new K" in out, out
+    store = home / ".agent-substrate" / "vault" / DOTENV
+    assert vault.value_of(store.read_text(), "K") == KEY2
+    assert vault.value_of((root / DOTENV).read_text(), "K") == KEY
+    assert vault.value_of((other / DOTENV).read_text(), "K") == KEY
+    assert sorted(_shared_index(home)["keys"]["K"]["behind"]) == sorted([str(root), str(other)])
+    monkeypatch.setattr(vault, "_write", real_write)
+    for folder in (root, other):
+        _serve(monkeypatch, folder)
+        assert _run(["use", "K"], capsys)[0] == 0
+        assert vault.value_of((folder / DOTENV).read_text(), "K") == KEY2
+    assert "behind" not in _shared_index(home)["keys"]["K"]
+
+
+def test_a_project_that_forgot_the_key_while_the_person_answered_is_not_given_it_back(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    real_ask = vault.ask_value
+
+    def slow_person(*args, **kwargs):
+        # While the window is open, the other project drops the key.
+        (other / DOTENV).write_text("UNRELATED=1\n")
+        return real_ask(*args, **kwargs)
+
+    monkeypatch.setattr(vault, "ask_value", slow_person)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == vault.PARTIAL and "it has no K" in out, out
+    assert (other / DOTENV).read_text() == "UNRELATED=1\n"
+
+
+def test_a_project_that_took_another_key_while_the_person_answered_is_not_written(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """The check made before the person is asked is made again, in full, when
+    a project is written: its flag and the key's id."""
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    real_ask = vault.ask_value
+    index = other / ".substrate" / "vault-index.json"
+
+    def slow_person(*args, **kwargs):
+        data = json.loads(index.read_text())
+        data["keys"]["K"]["shared_id"] = "0" * 16       # now another shared key's
+        index.write_text(json.dumps(data))
+        return real_ask(*args, **kwargs)
+
+    monkeypatch.setattr(vault, "ask_value", slow_person)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == vault.PARTIAL and "it no longer uses the shared key" in out, out
+    assert vault.value_of((other / DOTENV).read_text(), "K") == KEY
+
+
+def test_a_project_written_but_not_recorded_is_reported_as_that(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    real_write = vault._write
+
+    def index_fails(path, text, private):
+        if Path(path) == other / ".substrate" / "vault-index.json":
+            raise vault.VaultError("the disk is full; nothing was changed")
+        return real_write(path, text, private)
+
+    monkeypatch.setattr(vault, "_write", index_fails)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == vault.PARTIAL, out
+    assert f"{other}: holds the new value, but its index could not be updated" in out
+    assert f"{other}: not updated" not in out
+    assert vault.value_of((other / DOTENV).read_text(), "K") == KEY2
+
+
+def test_a_shared_index_that_cannot_be_read_stops_use_and_forget_before_they_write(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """`use` wrote the key into the project and `forget --shared` deleted the
+    store's value, and each then failed on an index it could not read."""
+    root, home, answers, asked = project
+    answers.append(KEY)
+    assert _run(["add", "K", "--shared"], capsys)[0] == 0
+    store = home / ".agent-substrate" / "vault" / DOTENV
+    index = home / ".agent-substrate" / "vault-index.json"
+    good = index.read_text()
+    index.write_text("{ not json")
+    other = _second_project(tmp_path)
+    _serve(monkeypatch, other)
+    code, out = _run(["use", "K"], capsys)
+    assert code == 1 and "not valid JSON" in out and not (other / DOTENV).exists(), out
+    before = len(asked)
+    code, out = _run(["forget", "K", "--shared"], capsys)
+    assert code == 1 and "not valid JSON" in out and len(asked) == before, out
+    assert vault.value_of(store.read_text(), "K") == KEY
+    index.write_text(good)
+    code, out = _run(["forget", "NOT_THERE", "--shared"], capsys)
+    assert code == 1 and "not in the shared store" in out and len(asked) == before
+
+
+def test_a_shared_replace_that_missed_a_project_and_left_a_copy_exits_4(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    root, home, answers, _ = project
+    local = root / (DOTENV + ".local")
+    answers.append(KEY)
+    assert _run(["add", "K", "--shared", "--file", local.name], capsys)[0] == 0
+    other = _second_project(tmp_path)
+    _serve(monkeypatch, other)
+    assert _run(["use", "K"], capsys)[0] == 0
+    _serve(monkeypatch, root)
+    real_write = vault._write
+
+    def two_fail(path, text, private):
+        if Path(path) in (local, other / DOTENV):
+            raise vault.VaultError("the disk is full; nothing was changed")
+        return real_write(path, text, private)
+
+    monkeypatch.setattr(vault, "_write", two_fail)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K", "--file", DOTENV], capsys)
+    assert code == vault.PARTIAL, out
+    assert f"the old copy in {local.name} could not be removed" in out
+    assert f"{other}: not updated" in out
+
+
+def test_a_store_value_in_a_form_readers_disagree_on_can_still_be_replaced(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    store = home / ".agent-substrate" / "vault" / DOTENV
+    store.write_text('K="edited\\nby hand"\n')
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    # The other project cannot be shown to hold the old value, so it is left alone.
+    assert code == vault.PARTIAL and "not the shared one" in out, out
+    assert vault.value_of(store.read_text(), "K") == KEY2
+    assert vault.value_of((root / DOTENV).read_text(), "K") == KEY2
+
+
+def _as_released(folder, key="K"):
+    """Rewrite a project's index entry as v3.15.0 to v3.15.2 wrote it: marked
+    shared, with no id."""
+    path = folder / ".substrate" / "vault-index.json"
+    data = json.loads(path.read_text())
+    data["keys"][key].pop("shared_id", None)
+    path.write_text(json.dumps(data))
+
+
+def test_projects_that_shared_a_key_before_ids_are_still_using_it(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """Two projects shared a key with the released version, which wrote no
+    ids. A third takes the key with this version, which gives the shared key
+    an id, and replaces it. The first two were dropped as `holds its own K`
+    with exit 0, and kept the old value with no record."""
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    for folder in (root, other):
+        _as_released(folder)
+    path = home / ".agent-substrate" / "vault-index.json"
+    data = json.loads(path.read_text())
+    data["keys"]["K"].pop("id")
+    path.write_text(json.dumps(data))
+    third = _second_project(tmp_path, "third")
+    _serve(monkeypatch, third)
+    assert _run(["use", "K"], capsys)[0] == 0
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 0 and f"{root}: updated" in out and f"{other}: updated" in out, out
+    key_id = _shared_index(home)["keys"]["K"]["id"]
+    for folder in (root, other, third):
+        assert vault.value_of((folder / DOTENV).read_text(), "K") == KEY2
+        entry = json.loads((folder / ".substrate" / "vault-index.json").read_text())["keys"]["K"]
+        assert entry["shared_id"] == key_id
+    # Without an id and off the list, a project is not using the key.
+    _as_released(other)
+    data = _shared_index(home)
+    data["keys"]["K"]["linked"].remove(str(other))
+    path.write_text(json.dumps(data))
+    _serve(monkeypatch, other)
+    answers.append(KEY)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 1 and "vault use K" in out, out
+
+
+def test_a_folder_that_is_not_there_stays_listed_as_not_yet_updated(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """A project that was moved, or sits on a drive that is not mounted, was
+    taken off the list for good with exit 0, and came back holding the old
+    value with nothing to say so."""
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    away = tmp_path / "away"
+    other.rename(away)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == vault.PARTIAL and "the folder is not there now" in out, out
+    assert f"--unlink-project {other}" in out
+    entry = _shared_index(home)["keys"]["K"]
+    assert str(other) in entry["linked"] and entry["behind"] == [str(other)]
+    away.rename(other)
+    _serve(monkeypatch, other)
+    assert _run(["use", "K"], capsys)[0] == 0
+    assert vault.value_of((other / DOTENV).read_text(), "K") == KEY2
+    assert "behind" not in _shared_index(home)["keys"]["K"]
+    # Gone for good: the person says so, and the next replace is whole again.
+    other.rename(away)
+    _serve(monkeypatch, root)
+    answers.append(KEY)
+    assert _run(["replace", "K"], capsys)[0] == vault.PARTIAL
+    assert _run(["link", "K", "--shared", "--unlink-project", str(other)], capsys)[0] == 0
+    entry = _shared_index(home)["keys"]["K"]
+    assert entry["linked"] == [str(root)] and "behind" not in entry
+    answers.append(KEY2)
+    assert _run(["replace", "K"], capsys)[0] == 0
+
+
+def test_who_is_behind_is_on_record_before_the_store_holds_the_new_value(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """The store's value was written before the record of who is behind. A
+    failure between the two left the store ahead of every project and no
+    record of it."""
+    root, other, home, answers, _ = _two_projects(project, capsys, tmp_path, monkeypatch)
+    store = home / ".agent-substrate" / "vault" / DOTENV
+    index = home / ".agent-substrate" / "vault-index.json"
+    real_write = vault._write
+    seen = {}
+
+    def store_fails(path, text, private):
+        if Path(path) == store:
+            seen["record"] = json.loads(index.read_text())["keys"]["K"].get("behind")
+            raise vault.VaultError("the disk is full; nothing was changed")
+        return real_write(path, text, private)
+
+    before = json.loads(index.read_text())
+    monkeypatch.setattr(vault, "_write", store_fails)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 1 and "the disk is full" in out, out
+    # At the moment of the store's write, both projects were on record.
+    assert sorted(seen["record"]) == sorted([str(root), str(other)])
+    # It failed, so nothing holds the new value and the record is as it was.
+    assert json.loads(index.read_text()) == before
+    for folder in (root, other):
+        assert vault.value_of((folder / DOTENV).read_text(), "K") == KEY
+    assert vault.value_of(store.read_text(), "K") == KEY
+
+    # A failure after the store's write is a partial outcome, with the record kept.
+    calls = {"n": 0}
+
+    def index_fails_later(path, text, private):
+        if Path(path) == index:
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise vault.VaultError("the disk is full; nothing was changed")
+        return real_write(path, text, private)
+
+    monkeypatch.setattr(vault, "_write", index_fails_later)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == vault.PARTIAL and "the shared store now holds the new K" in out, out
+    assert vault.value_of(store.read_text(), "K") == KEY2
+    assert str(other) in json.loads(index.read_text())["keys"]["K"]["behind"]
+
+
+def test_forget_checks_the_recorded_file_before_it_deletes(project, capsys) -> None:
+    """The index is a file an agent can edit. With a `file` there that names no
+    dotenv file, `forget --file` deleted the value and then failed."""
+    root, _, answers, asked = project
+    answers.append(KEY)
+    _run(["add", "K"], capsys)
+    path = root / ".substrate" / "vault-index.json"
+    for hostile in ("../x", "/tmp/zz_abs", "notes.txt", DOTENV + ".example"):
+        data = json.loads(path.read_text())
+        data["keys"]["K"]["file"] = hostile
+        path.write_text(json.dumps(data))
+        for argv in (["forget", "K", "--file", DOTENV], ["forget", "K"], ["replace", "K"]):
+            before = len(asked)
+            answers[:] = [KEY2]
+            code, out = _run(argv, capsys)
+            assert code == 1 and len(asked) == before, (hostile, argv, out)
+            assert vault.value_of((root / DOTENV).read_text(), "K") == KEY, (hostile, argv)
+
+
+def test_a_move_whose_old_copy_cannot_be_removed_says_so(project, capsys, monkeypatch) -> None:
+    root, _, answers, _ = project
+    local = root / (DOTENV + ".local")
+    answers.append(KEY)
+    _run(["add", "K", "--file", local.name], capsys)
+    real_write = vault._write
+
+    def old_copy_fails(path, text, private):
+        if Path(path) == local:
+            raise vault.VaultError("the disk is full; nothing was changed")
+        return real_write(path, text, private)
+
+    monkeypatch.setattr(vault, "_write", old_copy_fails)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K", "--file", DOTENV], capsys)
+    assert code == 1 and f"the old copy in {local.name} could not be removed" in out, out
+    assert f"vault forget K --file {local.name}" in out
+    assert vault.value_of((root / DOTENV).read_text(), "K") == KEY2
+    index = json.loads((root / ".substrate" / "vault-index.json").read_text())
+    assert index["keys"]["K"]["file"] == DOTENV
+
+
+def test_a_project_whose_value_is_not_the_shared_one_is_left_alone(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    """The previous value is checked before a project is written: one that
+    holds something else was changed by hand, and is not overwritten."""
+    root, other, home, answers, asked = _two_projects(project, capsys, tmp_path, monkeypatch)
+    (other / DOTENV).write_text("K=changed-by-hand\n")
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == vault.PARTIAL and "not the shared one" in out, out
+    assert str(other) not in asked[-1][2]
+    assert (other / DOTENV).read_text() == "K=changed-by-hand\n"
+    assert "behind" not in _shared_index(home)["keys"]["K"]
+
+
+def test_a_project_that_cannot_be_written_is_found_before_the_person_is_asked(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    root, other, home, answers, asked = _two_projects(project, capsys, tmp_path, monkeypatch)
+    (other / DOTENV).write_text(f"K={KEY}\nNOTE='never closed\n")
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == vault.PARTIAL and f"{other}: not updated" in out, out
+    assert str(other) not in asked[-1][2], "the window named a place that would not be written"
+    assert _shared_index(home)["keys"]["K"]["behind"] == [str(other)]
+    assert (other / DOTENV).read_text() == f"K={KEY}\nNOTE='never closed\n"
+
+
+# --- replace and forget act where the key is (v3.15.3) ------------------------------------
+
+
+def test_replace_and_forget_follow_the_file_the_key_was_saved_to(project, capsys) -> None:
+    """The audit's run: add to `.env.local`, replace by name alone, forget.
+    Replace wrote `.env` and moved the index there, forget deleted that copy,
+    and the first one stayed where the program reads it."""
+    root, _, answers, asked = project
+    local = root / (DOTENV + ".local")
+    answers.append(KEY)
+    assert _run(["add", "K", "--file", local.name], capsys)[0] == 0
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 0 and f"saved K to {local.name}" in out, out
+    assert local.name in asked[-1][2]
+    assert vault.value_of(local.read_text(), "K") == KEY2 and not (root / DOTENV).exists()
+    index = json.loads((root / ".substrate" / "vault-index.json").read_text())
+    assert index["keys"]["K"]["file"] == local.name
+    code, out = _run(["forget", "K"], capsys)
+    assert code == 0 and local.name in asked[-1][2] and f"removed K from {local.name}" in out
+    assert "K" not in vault.names_in(local.read_text())
+    assert not vault._holders(root, "K")
+
+
+def test_the_recorded_file_wins_over_another_that_sets_the_name(project, capsys) -> None:
+    root, _, answers, _ = project
+    local, dev = root / (DOTENV + ".local"), root / (DOTENV + ".dev")
+    answers.append(KEY)
+    _run(["add", "K", "--file", local.name], capsys)
+    dev.write_text("K=by-hand\n")
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 0 and f"K is also set in {dev.name}, which was not changed" in out, out
+    assert vault.value_of(local.read_text(), "K") == KEY2 and dev.read_text() == "K=by-hand\n"
+    code, out = _run(["forget", "K"], capsys)
+    assert code == 0 and "K" not in vault.names_in(local.read_text())
+    assert f"still set in {dev.name}" in out and dev.read_text() == "K=by-hand\n"
+
+
+def test_a_move_is_asked_for_by_name_and_takes_the_old_copy_with_it(project, capsys) -> None:
+    root, _, answers, asked = project
+    local = root / (DOTENV + ".local")
+    answers.append(KEY)
+    _run(["add", "K", "--file", local.name], capsys)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K", "--file", DOTENV], capsys)
+    assert code == 0 and f"removed the copy in {local.name}" in out, out
+    body = asked[-1][2]
+    assert f"The copy in {local} is removed" in body and str(root / DOTENV) in body
+    assert vault.value_of((root / DOTENV).read_text(), "K") == KEY2
+    assert "K" not in vault.names_in(local.read_text())
+    index = json.loads((root / ".substrate" / "vault-index.json").read_text())
+    assert index["keys"]["K"]["file"] == DOTENV
+
+
+def test_a_key_the_vault_did_not_save_is_found_where_it_is(project, capsys) -> None:
+    """No index entry: the one file that sets the name is the one acted on,
+    two files need `--file`, and a copy that is left is named."""
+    root, _, answers, asked = project
+    local = root / (DOTENV + ".local")
+    local.write_text("K=by-hand\n")
+    (root / ".gitignore").write_text(DOTENV + "*\n")
+    answers.append(KEY)
+    code, out = _run(["add", "K"], capsys)
+    assert code == 1 and "already saved" in out
+    answers[:] = [KEY]
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 0 and vault.value_of(local.read_text(), "K") == KEY
+    assert not (root / DOTENV).exists()
+    (root / DOTENV).write_text("K=second-copy\n")
+    code, out = _run(["forget", "K"], capsys)
+    assert code == 0 and f"still set in {DOTENV}" in out and f"--file {DOTENV}" in out, out
+    code, out = _run(["forget", "K", "--file", DOTENV], capsys)
+    assert code == 0 and not vault._holders(root, "K")
+    local.write_text("J=1\n")
+    (root / DOTENV).write_text("J=2\n")
+    answers[:] = [KEY]
+    code, out = _run(["replace", "J"], capsys)
+    assert code == 1 and "--file" in out and local.read_text() == "J=1\n"
+
+
+def test_a_shared_key_at_other_paths_is_replaced_and_forgotten_there(
+    project, capsys, tmp_path, monkeypatch
+) -> None:
+    root, home, answers, asked = project
+    mine, theirs = DOTENV + ".local", DOTENV + ".dev"
+    answers.append(KEY)
+    assert _run(["add", "K", "--shared", "--file", mine], capsys)[0] == 0
+    other = _second_project(tmp_path)
+    _serve(monkeypatch, other)
+    assert _run(["use", "K", "--file", theirs], capsys)[0] == 0
+    _serve(monkeypatch, root)
+    answers.append(KEY2)
+    code, out = _run(["replace", "K"], capsys)
+    assert code == 0 and f"{other}: updated" in out, out
+    assert str(other / theirs) in asked[-1][2] and str(root / mine) in asked[-1][2]
+    assert vault.value_of((root / mine).read_text(), "K") == KEY2
+    assert vault.value_of((other / theirs).read_text(), "K") == KEY2
+    assert not (root / DOTENV).exists() and not (other / DOTENV).exists()
+    _serve(monkeypatch, other)
+    assert _run(["forget", "K"], capsys)[0] == 0
+    assert "K" not in vault.names_in((other / theirs).read_text())
+    assert _shared_index(home)["keys"]["K"]["linked"] == [str(root)]
+
+
+def test_the_command_for_the_person_keeps_what_was_asked_for(project, capsys, monkeypatch) -> None:
+    """The command printed for the person to run named the key and `--shared`
+    and nothing else: the file and the facts were lost on the way."""
+    monkeypatch.setattr(vault, "window_kind", lambda: None)
+    code, out = _run(["add", "K", "--file", DOTENV + ".local", "--shared", "--service", "Stripe",
+                      "--env", "test", "--host", "api.stripe.com", "--note", "the billing key"],
+                     capsys)
+    assert code == vault.NEEDS_PERSON
+    assert (f"./manage.sh vault add K --file {DOTENV}.local --shared --service Stripe --env test "
+            "--note 'the billing key' --host api.stripe.com --terminal") in out
+
+
+def test_the_terminal_shows_where_the_value_goes(monkeypatch, capsys) -> None:
+    """The window shows the places a value is saved to. The terminal showed the
+    first line of that text only."""
+    import getpass
+
+    monkeypatch.setattr(getpass, "getpass", lambda prompt: "typed:" + prompt)
+    title, body = vault._prompt_text("K", {}, [Path("/p/a/.e"), Path("/p/b/.e")], Path("/p/old"))
+    answer = vault._ask_terminal(title, body)
+    shown = capsys.readouterr().err + answer
+    assert "/p/a/.e" in shown and "/p/b/.e" in shown and "/p/old is removed" in shown
+    assert "Paste the value for K" in answer
+
+
+# --- the index is a file an agent can edit (v3.15.3) ---------------------------------------
+
+
+def test_an_index_with_values_of_the_wrong_type_still_lists(project, capsys) -> None:
+    """A number in a list of hosts made `list` fail on a join."""
+    root, _, answers, _ = project
+    answers.append(KEY)
+    _run(["add", "K", "--service", "Stripe"], capsys)
+    path = root / ".substrate" / "vault-index.json"
+    data = json.loads(path.read_text())
+    data["keys"]["K"].update(hosts=[443, "api.stripe.com", None, ["x"]], used_by={"a": 1},
+                             note=7, expires=["2030-01-01"], length="long", shared="yes")
+    data["keys"]["BAD NAME"] = {"service": "x"}
+    data["keys"]["L"] = ["not", "an", "entry"]
+    path.write_text(json.dumps(data))
+    code, out = _run(["list"], capsys)
+    assert code == 0 and "K: saved | Stripe" in out and "api.stripe.com" in out, out
+    assert "443" not in out and "BAD NAME" not in out
+    code, out = _run(["list", "--json"], capsys)
+    row = json.loads(out)[0]
+    assert code == 0 and row["hosts"] == ["api.stripe.com"] and "note" not in row
+    answers.append(KEY2)
+    assert _run(["replace", "K"], capsys)[0] == 0

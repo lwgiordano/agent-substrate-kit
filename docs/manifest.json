@@ -249,9 +249,10 @@
     },
     {
       "covers": [
-        "scripts/vault.py"
+        "scripts/vault.py",
+        "tests/test_vault_readers.py"
       ],
-      "last_human_reviewed": "2026-12-14",
+      "last_human_reviewed": "2026-12-18",
       "path": "docs/knowledge/13_vault.md",
       "purpose": "The vault, which saves keys from the person to a dotenv file without the agent seeing them."
     }

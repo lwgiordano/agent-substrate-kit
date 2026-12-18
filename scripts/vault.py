@@ -385,7 +385,9 @@ def _quote(value: str) -> str:
         raise VaultError("the value holds `${`, which some dotenv readers expand, so no program "
                          "would be sure to get it back unchanged; nothing was saved")
     if _CONTROL.search(value) or "\t" in value or "\n" in value:
-        raise VaultError("the value holds a line break or a control character; nothing was saved")
+        raise VaultError("the value holds a line break or a control character; a multi-line key "
+                         "is not supported (save it as a file and put the file's path in the "
+                         "vault); nothing was saved")
     if _UNQUOTED_OK.fullmatch(value):
         return value
     if "'" not in value and "\\\\" not in value and not value.endswith("\\"):
@@ -818,9 +820,6 @@ def _checked_value(raw: str | None) -> str:
     value = raw.strip()
     if not value:
         raise VaultError("the value was empty; nothing was saved")
-    if any(ord(c) < 0x20 or ord(c) == 0x7F or c in "\x85  " for c in value):
-        raise VaultError("the value has a line break or a control character; a multi-line key is "
-                         "not supported (save it as a file and put the file's path in the vault)")
     if len(value) > MAX_VALUE:
         raise VaultError("the value is over 64 KB; nothing was saved")
     _quote(value)                   # refused here, before anything is written

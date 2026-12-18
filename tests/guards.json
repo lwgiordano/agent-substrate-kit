@@ -6391,16 +6391,6 @@
       "why": "the agent confirms a guessed key against its fingerprint"
     },
     {
-      "id": "vault-control-characters-refused",
-      "file": "scripts/vault.py",
-      "find": "    if any(ord(c) < 0x20 or ord(c) == 0x7F or c in \"\\x85  \" for c in value):\n",
-      "replace": "    if \"\\n\" in value:\n",
-      "tests": [
-        "tests/test_vault.py::test_cancel_and_empty_save_nothing"
-      ],
-      "why": "a value with a form feed is saved on one line and split on the next edit"
-    },
-    {
       "id": "vault-masks-encoded-forms",
       "file": "scripts/vault.py",
       "find": "                    for form in _printed_forms(v)), key=lambda x: -len(x[0]))\n",
@@ -7765,9 +7755,10 @@
       "find": "    if _CONTROL.search(value) or \"\\t\" in value or \"\\n\" in value:\n",
       "replace": "    if False:\n",
       "tests": [
-        "tests/test_vault.py::test_a_value_with_a_control_character_is_never_written"
+        "tests/test_vault.py::test_a_value_with_a_control_character_is_never_written",
+        "tests/test_vault.py::test_cancel_and_empty_save_nothing"
       ],
-      "why": "a shared value edited by hand to hold a tab or a carriage return is copied into a project by `use`"
+      "why": "a value with a form feed is saved on one line and split on the next edit, and a shared value edited by hand to hold a tab is copied into a project by `use`"
     },
     {
       "id": "vault-a-line-end-inside-a-quoted-value-is-a-line-feed",

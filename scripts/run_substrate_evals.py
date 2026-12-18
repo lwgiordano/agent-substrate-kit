@@ -3104,7 +3104,7 @@ prompt injection is "solved."
 ## Reproduce
 
 ```bash
-# On the published v{version} release artifact (its exact commit is in RELEASE_MANIFEST.json):
+# On a checkout of v{version} (a packaged archive names its commit in RELEASE_MANIFEST.json):
 ./manage.sh setup
 ./manage.sh evals --report      # or: python3 -I scripts/run_substrate_evals.py --no-trace
 ```

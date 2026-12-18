@@ -969,8 +969,8 @@
     {
       "id": "project-conftest-not-hashed",
       "file": "scripts/write_install_json.py",
-      "find": "_BASELINE_EXCLUDE = {\".substrate/install.json\", \"tests/conftest_project.py\"}",
-      "replace": "_BASELINE_EXCLUDE = {\".substrate/install.json\"}",
+      "find": "_BASELINE_EXCLUDE = {\".substrate/install.json\", \"tests/conftest_project.py\",\n",
+      "replace": "_BASELINE_EXCLUDE = {\".substrate/install.json\",\n",
       "tests": [
         "tests/test_hook_scripts.py::test_project_conftest_is_not_drift_and_survives_upgrade"
       ],
@@ -1301,11 +1301,11 @@
     },
     {
       "id": "package-zip-excludes-receipts",
-      "file": "package_release.sh",
-      "find": "\"*/.substrate/receipts/*\" \"*/.substrate/usage/*\" \"*/.superpowers/*\" )",
-      "replace": "\"*/.substrate/receipts-never/*\" \"*/.substrate/usage/*\" \"*/.superpowers-never/*\" )",
+      "file": "scripts/release_inventory.py",
+      "find": "               \".substrate/receipts/\", \".substrate/usage/\", \".agent-substrate/\")\n",
+      "replace": "               \".substrate/usage/\", \".agent-substrate/\")\n",
       "tests": [
-        "tests/test_project_status.py::test_release_package_really_leaves_out_local_state"
+        "tests/test_project_status.py::test_release_package_excludes_every_local_state_store"
       ],
       "why": "a maintainer's receipts and execution scratch ship inside the release zip"
     },
@@ -1838,11 +1838,11 @@
     },
     {
       "id": "package-zip-excludes-usage-log",
-      "file": "package_release.sh",
-      "find": "\"*/.substrate/usage/*\" \"*/.superpowers/*\" )",
-      "replace": "\"*/.substrate/usage-never/*\" \"*/.superpowers/*\" )",
+      "file": "scripts/release_inventory.py",
+      "find": "               \".substrate/receipts/\", \".substrate/usage/\", \".agent-substrate/\")\n",
+      "replace": "               \".substrate/receipts/\", \".agent-substrate/\")\n",
       "tests": [
-        "tests/test_project_status.py::test_release_package_really_leaves_out_local_state"
+        "tests/test_project_status.py::test_release_package_excludes_every_local_state_store"
       ],
       "why": "a maintainer's own usage log would ship inside the release zip"
     },
@@ -5570,8 +5570,8 @@
     {
       "id": "policy-delete-folder-under-the-root",
       "file": "scripts/command_policy.py",
-      "find": "        if real.count(os.sep) == 1:\n            return True  # a folder right under `/`: /etc, /home, /usr\n",
-      "replace": "        if False:\n            return True  # a folder right under `/`: /etc, /home, /usr\n",
+      "find": "        if _right_under_root(typed) or _right_under_root(real):\n            return True\n",
+      "replace": "",
       "tests": [
         "tests/test_hook_scripts.py::test_more_deletes_of_protected_folders"
       ],
@@ -7040,6 +7040,336 @@
         "tests/test_history_evidence_portability.py::test_repair_keeps_the_copies_the_base_holds_where_they_stand"
       ],
       "why": "--repair removes the base's second copy of an entry and keeps the one a merge wrote"
+    },
+    {
+      "id": "upgrade-never-overwritten-files-are-not-drift",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "_DRIFT_EXCLUDE = {\".substrate/install.json\", *NEVER_OVERWRITTEN}\n",
+      "replace": "_DRIFT_EXCLUDE = {\".substrate/install.json\"}\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_upgrades_survive_what_ordinary_use_changes"
+      ],
+      "why": "a saved permission or a line added to .gitignore makes every later upgrade refuse as locally-modified machinery"
+    },
+    {
+      "id": "install-record-leaves-out-never-overwritten-files",
+      "file": "scripts/write_install_json.py",
+      "find": "                     \".gitignore\", \".gitattributes\", \".claude/settings.local.json\"}\n",
+      "replace": "                     }\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_upgrades_survive_what_ordinary_use_changes"
+      ],
+      "why": "the install record hashes files that change in ordinary use, so the next upgrade reads them as drift"
+    },
+    {
+      "id": "policy-system-folder-as-typed",
+      "file": "scripts/command_policy.py",
+      "find": "        if _right_under_root(typed) or _right_under_root(real):\n",
+      "replace": "        if real.count(os.sep) == 1:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_system_folder_is_protected_where_it_is_a_link"
+      ],
+      "why": "`rm -rf /etc` passes on macOS, where /etc resolves to /private/etc"
+    },
+    {
+      "id": "policy-private-links-are-system-folders",
+      "file": "scripts/command_policy.py",
+      "find": "    return len(parts) == 1 or (len(parts) == 2 and parts[0] == \"private\")\n",
+      "replace": "    return len(parts) == 1\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_system_folder_is_protected_where_it_is_a_link"
+      ],
+      "why": "`rm -rf /private/etc` passes on macOS, where that is /etc itself"
+    },
+    {
+      "id": "release-never-ships-a-dotenv-file",
+      "file": "scripts/release_inventory.py",
+      "find": "    if is_secret_env_name(name):\n        return \"a dotenv file\"\n",
+      "replace": "",
+      "tests": [
+        "tests/test_project_status.py::test_a_package_holds_tracked_files_and_refuses_private_names"
+      ],
+      "why": "a dotenv file someone tracked by mistake is built into the release"
+    },
+    {
+      "id": "release-needs-a-git-checkout",
+      "file": "scripts/release_inventory.py",
+      "find": "        raise Refused(f\"{root} is not a Git checkout, so there is no reviewed list of files \"\n",
+      "replace": "        return []\n        raise Refused(f\"{root} is not a Git checkout, so there is no reviewed list of files \"\n",
+      "tests": [
+        "tests/test_project_status.py::test_a_package_holds_tracked_files_and_refuses_private_names"
+      ],
+      "why": "a folder with no reviewed list of files is packaged without a word"
+    },
+    {
+      "id": "release-identity-names-the-path",
+      "file": "scripts/release_inventory.py",
+      "find": "        h.update(f\"{mode} {digest}  {path}\\n\".encode(\"utf-8\"))\n",
+      "replace": "        h.update(f\"{mode} {digest}\\n\".encode(\"utf-8\"))\n",
+      "tests": [
+        "tests/test_project_status.py::test_the_source_identity_names_paths_and_modes_not_only_contents"
+      ],
+      "why": "a renamed file leaves the source identity unchanged"
+    },
+    {
+      "id": "release-identity-names-the-mode",
+      "file": "scripts/release_inventory.py",
+      "find": "        h.update(f\"{mode} {digest}  {path}\\n\".encode(\"utf-8\"))\n",
+      "replace": "        h.update(f\"{digest}  {path}\\n\".encode(\"utf-8\"))\n",
+      "tests": [
+        "tests/test_project_status.py::test_the_source_identity_names_paths_and_modes_not_only_contents"
+      ],
+      "why": "a changed file mode leaves the source identity unchanged"
+    },
+    {
+      "id": "release-check-refuses-an-untracked-member",
+      "file": "scripts/release_inventory.py",
+      "find": "    if extra or missing or changed:\n",
+      "replace": "    if missing or changed:\n",
+      "tests": [
+        "tests/test_project_status.py::test_the_finished_archive_is_checked_against_the_tracked_files"
+      ],
+      "why": "an archive holding a file nobody committed passes the check before signing"
+    },
+    {
+      "id": "release-check-compares-content",
+      "file": "scripts/release_inventory.py",
+      "find": "    changed = sorted(p for p in set(want) & set(got) if want[p] != got[p])\n",
+      "replace": "    changed = []\n",
+      "tests": [
+        "tests/test_project_status.py::test_the_finished_archive_is_checked_against_the_tracked_files"
+      ],
+      "why": "an archive whose member differs from the tracked file passes the check before signing"
+    },
+    {
+      "id": "release-check-refuses-a-private-name-in-the-archive",
+      "file": "scripts/release_inventory.py",
+      "find": "    private = [(p, never_ships(p)) for p in paths if never_ships(p)]\n",
+      "replace": "    private = []\n",
+      "tests": [
+        "tests/test_project_status.py::test_the_finished_archive_is_checked_against_the_tracked_files"
+      ],
+      "why": "a dotenv file inside a finished archive is reported as merely untracked, not as private"
+    },
+    {
+      "id": "package-checks-the-archive-before-signing",
+      "file": "package_release.sh",
+      "find": "_CHECKED=\"$(python3 \"$KITROOT/scripts/release_inventory.py\" verify --root \"$KITROOT\" \\\n    --name \"$NAME\" --zip \"$ZIP_VER\" --expect \"$SRC_HASH\")\"\n",
+      "replace": "_CHECKED=\"x $(shasum -a 256 \"$ZIP_VER\" | awk '{print $1}')\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_package_release_hygiene_is_pipefail_safe_and_excludes_venv"
+      ],
+      "why": "the finished archive is signed without being read back"
+    },
+    {
+      "id": "package-refuses-to-sign-uncommitted-changes",
+      "file": "package_release.sh",
+      "find": "if [ -n \"${SUBSTRATE_RELEASE_SECKEY:-}\" ] && [ \"${GIT_COMMIT%-dirty}\" != \"$GIT_COMMIT\" ]; then\n",
+      "replace": "if false; then\n",
+      "tests": [
+        "tests/test_project_status.py::test_a_signed_build_of_uncommitted_changes_is_refused"
+      ],
+      "why": "a build with uncommitted changes is signed as if it were the commit"
+    },
+    {
+      "id": "release-dirty-is-read-from-the-files",
+      "file": "scripts/release_inventory.py",
+      "find": "    differ = sorted(p for p, mode, data in rows if head.get(p) != (mode, _blob_id(data, like)))\n",
+      "replace": "    differ = []\n",
+      "tests": [
+        "tests/test_project_status.py::test_a_signed_build_of_uncommitted_changes_is_refused"
+      ],
+      "why": "a changed file marked skip-worktree reads as clean, and the archive that holds it is signed as the commit"
+    },
+    {
+      "id": "package-takes-the-tree-state-from-the-tool",
+      "file": "package_release.sh",
+      "find": "if [ \"${_STATE#* }\" != \"clean\" ]; then\n",
+      "replace": "if false; then\n",
+      "tests": [
+        "tests/test_project_status.py::test_a_signed_build_of_uncommitted_changes_is_refused"
+      ],
+      "why": "the packager ignores what the files say and labels every build with a clean commit"
+    },
+    {
+      "id": "release-never-ships-at-any-depth",
+      "file": "scripts/release_inventory.py",
+      "find": "    if any(low == f or low.endswith(\"/\" + f) for f in _NEVER_FILES):\n",
+      "replace": "    if low in _NEVER_FILES:\n",
+      "tests": [
+        "tests/test_project_status.py::test_a_private_name_never_ships"
+      ],
+      "why": "a nested project's local Claude settings or install record ships when tracked"
+    },
+    {
+      "id": "release-never-ships-credential-names",
+      "file": "scripts/release_inventory.py",
+      "find": " or name in _NEVER_STORES:\n",
+      "replace": ":\n",
+      "tests": [
+        "tests/test_project_status.py::test_a_private_name_never_ships"
+      ],
+      "why": "a tracked secrets.yml is built into the release"
+    },
+    {
+      "id": "release-archive-temp-link-is-removed",
+      "file": "scripts/release_inventory.py",
+      "find": "    if os.path.lexists(tmp):\n        os.unlink(tmp)\n    try:\n        # A new file of our own",
+      "replace": "    try:\n        # A new file of our own",
+      "tests": [
+        "tests/test_project_status.py::test_the_archive_is_a_new_file_not_a_link_someone_left"
+      ],
+      "why": "a link left at the archive's temporary name stops every build"
+    },
+    {
+      "id": "release-output-folder-is-not-a-link",
+      "file": "scripts/release_inventory.py",
+      "find": "    if out.parent.is_symlink():\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_project_status.py::test_the_archive_is_a_new_file_not_a_link_someone_left"
+      ],
+      "why": "the archive is written through a linked output folder to wherever it points"
+    },
+    {
+      "id": "release-check-refuses-a-folder-entry",
+      "file": "scripts/release_inventory.py",
+      "find": "            if info.is_dir():\n                raise Refused(f\"the archive holds a folder entry, {info.filename!r}; \"\n",
+      "replace": "            if info.is_dir():\n                continue\n                raise Refused(f\"the archive holds a folder entry, {info.filename!r}; \"\n",
+      "tests": [
+        "tests/test_project_status.py::test_the_finished_archive_is_checked_against_the_tracked_files"
+      ],
+      "why": "an archive with members the build never writes passes the check before signing"
+    },
+    {
+      "id": "package-signs-the-bytes-it-checked",
+      "file": "package_release.sh",
+      "find": "if [ \"$ART_SHA\" != \"${_CHECKED##* }\" ]; then\n",
+      "replace": "if false; then\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_package_release_hygiene_is_pipefail_safe_and_excludes_venv"
+      ],
+      "why": "an archive swapped after the check is hashed and signed"
+    },
+    {
+      "id": "upgrade-link-check-covers-never-overwritten-files",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "    ] + list(PRESERVE_FILES) + list(APPENDED_TO):\n",
+      "replace": "    ] + list(PRESERVE_FILES):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_upgrade_refuses_a_link_at_a_file_it_never_overwrites"
+      ],
+      "why": "a link at .gitignore or .gitattributes is no longer refused before the render starts"
+    },
+    {
+      "id": "policy-every-entry-of-a-system-folder",
+      "file": "scripts/command_policy.py",
+      "find": "    if pat.strip(\"*?\") in (\"\", \".\"):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_system_folder_is_protected_where_it_is_a_link"
+      ],
+      "why": "`rm -rf /etc/*` and `rm -rf /private/*` pass, though they empty the folder"
+    },
+    {
+      "id": "release-state-ignores-replace-refs",
+      "file": "scripts/release_inventory.py",
+      "find": "    env[\"GIT_NO_REPLACE_OBJECTS\"] = \"1\"\n",
+      "replace": "",
+      "tests": [
+        "tests/test_project_status.py::test_a_signed_build_of_uncommitted_changes_is_refused"
+      ],
+      "why": "with HEAD replaced by a commit that holds the edit, a changed tree reads as clean and is signed as the commit"
+    },
+    {
+      "id": "release-dist-is-the-packagers-own-folder-only",
+      "file": "scripts/release_inventory.py",
+      "find": "    if low.startswith(_NEVER_TOP) or any(",
+      "replace": "    if any((\"/\" + d) in (\"/\" + low) for d in _NEVER_TOP) or any(",
+      "tests": [
+        "tests/test_project_status.py::test_ordinary_names_ship"
+      ],
+      "why": "a tracked fixture or doc under any folder named dist stops every build"
+    },
+    {
+      "id": "release-a-store-of-secrets-is-told-by-its-whole-name",
+      "file": "scripts/release_inventory.py",
+      "find": "name.endswith(_NEVER_SUFFIXES) or name in _NEVER_STORES:\n",
+      "replace": "name.endswith(_NEVER_SUFFIXES) or name.startswith((\"secrets.\", \"secret.\")):\n",
+      "tests": [
+        "tests/test_project_status.py::test_ordinary_names_ship"
+      ],
+      "why": "a tracked docs/secrets.md or scripts/secrets.py stops every build"
+    },
+    {
+      "id": "package-outputs-are-new-files",
+      "file": "package_release.sh",
+      "find": "rm -f \"$ZIP_VER\" \"$ZIP_PLAIN\" \"$ZIP_VER.sha256\" \"$ZIP_VER.minisig\" \"$DIST/RELEASE_MANIFEST.json\"\n",
+      "replace": "rm -f \"$ZIP_VER\" \"$ZIP_PLAIN\"\n",
+      "tests": [
+        "tests/test_project_status.py::test_release_package_really_leaves_out_local_state"
+      ],
+      "why": "the checksum and the manifest are written through a link left at their names"
+    },
+    {
+      "id": "upgrade-a-link-at-the-machines-settings-is-not-refused",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "APPENDED_TO = (\".gitignore\", \".gitattributes\")\n",
+      "replace": "APPENDED_TO = (\".gitignore\", \".gitattributes\", \".claude/settings.local.json\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_upgrade_goes_ahead_when_the_machines_settings_file_is_a_link"
+      ],
+      "why": "a project that keeps its machine settings as a link to one of its own files can no longer be upgraded"
+    },
+    {
+      "id": "policy-a-system-wildcard-is-named-by-its-own-path",
+      "file": "scripts/command_policy.py",
+      "find": "        system = absolute and (_right_under_root(typed)",
+      "replace": "        system = (_right_under_root(typed)",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_system_folder_is_protected_where_it_is_a_link"
+      ],
+      "why": "`rm -rf *` in a project that sits right under the root, as /app does in a container, is refused"
+    },
+    {
+      "id": "policy-the-scratch-folder-may-be-emptied",
+      "file": "scripts/command_policy.py",
+      "find": "            and typed not in (\"/tmp\", \"/private/tmp\")\n",
+      "replace": "            and True\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_system_folder_is_protected_where_it_is_a_link"
+      ],
+      "why": "`rm -rf /tmp/*` is refused, though emptying the scratch folder is ordinary work"
+    },
+    {
+      "id": "policy-a-wildcard-under-the-root-takes-a-folder",
+      "file": "scripts/command_policy.py",
+      "find": "    if at_root and any(d for _, d in hits):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_system_folder_is_protected_where_it_is_a_link"
+      ],
+      "why": "`rm -rf /e*` and `rm -rf /us?` pass, though they take /etc and /usr"
+    },
+    {
+      "id": "policy-a-root-wildcard-is-listed-at-the-root",
+      "file": "scripts/command_policy.py",
+      "find": "    if absolute and not front:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_system_folder_is_protected_where_it_is_a_link"
+      ],
+      "why": "`/e*` and `/.*` are read as names in the folder the command runs in, and pass"
+    },
+    {
+      "id": "policy-the-root-however-it-is-reached",
+      "file": "scripts/command_policy.py",
+      "find": "    at_root = \"/\" in (typed, folder)\n",
+      "replace": "    at_root = absolute and \"/\" in (typed, folder)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_system_folder_is_protected_where_it_is_a_link"
+      ],
+      "why": "`cd / && rm -rf *` and `rm -rf ../*` from a folder under the root pass"
     }
   ]
 }

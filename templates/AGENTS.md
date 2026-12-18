@@ -81,7 +81,7 @@ PASS / WARN / BLOCK with `file:line` evidence.
 ./manage.sh evals      # prove the policy BEHAVES (block-rate / false-positive-rate)
 ./manage.sh prove      # remove each registered guard in a copy; its tests must fail
 ./manage.sh audit      # quick self-audit report
-./manage.sh release    # package + verify from the built artifact
+./manage.sh release    # release gate: every check, the guard proof, evals
 ```
 
 Primary workflow: `{{WORKFLOW}}`. Substrate profile: `{{PROFILE}}`

@@ -14,7 +14,7 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 ./manage.sh doctor
 ./manage.sh check
 ./manage.sh evals     # prove the policy behaves (block-rate / false-positive-rate)
-./manage.sh release   # package + verify from the built artifact
+./manage.sh release   # the release gate: every check, the guard proof and the evals
 ```
 
 ## Bootstrap options
@@ -44,7 +44,9 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.15.1)
+## Current status (v3.15.2)
+
+**v3.15.2** fixes the release and upgrade findings of an independent audit of v3.15.0. A release archive was the kit's folder minus a list of cache paths, so a dotenv file or the machine's own Claude settings went into a zip that passed hygiene and named a clean commit. It is now built from the files Git tracks and nothing else (`scripts/release_inventory.py`), read back before signing, and its source identity covers each file's path and mode as well as its content. None of the seven published archives holds an untracked file. `./manage.sh release` is the release gate and was described as packaging; the instructions and docs now say what it does. Upgrades survive ordinary use: `.gitignore`, `.gitattributes` and `.claude/settings.local.json` were hash-baselined, so a permission Claude Code saved or an ignore line someone added made every later upgrade refuse. Two of the kit's own tests failed on every Mac while Linux CI was green (an install writes the local settings file where the sandbox tool exists, and `/etc` is a link there); both are fixed, each case now runs on Linux too, and a Mac job runs the full check on every pull request. The audit's vault and evaluation findings are not in this release: until they are, do not rotate a `--shared` vault key across projects, and do not let the vault edit a dotenv file that holds a value spanning several lines.
 
 **v3.15.1** makes a Git merge that damages `docs/HISTORY.md` fail the check, and carries two pull requests opened before v3.14.0. HISTORY is merged with Git's union driver, which works line by line: two branches whose new entries end with the same lines lose them from one entry, and after a squash merge an entry can be written twice. `append_history` now writes `**Outcome:**` before `**Knowledge:**`, so an entry ends with its own text, and it appends nothing to a damaged file. `check_history_sha.py` fails on an entry a merge, rebase or edit lost, changed or wrote a second time, and `--repair` puts the file right (pull request 59). A review of that check before it merged found it failing healthy histories in four ways; each is fixed: an entry is required once, the base branch's record is read at its newest commit, CI finds a default branch that is not called main or master, and a branch with no commit yet passes. Not compared: a merge made on the base branch itself. Pull request 56's sweep of every sandbox policy key and its write-up of the detector crash are carried too; main already had its fixes from v3.13.0. Four tool pins moved (uv, cryptography, hypothesis, types-PyYAML).
 

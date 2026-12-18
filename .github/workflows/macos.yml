@@ -1,0 +1,38 @@
+name: macOS
+# Kit-self CI (NOT installed into generated repos): the same setup and check
+# the Linux job runs, on a Mac. v3.15.0 was green on Linux and failed two of its
+# own tests on every Mac: an install writes the machine's Claude settings where
+# the sandbox tool exists, which is every Mac and no Linux runner, and /etc is
+# a link into /private there. Host-sensitive behaviour needs a host to run on.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+# Read-only token; checkout keeps no credentials on disk. This job runs the
+# repository's own code (tests, hooks), which must not be able to write with
+# the job's token.
+permissions:
+  contents: read
+jobs:
+  checks-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with: {python-version: "3.11"}
+      - name: Bootstrap toolchain (python)
+        run: |
+          set -euo pipefail
+          # Pinned tool versions: scripts/substrate-requirements.txt.
+          python -m pip install -c scripts/substrate-requirements.txt uv
+          uv sync --group dev
+      - name: Substrate setup (creates .substrate/venv with validators)
+        run: ./manage.sh setup
+      - name: Doctor (readiness)
+        run: ./manage.sh doctor --operational
+      - name: Substrate + language checks
+        run: ./manage.sh check

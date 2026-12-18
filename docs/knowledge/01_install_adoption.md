@@ -12,7 +12,7 @@ asserts:
   - scripts/host_sandbox.py::settings.local.json
   - scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:
   - scripts/substrate_doctor.py::def _env_exposure():
-last_human_reviewed: 2026-12-15
+last_human_reviewed: 2026-12-18
 covers:
   - bootstrap.sh
   - manage.sh

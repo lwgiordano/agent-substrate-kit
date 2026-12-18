@@ -92,7 +92,13 @@ def owned_files(root: Path) -> list[str]:
 # v3.9.1: tests/conftest_project.py is the PROJECT's fixture file, loaded by the
 # substrate-owned tests/conftest.py. It is inventoried (tests/ is owned) but never
 # hashed: editing a project's own fixtures is not drift.
-_BASELINE_EXCLUDE = {".substrate/install.json", "tests/conftest_project.py"}
+# v3.15.2: `.gitignore`, `.gitattributes` and `.claude/settings.local.json` are
+# never overwritten by a render (the first two are appended to, the third is the
+# machine's own and only merged into), and each changes in ordinary use. Hashing
+# them made the next upgrade refuse on a line a person added or a permission
+# Claude Code saved. substrate_upgrade.NEVER_OVERWRITTEN holds the same names.
+_BASELINE_EXCLUDE = {".substrate/install.json", "tests/conftest_project.py",
+                     ".gitignore", ".gitattributes", ".claude/settings.local.json"}
 
 
 def hash_owned(root: Path) -> dict[str, str]:

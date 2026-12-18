@@ -134,6 +134,34 @@ def _stale_text_refusal(text: str, root: Path) -> str | None:
     return _stale_text.refusal(text, root)
 
 
+def _damage_refusal(existing: str, root: Path) -> str | None:
+    """Why the file has to be repaired before anything is appended to it, or None.
+
+    An entry appended to a file a merge has damaged is recorded in the memory
+    chain together with the damaged copy. `--repair` then takes that copy out,
+    and the chain reports a record mismatch that nothing can clear.
+
+    Only damage that was found refuses. Where the comparison cannot be made (CI
+    with no base branch, a clone too shallow to hold the fork point) there is
+    nothing to report, and refusing there stopped every append in a scratch
+    repository under CI: the check itself says so when it next runs."""
+    try:
+        import check_history_sha as chs
+    except Exception:  # pragma: no cover - stripped install
+        return None
+    if Path(chs._REPO).resolve() != Path(root).resolve():
+        return None  # that check reads the repository it sits in, and this is another
+    try:
+        damage = chs._entry_damage(existing)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not damage:
+        return None
+    return ("docs/HISTORY.md holds an entry a merge or an edit damaged ("
+            + "; ".join(chs._damage_findings(damage)[:2])
+            + "). Run `python scripts/check_history_sha.py --repair`, commit the file, then append")
+
+
 def _withheld_at_session_start(summary: str, knowledge: str) -> list[str]:
     """Which parts of the entry the next session would never see. Session start
     shows the summary and the lead sentence of the knowledge field through the
@@ -161,8 +189,10 @@ HISTORY_HEADER = """\
 # HISTORY.md — Append-only project changelog
 
 **DO NOT EDIT prior entries.** Update only via `scripts/append_history.py`.
-This file is `merge=union` in `.gitattributes` — concurrent branches' entries
-combine without conflicts.
+This file is `merge=union` in `.gitattributes`: concurrent branches' entries
+combine without conflicts. The union merge works line by line, so
+`scripts/check_history_sha.py` fails if a merge damages an entry, and
+`--repair` puts it back.
 
 """
 
@@ -198,14 +228,20 @@ def compose_entry(
     knowledge: str,
     outcome: str | None = None,
 ) -> str:
+    """The entry's own free text comes last. Git merges HISTORY with the union
+    driver, which works line by line: when two branches' new entries end with
+    the same lines, it keeps one copy and the first entry loses them. Every entry
+    that ended with its `**Outcome:**` label could lose it that way, so the label
+    now sits before the Knowledge field. check_history_sha fails on any entry a
+    merge still damages."""
     return (
         f"## {timestamp} — {token} — {sha}\n"
         f"**Summary:** {summary}\n"
         f"**Files:** {files}\n"
         f"**Intent:** {intent}\n"
-        f"**Knowledge:** {knowledge}\n"
         + (f"**Outcome:** {outcome}\n" if outcome is not None else "")
-        + "\n"
+        + f"**Knowledge:** {knowledge}\n"
+        "\n"
     )
 
 
@@ -340,6 +376,11 @@ def main() -> int:
     stale = _stale_text_refusal(entry, root)
     if stale:
         print(f"append_history: nothing was recorded: {stale}", file=sys.stderr)
+        return 1
+    damaged = _damage_refusal(existing, root)
+    if damaged:
+        print(f"append_history: nothing was recorded: {damaged}".replace("::", ": :"),
+              file=sys.stderr)
         return 1
 
     try:

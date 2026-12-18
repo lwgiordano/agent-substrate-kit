@@ -253,11 +253,15 @@ def append(etype: str, data) -> int:
 # Before v3.9.0 the chain held 44 events, 43 of them session handoffs: it
 # attested heartbeats while HISTORY, REJECTED and the lessons — the record a
 # future session actually reads — sat outside it. A `record` event carries the
-# sha256 of each append-only ENTRY (not of the whole file: HISTORY and REJECTED
-# are merge=union, so concurrent branches interleave whole entries and a
-# whole-file or prefix hash would break on every legitimate merge). `verify`
-# then requires every recorded entry to still be present, byte-for-byte after
-# whitespace normalization, so editing or deleting a recorded entry is a BREAK.
+# sha256 of each append-only ENTRY, not of the whole file: HISTORY and REJECTED
+# are merge=union, so a merge puts both branches' entries in one file and a
+# whole-file or prefix hash would break on every merge. Git's union driver works
+# line by line, not by entry: when both sides end with the same lines it keeps
+# one copy, which can strip a multi-line HISTORY entry's last line. That is
+# damage, and check_history_sha.py fails on it; it is not a merge this hash
+# must tolerate. `verify` then requires every recorded entry to still be present,
+# byte-for-byte after whitespace normalization, so editing or deleting a
+# recorded entry is a BREAK.
 # What this does not give: an entry INSERTED without a record is not detected
 # here (git history shows it), and a rewrite of both an entry and the chain
 # suffix after the last published anchor is the anchor's documented limit.
@@ -274,18 +278,10 @@ RESERVED_TYPES = frozenset({"record", "release-pass", "anchor-forced", "skill-ru
 def record_units(relpath: str, text: str) -> list[str]:
     """The append-only units of a record file, whitespace-normalized."""
     if relpath == "docs/HISTORY.md":
-        units: list[str] = []
-        cur: list[str] | None = None
-        for ln in text.splitlines():
-            if ln.startswith("## "):
-                if cur is not None:
-                    units.append("\n".join(cur).strip())
-                cur = [ln.rstrip()]
-            elif cur is not None:
-                cur.append(ln.rstrip())
-        if cur is not None:
-            units.append("\n".join(cur).strip())
-        return units
+        # The one entry splitter, shared with check_history_sha's merge check, so
+        # the chain and the gate agree on what a whole entry is.
+        from _doc_common import history_entries, history_unit
+        return [history_unit(e) for e in history_entries(text)[1]]
     if relpath == "docs/REJECTED.md":
         return [ln.strip() for ln in text.splitlines() if ln.strip().startswith("- [")]
     # lessons.jsonl: a lesson's `status` and `last_confirmed` legitimately move

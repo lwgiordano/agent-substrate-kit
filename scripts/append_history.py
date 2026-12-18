@@ -134,6 +134,31 @@ def _stale_text_refusal(text: str, root: Path) -> str | None:
     return _stale_text.refusal(text, root)
 
 
+def _damage_refusal(existing: str, root: Path) -> str | None:
+    """Why the file has to be repaired before anything is appended to it, or None.
+
+    An entry appended to a file a merge has damaged is recorded in the memory
+    chain together with the damaged copy. `--repair` then takes that copy out,
+    and the chain reports a record mismatch that nothing can clear."""
+    try:
+        import check_history_sha as chs
+    except Exception:  # pragma: no cover - stripped install
+        return None
+    if Path(chs._REPO).resolve() != Path(root).resolve():
+        return None  # that check reads the repository it sits in, and this is another
+    try:
+        damage = chs._entry_damage(existing)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return ("the committed entries could not be compared with the file "
+                f"({type(exc).__name__}: {str(exc)[:160]}); `python scripts/check_history_sha.py` "
+                "says what to fix")
+    if not damage:
+        return None
+    return ("docs/HISTORY.md holds an entry a merge or an edit damaged ("
+            + "; ".join(chs._damage_findings(damage)[:2])
+            + "). Run `python scripts/check_history_sha.py --repair`, commit the file, then append")
+
+
 def _withheld_at_session_start(summary: str, knowledge: str) -> list[str]:
     """Which parts of the entry the next session would never see. Session start
     shows the summary and the lead sentence of the knowledge field through the
@@ -348,6 +373,11 @@ def main() -> int:
     stale = _stale_text_refusal(entry, root)
     if stale:
         print(f"append_history: nothing was recorded: {stale}", file=sys.stderr)
+        return 1
+    damaged = _damage_refusal(existing, root)
+    if damaged:
+        print(f"append_history: nothing was recorded: {damaged}".replace("::", ": :"),
+              file=sys.stderr)
         return 1
 
     try:

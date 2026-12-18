@@ -54,15 +54,18 @@ replays commits through the same driver. Only a checkout with a memory chain
 noticed (RECORD MISMATCH); CI and a fresh clone have none, and the outcome check
 only warned about the missing label. So every entry that the base branch
 has, or that a commit on this branch added, must still be in the working file
-with its committed text, and no damaged copy of one may remain. The commits
+with its committed text, no damaged copy of one may remain, and no entry may be
+there a second time because a merge wrote it again. The commits
 compared are those not on the base branch (see _base_commit), or the last
 _NO_BASE_WINDOW commits when a checkout has no base at all; in CI with no base,
 or with a base HEAD shares no history with, the check stops with exit 2, as
-the provenance check does. The working file counts
+the provenance check does. The base branch's entries are read at the newest
+base commit HEAD holds, so a branch is not held to text the base has since
+changed. The working file counts
 as a merge of HEAD and MERGE_HEAD while a merge is in progress. A commit that
 drops an entry can be repaired by a later one: only the working file has to be
 whole. `--repair` rewrites it that way, putting each entry back as committed
-where its damaged copy stood, and then runs the check.
+where its damaged copy stood and removing a second copy, and then runs the check.
 
 Exit codes: 0 ok | 1 drift detected | 2 environment problem.
 
@@ -75,6 +78,7 @@ Usage (prefix with `uv run` / `poetry run` per your dep manager):
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -185,6 +189,29 @@ def _merge_heads() -> list[str]:
     return heads
 
 
+_EVENT_CAP = 4 << 20  # bytes of the Actions event payload this reads
+
+
+def _event_default_branch() -> str:
+    """The repository's default branch as the Actions event payload names it, or "".
+
+    A push run has no GITHUB_BASE_REF and actions/checkout sets no origin/HEAD, so
+    a project whose default branch is not called main or master had no base in CI
+    and every push stopped with exit 2. The runner writes the payload outside the
+    repository; a name from it is used only after the same checks as the other two."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return ""
+    try:
+        with open(os.environ.get("GITHUB_EVENT_PATH", ""), "rb") as fh:
+            raw = fh.read(_EVENT_CAP + 1)
+        if len(raw) > _EVENT_CAP:
+            return ""
+        name = json.loads(raw)["repository"]["default_branch"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    return name if isinstance(name, str) else ""
+
+
 def _base_commit(git_try) -> tuple[str, str] | None:
     """(merge-base of HEAD with the upstream base branch, its ref), or None.
 
@@ -193,7 +220,8 @@ def _base_commit(git_try) -> tuple[str, str] | None:
     --no-verify passed as imported. An entry is imported only if the base branch
     already had it: the PR's base in Actions, else origin's default branch."""
     wanted = []
-    for name in (os.environ.get("SUBSTRATE_HISTORY_BASE", ""), os.environ.get("GITHUB_BASE_REF", "")):
+    for name in (os.environ.get("SUBSTRATE_HISTORY_BASE", ""),
+                 os.environ.get("GITHUB_BASE_REF", ""), _event_default_branch()):
         name = name.strip()
         if name and re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", name) and ".." not in name \
                 and not name.startswith("-"):
@@ -323,12 +351,15 @@ def _first_line(unit: str) -> str:
 
 class _Damage:
     """What the working file lost: `missing` entries it must hold again, `left`
-    damaged copies it must not hold, the node that lost or made each, and the
-    committed text of every entry seen, for --repair."""
+    damaged copies it must not hold, `extra` copies of an entry a merge wrote
+    again, the node that lost or made each, and the committed text of every
+    entry seen, for --repair."""
 
     def __init__(self):
         self.missing: Counter = Counter()
         self.left: Counter = Counter()
+        self.extra: Counter = Counter()
+        self.copied_at: dict[str, str] = {}
         self.lost_at: dict[str, str] = {}
         self.made_at: dict[str, str] = {}
         self.raw: dict[str, str] = {}
@@ -337,17 +368,30 @@ class _Damage:
         self.merging = False
 
     def __bool__(self):
-        return bool(self.missing or self.left)
+        return bool(self.missing or self.left or self.extra)
+
+
+def _head_is_unborn() -> bool:
+    """True when HEAD names a branch that has no commit yet: a new repository, an
+    orphan branch, or a clone fetched before its first commit. Nothing is
+    committed on it, so there is no committed entry for it to lose. A HEAD that
+    names a commit Git cannot read is not this, and stays an error."""
+    name = _git_try("symbolic-ref", "-q", "HEAD")
+    if not name or not name.strip():
+        return False
+    return _git_try("show-ref", "--verify", "-q", name.strip()) is None
 
 
 def _window():
-    """(commits oldest first, their parents, HEAD, MERGE_HEADs), or None when
-    nothing is committed yet. The commits are those not on the base branch,
-    or the last _NO_BASE_WINDOW from HEAD when no base branch can be found."""
+    """(commits oldest first, their parents, HEAD, MERGE_HEADs, the base commit or
+    None, the commits among them that are on the base branch), or None when
+    nothing is committed on HEAD yet. The commits are those not on the base
+    branch, or the last _NO_BASE_WINDOW from HEAD when no base branch can be
+    found."""
     head = _git_try("rev-parse", "--verify", "-q", "HEAD^{commit}")
     if not head:
-        if not _git("for-each-ref", "--count=1").strip():
-            return None  # nothing committed: there is no committed entry to lose
+        if _head_is_unborn():
+            return None
         raise ValueError("HEAD does not resolve to a commit")
     head = head.strip()
     merging = _merge_heads()
@@ -361,28 +405,45 @@ def _window():
     rows = [r.split() for r in _git("rev-list", "--parents", "--topo-order", *spec).splitlines()]
     nodes = [r[0] for r in reversed(rows) if r]
     parents = {r[0]: r[1:] for r in rows if r}
-    return nodes, parents, head, merging
+    on_base: set[str] = set()
+    if base is not None:
+        # A merge that brings in the base branch puts the base's newer commits in
+        # the window. What they did to an entry is the base's own record.
+        tip = _git("rev-parse", "--verify", f"{base[1]}^{{commit}}").strip()
+        newer = set(_git("rev-list", tip, "--not", base[0]).split())
+        on_base = newer.intersection(nodes)
+    return nodes, parents, head, merging, (base[0] if base is not None else None), on_base
 
 
 def _entry_damage(final_text: str) -> _Damage:
     """Compare the working file with the committed versions of HISTORY.
 
-    An entry is original when a commit outside the window has it (it is on the
-    base) or when a commit in the window adds it under a header no entry it lost
-    had. An entry a commit adds under the header of one it lost is a damaged
-    copy. Every original must be in the working file as often as any one commit
-    holds it; no damaged copy may be."""
+    An entry is original when the base branch has it, or when a commit in the
+    window adds it under a header no entry it lost had. An entry a commit adds
+    under the header of one it lost is a damaged copy. Every original must be in
+    the working file; no damaged copy may be.
+
+    The base branch's record is its own. Its entries are read at the newest base
+    commit HEAD holds, not at every older one a commit here forked from: the
+    base may have changed an entry since (a repair, or damage that landed
+    there), and a branch is not held to the older text as well. A base commit a
+    merge brings into the window is read the same way.
+
+    An entry is required once, however often a commit holds it. A union merge
+    after a squash merge can write an entry twice; requiring the second copy
+    left no state that passed, because a labelled duplicate fails too."""
     damage = _Damage()
     window = _window()
     if window is None:
         return damage
-    nodes, parents, head, merging = window
+    nodes, parents, head, merging, base, on_base = window
     damage.merging = bool(merging)
     parents[_WORKTREE] = [head, *merging]
     damage.parents = parents
     inside = set(nodes) | {_WORKTREE}
     boundary = sorted({p for n in [*nodes, _WORKTREE] for p in parents[n] if p not in inside})
-    oids = _history_oids([*nodes, *[b for b in boundary if b not in nodes]])
+    seeds = [base] if base is not None else boundary
+    oids = _history_oids([*nodes, *[b for b in sorted({*boundary, *seeds}) if b not in nodes]])
 
     def changed(n):
         if not parents[n]:
@@ -390,7 +451,7 @@ def _entry_damage(final_text: str) -> _Damage:
         return any(oids[p] != oids[n] for p in parents[n])
 
     touched = [n for n in nodes if changed(n)]
-    texts = _history_texts([oids[n] for n in [*boundary, *touched, *parents[_WORKTREE]]]
+    texts = _history_texts([oids[n] for n in [*boundary, *seeds, *touched, *parents[_WORKTREE]]]
                            + [oids[p] for n in touched for p in parents[n]])
     worktree_changed = (any(oids[p] != oids[head] for p in parents[_WORKTREE])
                         or texts.get(oids[head]) != final_text)
@@ -412,28 +473,46 @@ def _entry_damage(final_text: str) -> _Damage:
             cache[key] = units
         return cache[key]
 
-    originals = Counter()
-    for b in boundary:
-        originals |= units_of(oids[b])
-    altered = Counter()
+    originals: set[str] = set()
+    held = Counter()  # how often the base holds an entry: its record, kept as it is
+    for s in seeds:
+        originals |= set(units_of(oids[s]))
+        held |= units_of(oids[s])
+    altered: set[str] = set()
     for n in [*touched, *([_WORKTREE] if worktree_changed else [])]:
-        inherited = Counter()
+        inherited: set[str] = set()
         for p in parents[n]:
-            inherited |= units_of(oids[p])
-        mine = units_of(_WORKTREE, final_text) if n == _WORKTREE else units_of(oids[n])
+            inherited |= set(units_of(oids[p]))
+        mine = set(units_of(_WORKTREE, final_text) if n == _WORKTREE else units_of(oids[n]))
         dropped = inherited - mine
+        added = mine - inherited
+        if n in on_base:
+            # The base changed its own record: what it dropped is no longer
+            # required, and what it wrote in its place is.
+            originals -= dropped
+            originals |= added
+            altered -= added
+            held |= units_of(oids[n])
+            continue
+        counts = units_of(_WORKTREE, final_text) if n == _WORKTREE else units_of(oids[n])
+        for u in mine & inherited:
+            if counts[u] > max(units_of(oids[p])[u] for p in parents[n]):
+                # A union merge after a squash merge writes an entry again.
+                damage.copied_at.setdefault(u, n)
         lost_heads = {_first_line(u) for u in dropped}
         for u in dropped:
             damage.lost_at.setdefault(u, n)
-        for u, k in (mine - inherited).items():
+        for u in added:
             if _first_line(u) in lost_heads:
-                altered[u] = max(altered[u], k)
+                altered.add(u)
                 damage.made_at.setdefault(u, n)
             else:
-                originals[u] = max(originals[u], mine[u])
+                originals.add(u)
     final = units_of(_WORKTREE, final_text)
-    damage.missing = originals - final
+    damage.missing = Counter({u: 1 for u in originals if not final[u]})
     damage.left = Counter({u: final[u] for u in altered if u not in originals and final[u]})
+    damage.extra = Counter({u: final[u] - max(1, held[u]) for u in damage.copied_at
+                            if final[u] > max(1, held[u])})
     return damage
 
 
@@ -456,6 +535,9 @@ def _damage_findings(damage: _Damage) -> list[str]:
     for u in sorted(damage.left, key=lambda u: damage.rank.get(u, 0)):
         seen.setdefault(_first_line(u), "has a damaged copy, made by "
                                         f"{where(damage.made_at.get(u))}, still in the file")
+    for u in sorted(damage.extra, key=lambda u: damage.rank.get(u, 0)):
+        seen.setdefault(_first_line(u), "is in the file more than once: "
+                                        f"{where(damage.copied_at.get(u))} wrote it again")
     out = []
     for header, what in list(seen.items())[:_FINDINGS_SHOWN]:
         m = _HEADER_RE.match(header)
@@ -476,12 +558,17 @@ def _repaired(text: str, damage: _Damage) -> str:
     for u in sorted(damage.missing.elements(), key=lambda u: damage.rank.get(u, 0)):
         restore.setdefault(_first_line(u), []).append(u)
     drop = Counter(damage.left)
+    again = Counter(damage.extra)
+    seen: Counter = Counter()
     out = []
     for raw in entries:
         u = _history_unit(raw)
+        seen[u] += 1
         if drop[u] > 0:
             drop[u] -= 1
             out.extend(damage.raw[m] for m in restore.pop(_first_line(u), []))
+        elif again[u] > 0 and seen[u] > 1:
+            again[u] -= 1  # the first copy stays where it stands
         else:
             out.append(raw)
     for units in restore.values():
@@ -493,8 +580,9 @@ _DAMAGE_REMEDY = (
     "\nHISTORY entries are never edited, and a merge must keep each one whole. Git's "
     "union merge works line by line: when both sides end with the same lines it keeps "
     "one copy, so the first side's last entry loses them. Run `python "
-    "scripts/check_history_sha.py --repair` to put every entry back as committed and "
-    "remove its damaged copy, then commit docs/HISTORY.md.")
+    "scripts/check_history_sha.py --repair` to put every entry back as committed, "
+    "remove its damaged copy and any second copy a merge wrote, then commit "
+    "docs/HISTORY.md.")
 
 
 def _print_findings(findings: list[str], counts: str) -> None:
@@ -521,9 +609,10 @@ def _repair(text: str, damage: _Damage) -> tuple[str, _Damage]:
     from _doc_common import safe_atomic_write
     safe_atomic_write(_HISTORY, fixed, root=_REPO, tmp_prefix=".HISTORY.")
     put, gone = sum(damage.missing.values()), sum(damage.left.values())
-    print(f"check-history-sha: --repair put back {put} committed entr{'y' if put == 1 else 'ies'} "
-          f"and removed {gone} damaged cop{'y' if gone == 1 else 'ies'}. Review "
-          "`git diff docs/HISTORY.md`, then commit it.")
+    twice = sum(damage.extra.values())
+    print(f"check-history-sha: --repair put back {put} committed entr{'y' if put == 1 else 'ies'}, "
+          f"removed {gone} damaged cop{'y' if gone == 1 else 'ies'} and {twice} second "
+          f"cop{'y' if twice == 1 else 'ies'}. Review `git diff docs/HISTORY.md`, then commit it.")
     return fixed, after
 
 

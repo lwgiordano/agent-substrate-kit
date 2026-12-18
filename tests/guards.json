@@ -6880,6 +6880,76 @@
         "tests/test_history_evidence_portability.py::test_no_usable_base_is_an_error_even_with_no_success_claim"
       ],
       "why": "CI with no base, or a base HEAD shares no history with, compares only the last 50 commits and exits 0"
+    },
+    {
+      "id": "history-second-copy-is-named",
+      "file": "scripts/check_history_sha.py",
+      "find": "    damage.extra = Counter({u: final[u] - max(1, held[u]) for u in damage.copied_at\n                            if final[u] > max(1, held[u])})\n",
+      "replace": "    damage.extra = Counter()\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_an_entry_a_merge_wrote_twice_is_named_and_can_be_put_right"
+      ],
+      "why": "an entry a union merge wrote twice stays in HISTORY and nothing says so"
+    },
+    {
+      "id": "history-repair-removes-a-second-copy",
+      "file": "scripts/check_history_sha.py",
+      "find": "        elif again[u] > 0 and seen[u] > 1:\n",
+      "replace": "        elif False:\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_an_entry_a_merge_wrote_twice_is_named_and_can_be_put_right"
+      ],
+      "why": "--repair leaves the second copy, so the remedy the check prints does not work"
+    },
+    {
+      "id": "history-base-is-read-at-its-newest-commit",
+      "file": "scripts/check_history_sha.py",
+      "find": "    seeds = [base] if base is not None else boundary\n",
+      "replace": "    seeds = boundary\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_a_branch_is_not_held_to_text_the_base_has_since_changed"
+      ],
+      "why": "a branch that merged the base fails for an entry the base itself changed after the fork"
+    },
+    {
+      "id": "history-base-commits-in-a-merge-are-the-bases-record",
+      "file": "scripts/check_history_sha.py",
+      "find": "        if n in on_base:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_a_branch_is_not_held_to_text_the_base_has_since_changed"
+      ],
+      "why": "merging the base fails while in progress for an entry the base itself changed"
+    },
+    {
+      "id": "history-default-branch-from-the-event",
+      "file": "scripts/check_history_sha.py",
+      "find": ", _event_default_branch()):\n",
+      "replace": "):\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_ci_finds_a_default_branch_that_is_not_called_main"
+      ],
+      "why": "every push in CI stops with exit 2 in a project whose default branch is not main or master"
+    },
+    {
+      "id": "history-unborn-head-has-nothing-to-lose",
+      "file": "scripts/check_history_sha.py",
+      "find": "        if _head_is_unborn():\n            return None\n",
+      "replace": "",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_a_branch_with_no_commit_yet_has_no_entry_to_lose"
+      ],
+      "why": "the first commit on an orphan branch is refused with exit 2"
+    },
+    {
+      "id": "append-refuses-a-damaged-history",
+      "file": "scripts/append_history.py",
+      "find": "    damaged = _damage_refusal(existing, root)\n",
+      "replace": "    damaged = None\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_nothing_is_appended_to_a_file_a_merge_damaged"
+      ],
+      "why": "an entry appended to a damaged file is recorded with the damaged copy, and --repair then breaks the memory chain"
     }
   ]
 }

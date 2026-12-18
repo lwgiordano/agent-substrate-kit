@@ -403,7 +403,7 @@ def test_a_union_merge_that_damages_an_entry_fails_and_repair_restores_it(tmp_pa
 
     result = run("check_history_sha.py", "--repair")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "put back 1 committed entry and removed 1 damaged copy" in result.stdout
+    assert "put back 1 committed entry, removed 1 damaged copy and 0 second copies" in result.stdout
     text = path.read_text(encoding="utf-8")
     assert entries["local"] in text and entries["side"] in text
     # A later commit may carry the repair: only the working file must be whole.
@@ -542,7 +542,8 @@ def test_entries_that_share_four_lines_in_a_row_still_fail_loudly(tmp_path):
     assert result.returncode == 1 and result.stderr.count("was lost or changed by commit") == 2
     result = run("check_history_sha.py", "--repair")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "put back 2 committed entries and removed 2 damaged copies" in result.stdout
+    assert ("put back 2 committed entries, removed 2 damaged copies and 0 second copies"
+            in result.stdout)
 
 
 @pytest.mark.parametrize("missing", ["no-base-in-ci", "unrelated-base"])
@@ -566,3 +567,164 @@ def test_no_usable_base_is_an_error_even_with_no_success_claim(tmp_path, missing
                             env=_clean_env(root, **extra))
     assert result.returncode == 2, result.stdout + result.stderr
     assert expected in result.stderr
+
+
+# --- v3.15.1: the review of the check itself -----------------------------------
+
+def _new_layout(sha, token, summary):
+    """An entry as append_history writes it now: it ends with its own Knowledge text."""
+    return (f"## 2099-01-01T00:00:00Z — {token} — {sha}\n**Summary:** {summary}\n"
+            "**Files:** docs/HISTORY.md\n**Intent:** an intent long enough\n"
+            f"**Outcome:** unverified\n**Knowledge:** what {summary} taught\n\n")
+
+
+def _squashed_and_used_again(tmp_path):
+    """Main squash-merges `feat`, so `feat`'s entry is on both sides with no shared
+    commit. `feat` is then used again and merges main: the union driver writes
+    that entry a second time. Every entry here is in the new layout."""
+    root, git, _, run = _record_repo(tmp_path)
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    path = root / "docs" / "HISTORY.md"
+    (root / ".gitattributes").write_text(_UNION, encoding="utf-8")
+    path.write_text("# HISTORY\n\n" + _new_layout(sha, "BASE", "the base"), encoding="utf-8")
+    assert git("add", ".gitattributes", "docs/HISTORY.md").returncode == 0
+    assert git("commit", "-qm", "base").returncode == 0
+    assert git("branch", "-M", "main").returncode == 0
+
+    def add(token):
+        path.write_text(path.read_text(encoding="utf-8")
+                        + _new_layout(sha, token, f"the {token.lower()} change"), encoding="utf-8")
+        assert git("commit", "-qam", f"{token} entry").returncode == 0
+
+    assert git("checkout", "-qb", "other").returncode == 0
+    add("OTHER")
+    assert git("checkout", "-q", "main").returncode == 0
+    add("MAIN")
+    assert git("checkout", "-qb", "feat").returncode == 0
+    add("FEAT")
+    assert git("checkout", "-q", "main").returncode == 0
+    assert git("merge", "-q", "--no-ff", "--no-edit", "other").returncode == 0
+    assert git("merge", "-q", "--squash", "feat").returncode == 0
+    assert git("commit", "-qm", "feat, squash-merged").returncode == 0
+    assert git("update-ref", "refs/remotes/origin/main", "main").returncode == 0
+    assert git("checkout", "-q", "feat").returncode == 0
+    assert git("merge", "-q", "--no-edit", "main").returncode == 0
+    return root, git, run, path
+
+
+@pytest.mark.parametrize("remedy", ["repair", "by hand"])
+def test_an_entry_a_merge_wrote_twice_is_named_and_can_be_put_right(tmp_path, remedy):
+    """The check used to require the second copy, because one commit held it
+    twice. A labelled duplicate fails the provenance check, so the merge left no
+    state that passed: keeping the copy failed there, removing it failed here."""
+    root, git, run, path = _squashed_and_used_again(tmp_path)
+    text = path.read_text(encoding="utf-8")
+    assert text.count("— FEAT — ") == 2, text  # what git produces
+    result = run("check_history_sha.py")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "is in the file more than once" in result.stderr and "wrote it again" in result.stderr
+    assert "--repair" in result.stderr
+    if remedy == "repair":
+        result = run("check_history_sha.py", "--repair")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "0 damaged copies and 1 second copy" in result.stdout
+    else:
+        kept, seen = [], set()
+        head, *entries = text.split("## ")
+        for entry in entries:
+            if entry.strip() not in seen:
+                seen.add(entry.strip())
+                kept.append(entry)
+        path.write_text("## ".join([head, *kept]), encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    assert text.count("— FEAT — ") == 1 and text.count("## 2099") == 4, text
+    assert git("commit", "-qam", "one copy of the entry").returncode == 0
+    result = run("check_history_sha.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("how", ["merge", "merge in progress"])
+def test_a_branch_is_not_held_to_text_the_base_has_since_changed(tmp_path, how):
+    """The base branch's record is its own. Here an entry lost its last line on
+    the base after `local` forked (damage that landed there, or a repair). The
+    check read the entry at the fork point as well as at the base's tip, wanted
+    both texts, and failed a branch that had only merged the base."""
+    root, git, run, path, entries = _forked_history(tmp_path)
+    fork = git("merge-base", "side", "local").stdout.strip()
+    assert git("checkout", "-qb", "main-line", fork).returncode == 0
+    whole = path.read_text(encoding="utf-8")
+    changed = whole.replace("**Outcome:** unverified\n", "", 1)
+    assert changed != whole
+    path.write_text(changed, encoding="utf-8")
+    assert git("commit", "-qam", "the base changes its own entry").returncode == 0
+    assert git("update-ref", "refs/remotes/origin/main", "HEAD").returncode == 0
+    assert git("checkout", "-q", "local").returncode == 0
+    flags = ["--no-edit"] if how == "merge" else ["--no-commit", "--no-ff"]
+    assert git("merge", "-q", *flags, "refs/remotes/origin/main").returncode == 0
+    merged = path.read_text(encoding="utf-8")
+    assert "what the base taught\n\n## " in merged or "what the base taught\n## " in merged, merged
+    assert entries["local"] in merged
+    result = run("check_history_sha.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    result = run("check_history_sha.py", "--repair")
+    assert result.returncode == 0 and path.read_text(encoding="utf-8") == merged, result.stdout
+
+
+@pytest.mark.parametrize("payload, code", [
+    ('{"repository": {"default_branch": "trunk"}}', 0),
+    ('{"repository": {"default_branch": "--upload-pack=x"}}', 2),
+    ('{"repository": {"default_branch": ["trunk"]}}', 2),
+    ('{"repository": {}}', 2),
+    ("not json", 2),
+])
+def test_ci_finds_a_default_branch_that_is_not_called_main(tmp_path, payload, code):
+    """A push run has no GITHUB_BASE_REF and actions/checkout sets no origin/HEAD,
+    so a project whose default branch is `trunk` had no base in CI and every push
+    stopped with exit 2. The event payload names the branch; a name from it is
+    held to the same rules as the other two."""
+    root, git, run, path, entries = _forked_history(tmp_path)
+    fork = git("merge-base", "side", "local").stdout.strip()
+    assert git("update-ref", "refs/remotes/origin/trunk", fork).returncode == 0
+    event = tmp_path / "event.json"
+    event.write_text(payload, encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(root / "scripts" / "check_history_sha.py")],
+                            cwd=root, capture_output=True, text=True, timeout=60,
+                            env=_clean_env(root, GITHUB_ACTIONS="true",
+                                           GITHUB_EVENT_PATH=str(event)))
+    assert result.returncode == code, result.stdout + result.stderr
+    if code:
+        assert "SUBSTRATE_HISTORY_BASE" in result.stderr
+
+
+def test_a_branch_with_no_commit_yet_has_no_entry_to_lose(tmp_path):
+    """An orphan branch, or a clone fetched before its first commit, has refs but
+    an unborn HEAD. That stopped the check with exit 2, and with it the branch's
+    first commit. A HEAD that names a commit Git cannot read is still an error."""
+    root, git, run, path, entries = _forked_history(tmp_path)
+    assert git("checkout", "-q", "--orphan", "fresh").returncode == 0
+    result = run("check_history_sha.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    (root / ".git" / "HEAD").write_text("0" * 39 + "1\n", encoding="utf-8")
+    result = run("check_history_sha.py")
+    assert result.returncode == 2 and "HEAD does not resolve" in result.stderr, result.stderr
+
+
+def test_nothing_is_appended_to_a_file_a_merge_damaged(tmp_path):
+    """An entry appended to a damaged file went into the memory chain together
+    with the damaged copy. `--repair` then took that copy out, and the chain
+    reported a record mismatch that nothing could clear."""
+    root, git, run, path, entries = _forked_history(tmp_path)
+    assert git("merge", "-q", "--no-edit", "side").returncode == 0
+    sha = git("rev-parse", "--short", "HEAD").stdout.strip()
+    damaged = path.read_text(encoding="utf-8")
+    result = run("append_history.py", *_hist_args(sha, "unverified"))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "nothing was recorded" in result.stderr and "--repair" in result.stderr
+    assert path.read_text(encoding="utf-8") == damaged
+    assert not _events_path(root).exists()
+    assert run("check_history_sha.py", "--repair").returncode == 0
+    assert git("commit", "-qam", "put the HISTORY entry back").returncode == 0
+    sha = git("rev-parse", "--short", "HEAD").stdout.strip()
+    result = run("append_history.py", *_hist_args(sha, "unverified"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert run("memory_log.py", "verify").returncode == 0

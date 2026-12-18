@@ -9,6 +9,7 @@ asserts:
   - scripts/session_handoff.py::(?<!\w-)
   - scripts/append_history.py::def _withheld_at_session_start
   - scripts/append_history.py::def _no_commit_yet
+  - scripts/append_history.py::def _damage_refusal
   - scripts/memory_log.py::def _no_commit_branch
 last_human_reviewed: 2026-12-18
 covers:

@@ -8,6 +8,11 @@ gates_added:
   - scripts/check_history_sha.py
   - tests/test_history_evidence_portability.py
   - tests/guards.json
+  - tests/test_history_evidence_portability.py::test_an_entry_a_merge_wrote_twice_is_named_and_can_be_put_right
+  - tests/test_history_evidence_portability.py::test_a_branch_is_not_held_to_text_the_base_has_since_changed
+  - tests/test_history_evidence_portability.py::test_ci_finds_a_default_branch_that_is_not_called_main
+  - tests/test_history_evidence_portability.py::test_a_branch_with_no_commit_yet_has_no_entry_to_lose
+  - tests/test_history_evidence_portability.py::test_nothing_is_appended_to_a_file_a_merge_damaged
 ---
 
 # A union merge damages HISTORY entries
@@ -53,6 +58,32 @@ two branches' entries merge whole unless four or more lines in a row are the
 same, which the gate catches. Tests in
 `tests/test_history_evidence_portability.py` merge real branches with the union
 driver and assert git's output; five guards in `tests/guards.json` are proven.
+
+## What a review of the gate found (2026-12-18)
+
+The gate was reviewed again before it merged, on main at v3.15.0, by running it
+in scratch repositories. It failed healthy histories in four ways, and its
+remedy could break the memory chain. Each is fixed and has a test.
+
+- A union merge after a squash merge writes an entry twice. The gate required
+  both copies because one commit held two, and a labelled duplicate fails the
+  provenance check, so no state passed. An entry is now required once, the
+  second copy is named, and `--repair` removes it.
+- The gate read the base's entries at every commit the branch had forked from
+  or merged, so an entry the base changed later was wanted in both texts. The
+  base is now read at its newest commit, and base commits a merge brings in
+  are the base's own record.
+- A push run in CI stopped with exit 2 where the default branch is not called
+  main or master. The event payload's default branch is now a candidate.
+- An unborn HEAD in a repository that has refs was exit 2. It has no committed
+  entry to lose.
+- `append_history` appended to a damaged file and recorded the damaged copy;
+  `--repair` then left the chain with a record nothing could match. It now
+  refuses until the file is whole.
+
+Left as documented limits: a merge made on the base branch itself is not
+compared, a lost entry returns at the end of the file, and a file with CRLF line
+endings is repaired with LF.
 
 ## Carry-forward rule
 

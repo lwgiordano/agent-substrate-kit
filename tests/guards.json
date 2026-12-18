@@ -7950,6 +7950,26 @@
         "tests/test_vault.py::test_a_shared_index_that_cannot_be_read_stops_use_and_forget_before_they_write"
       ],
       "why": "`forget --shared` asks the person and deletes with an index it never read"
+    },
+    {
+      "id": "suite-time-bound-stays-finite",
+      "file": "tests/conftest.py",
+      "find": "    return min(max(asked, 600), 7200)\n",
+      "replace": "    return asked\n",
+      "tests": [
+        "tests/test_doc_consistency.py::test_full_suite_watchdog_has_measured_runtime_margin"
+      ],
+      "why": "a host that names a bound of five seconds kills every run, and one that names a week leaves a hung run unbounded"
+    },
+    {
+      "id": "mac-job-names-a-suite-bound-that-fits-it",
+      "file": ".github/workflows/macos.yml",
+      "find": "          SUBSTRATE_SUITE_WATCHDOG_SECONDS: \"3000\"\n",
+      "replace": "          SUBSTRATE_SUITE_WATCHDOG_SECONDS: \"1800\"\n",
+      "tests": [
+        "tests/test_doc_consistency.py::test_the_mac_job_gives_the_suite_twice_its_measured_time"
+      ],
+      "why": "a Mac runner slower than usual is killed at 30 minutes with nothing failed"
     }
   ]
 }

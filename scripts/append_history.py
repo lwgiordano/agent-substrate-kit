@@ -139,7 +139,12 @@ def _damage_refusal(existing: str, root: Path) -> str | None:
 
     An entry appended to a file a merge has damaged is recorded in the memory
     chain together with the damaged copy. `--repair` then takes that copy out,
-    and the chain reports a record mismatch that nothing can clear."""
+    and the chain reports a record mismatch that nothing can clear.
+
+    Only damage that was found refuses. Where the comparison cannot be made (CI
+    with no base branch, a clone too shallow to hold the fork point) there is
+    nothing to report, and refusing there stopped every append in a scratch
+    repository under CI: the check itself says so when it next runs."""
     try:
         import check_history_sha as chs
     except Exception:  # pragma: no cover - stripped install
@@ -148,10 +153,8 @@ def _damage_refusal(existing: str, root: Path) -> str | None:
         return None  # that check reads the repository it sits in, and this is another
     try:
         damage = chs._entry_damage(existing)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        return ("the committed entries could not be compared with the file "
-                f"({type(exc).__name__}: {str(exc)[:160]}); `python scripts/check_history_sha.py` "
-                "says what to fix")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
     if not damage:
         return None
     return ("docs/HISTORY.md holds an entry a merge or an edit damaged ("

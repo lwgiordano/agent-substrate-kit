@@ -728,3 +728,130 @@ def test_nothing_is_appended_to_a_file_a_merge_damaged(tmp_path):
     result = run("append_history.py", *_hist_args(sha, "unverified"))
     assert result.returncode == 0, result.stdout + result.stderr
     assert run("memory_log.py", "verify").returncode == 0
+
+
+# --- v3.15.2: the second review of the check -----------------------------------
+
+def test_a_branch_whose_commit_is_gone_is_an_error_not_a_new_branch(tmp_path):
+    """`git show-ref --verify` ends with 1 for a ref that does not exist and with
+    another code for a ref whose commit object is gone. Both read as "no commit
+    yet", so a broken repository skipped the whole comparison."""
+    root, git, run, path, entries = _forked_history(tmp_path)
+    head = git("rev-parse", "HEAD").stdout.strip()
+    obj = root / ".git" / "objects" / head[:2] / head[2:]
+    assert obj.is_file()
+    obj.rename(tmp_path / "the-commit-object")
+    path.write_text("# HISTORY\n\n", encoding="utf-8")
+    result = run("check_history_sha.py")
+    assert result.returncode == 2, result.stdout + result.stderr
+
+
+def test_an_event_payload_nested_too_deep_is_one_more_unreadable_payload(tmp_path):
+    root, git, run, path, entries = _forked_history(tmp_path)
+    event = tmp_path / "event.json"
+    event.write_text("[" * 200000, encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(root / "scripts" / "check_history_sha.py")],
+                            cwd=root, capture_output=True, text=True, timeout=60,
+                            env=_clean_env(root, GITHUB_ACTIONS="true",
+                                           GITHUB_EVENT_PATH=str(event)))
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "Traceback" not in result.stderr and "SUBSTRATE_HISTORY_BASE" in result.stderr
+
+
+def test_a_fork_can_name_the_upstream_branch_as_its_base(tmp_path):
+    """In a fork, `origin/main` is the fork's own copy and can be behind. Upstream's
+    commits then counted as this branch's, and an entry upstream changed in its own
+    record failed here. SUBSTRATE_HISTORY_BASE may name another remote's branch;
+    the names CI supplies may not."""
+    root, git, run, path, entries = _forked_history(tmp_path)
+    fork = git("merge-base", "side", "local").stdout.strip()
+    assert git("update-ref", "refs/remotes/origin/main", fork).returncode == 0
+    assert git("checkout", "-qb", "upstream-line", fork).returncode == 0
+    whole = path.read_text(encoding="utf-8")
+    path.write_text(whole.replace("**Outcome:** unverified\n", "", 1), encoding="utf-8")
+    assert git("commit", "-qam", "upstream changes its own entry").returncode == 0
+    assert git("update-ref", "refs/remotes/upstream/main", "HEAD").returncode == 0
+    assert git("checkout", "-q", "local").returncode == 0
+    assert git("merge", "-q", "--no-edit", "refs/remotes/upstream/main").returncode == 0
+
+    def check(**extra):
+        return subprocess.run(
+            [sys.executable, "-I", str(root / "scripts" / "check_history_sha.py")],
+            cwd=root, capture_output=True, text=True, timeout=60, env=_clean_env(root, **extra))
+
+    assert check().returncode == 1  # against the fork's stale copy
+    result = check(SUBSTRATE_HISTORY_BASE="upstream/main")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert check(GITHUB_ACTIONS="true", GITHUB_BASE_REF="upstream/main").returncode != 0
+
+
+def test_an_unrelated_base_says_what_to_set(tmp_path):
+    root, git, run, path, entries = _forked_history(tmp_path)
+    assert git("checkout", "-q", "--orphan", "other").returncode == 0
+    assert git("commit", "-qm", "unrelated root").returncode == 0
+    assert git("update-ref", "refs/remotes/origin/main", "HEAD").returncode == 0
+    assert git("checkout", "-qf", "local").returncode == 0
+    result = run("check_history_sha.py")
+    assert result.returncode == 2 and "SUBSTRATE_HISTORY_BASE" in result.stderr, result.stderr
+
+
+def test_a_success_claim_on_a_branch_with_no_commit_is_judged_not_an_error(tmp_path):
+    """Reading what the branch has committed stopped the check with exit 2 where
+    the branch had committed nothing. Nothing committed means nothing imported:
+    the claim is new, and a new claim without proof is a finding."""
+    root, git, memory, run, path, text, sha = _imported(tmp_path)
+    assert git("checkout", "-q", "--orphan", "fresh").returncode == 0
+    result = run("check_history_sha.py")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "cannot read committed HISTORY" not in result.stderr
+
+
+def test_repair_keeps_the_copies_the_base_holds_where_they_stand(tmp_path):
+    """The base holds an entry twice, and that is its record. A merge that writes
+    a third copy is repaired by removing the last one: removing the second moved
+    an entry in a file nobody on this branch may edit."""
+    root, git, _, run = _record_repo(tmp_path)
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    path = root / "docs" / "HISTORY.md"
+    (root / ".gitattributes").write_text(_UNION, encoding="utf-8")
+    twice = _new_layout(sha, "TWICE", "the entry held twice")
+    path.write_text("# HISTORY\n\n" + _new_layout(sha, "BASE", "the base") + twice + twice,
+                    encoding="utf-8")
+    assert git("add", ".gitattributes", "docs/HISTORY.md").returncode == 0
+    assert git("commit", "-qm", "base").returncode == 0
+    assert git("branch", "-M", "main").returncode == 0
+    assert git("update-ref", "refs/remotes/origin/main", "main").returncode == 0
+    assert git("checkout", "-qb", "feat").returncode == 0
+    feat = _new_layout(sha, "FEAT", "the feat change")
+    path.write_text(path.read_text(encoding="utf-8") + feat, encoding="utf-8")
+    assert git("commit", "-qam", "FEAT entry").returncode == 0
+    path.write_text(path.read_text(encoding="utf-8") + twice, encoding="utf-8")
+    assert git("commit", "-qam", "a third copy").returncode == 0
+
+    def order():
+        return [line.split(" — ")[1] for line in path.read_text(encoding="utf-8").splitlines()
+                if line.startswith("## ")]
+
+    assert order() == ["BASE", "TWICE", "TWICE", "FEAT", "TWICE"]
+    assert run("check_history_sha.py").returncode == 1
+    result = run("check_history_sha.py", "--repair")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert order() == ["BASE", "TWICE", "TWICE", "FEAT"]
+
+
+def test_an_append_goes_ahead_where_the_comparison_cannot_be_made(tmp_path):
+    """Only damage that was found refuses an append. Under CI a scratch repository
+    has no base branch, the comparison stops with exit 2, and refusing on that
+    stopped every append there: two older tests failed in CI and nowhere else."""
+    root, git, run, path, entries = _forked_history(tmp_path)
+    sha = git("rev-parse", "--short", "HEAD").stdout.strip()
+    env = _clean_env(root, GITHUB_ACTIONS="true")
+    check = subprocess.run([sys.executable, "-I", str(root / "scripts" / "check_history_sha.py")],
+                           cwd=root, capture_output=True, text=True, timeout=60, env=env)
+    assert check.returncode == 2, check.stdout + check.stderr
+    result = subprocess.run(
+        [sys.executable, "-I", str(root / "scripts" / "append_history.py"),
+         *_hist_args(sha, "unverified")],
+        cwd=root, capture_output=True, text=True, timeout=60, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert path.read_text(encoding="utf-8").count("## ") == 3

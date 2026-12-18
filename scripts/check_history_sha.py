@@ -207,7 +207,7 @@ def _event_default_branch() -> str:
         if len(raw) > _EVENT_CAP:
             return ""
         name = json.loads(raw)["repository"]["default_branch"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return ""
     return name if isinstance(name, str) else ""
 
@@ -220,12 +220,18 @@ def _base_commit(git_try) -> tuple[str, str] | None:
     --no-verify passed as imported. An entry is imported only if the base branch
     already had it: the PR's base in Actions, else origin's default branch."""
     wanted = []
-    for name in (os.environ.get("SUBSTRATE_HISTORY_BASE", ""),
-                 os.environ.get("GITHUB_BASE_REF", ""), _event_default_branch()):
+    chosen = os.environ.get("SUBSTRATE_HISTORY_BASE", "")
+    for name in (chosen, os.environ.get("GITHUB_BASE_REF", ""), _event_default_branch()):
         name = name.strip()
         if name and re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", name) and ".." not in name \
                 and not name.startswith("-"):
             wanted.append(f"refs/remotes/origin/{name}")
+            if name == chosen.strip() and "/" in name:
+                # In a fork the base is another remote's branch: `upstream/main`.
+                # With origin's stale copy as the base, upstream's own commits
+                # counted as this branch's. Only the variable the person sets
+                # may name another remote.
+                wanted.append(f"refs/remotes/{name}")
     wanted += ["refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master"]
     for ref in wanted:
         tip = git_try("rev-parse", "--verify", "-q", f"{ref}^{{commit}}")
@@ -233,7 +239,9 @@ def _base_commit(git_try) -> tuple[str, str] | None:
             base = git_try("merge-base", "HEAD", tip.strip())
             if not base:
                 # Unknown is not "everything at HEAD is imported" (v3.10.5 audit).
-                raise ValueError(f"HEAD shares no history with {ref}")
+                raise ValueError(f"HEAD shares no history with {ref}; if this branch is "
+                                 "unrelated on purpose, set SUBSTRATE_HISTORY_BASE to its "
+                                 "own branch on the remote")
             return base.strip(), ref
     if os.environ.get("GITHUB_ACTIONS") == "true":
         raise ValueError("no base branch to compare HISTORY with in CI; "
@@ -252,6 +260,10 @@ def _committed_history_entries() -> tuple[Counter, Counter | None, str | None]:
     ancestor must not authorize an extra identical success entry.
     """
     git, git_try = _git, _git_try
+    if _git_try("rev-parse", "--verify", "-q", "HEAD^{commit}") is None and _head_is_unborn():
+        # Nothing is committed on this branch, so no claim in the file is an
+        # imported one. This used to stop the check with exit 2.
+        return Counter(), Counter(), None
     refs = [git("rev-parse", "--verify", "HEAD^{commit}").strip(), *_merge_heads()]
 
     def entries_at(commits):
@@ -379,7 +391,9 @@ def _head_is_unborn() -> bool:
     name = _git_try("symbolic-ref", "-q", "HEAD")
     if not name or not name.strip():
         return False
-    return _git_try("show-ref", "--verify", "-q", name.strip()) is None
+    # Exit 1 is "no such ref". A ref that names a commit object Git cannot find
+    # ends with another code, and that is a broken repository, not a new branch.
+    return _git_run("show-ref", "--verify", "-q", name.strip(), check=False).returncode == 1
 
 
 def _window():
@@ -558,7 +572,10 @@ def _repaired(text: str, damage: _Damage) -> str:
     for u in sorted(damage.missing.elements(), key=lambda u: damage.rank.get(u, 0)):
         restore.setdefault(_first_line(u), []).append(u)
     drop = Counter(damage.left)
-    again = Counter(damage.extra)
+    held = Counter(_history_unit(raw) for raw in entries)
+    # Where an entry is there too often, the copies that stay are the first ones:
+    # a merge writes its copy after the ones the file already held.
+    keep = {u: held[u] - n for u, n in damage.extra.items()}
     seen: Counter = Counter()
     out = []
     for raw in entries:
@@ -567,8 +584,8 @@ def _repaired(text: str, damage: _Damage) -> str:
         if drop[u] > 0:
             drop[u] -= 1
             out.extend(damage.raw[m] for m in restore.pop(_first_line(u), []))
-        elif again[u] > 0 and seen[u] > 1:
-            again[u] -= 1  # the first copy stays where it stands
+        elif u in keep and seen[u] > keep[u]:
+            continue
         else:
             out.append(raw)
     for units in restore.values():

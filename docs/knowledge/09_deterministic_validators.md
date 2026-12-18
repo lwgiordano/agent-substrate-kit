@@ -112,7 +112,8 @@ and a fresh clone have no chain.
 `append_history` writes `**Outcome:**` before `**Knowledge:**`, so an entry ends
 with its own text; older entries end with their label. It appends nothing to a
 file the check below finds damaged: an entry recorded in the chain beside a
-damaged copy breaks the chain once the copy is repaired.
+damaged copy breaks the chain once the copy is repaired. Where the comparison
+cannot be made it appends, and the check reports why when it runs.
 
 `check_history_sha.py` fails when the working file lacks an entry that the base
 branch has or that a commit on the branch added, holds a damaged copy (an entry
@@ -130,16 +131,20 @@ however often a commit holds it.
 
 In CI the base is `SUBSTRATE_HISTORY_BASE`, then the pull request's base, then
 the default branch the event payload names, then `origin/HEAD`, `main` and
-`master`. A checkout with no base at all compares the last 50 commits; no base
-in CI, or a base HEAD shares no history with, is exit 2. A branch with no commit
-yet has nothing to compare. The base is a local remote-tracking ref, so
+`master`. Each names a branch of `origin`; `SUBSTRATE_HISTORY_BASE` alone may
+name another remote's branch, such as `upstream/main` in a fork whose own
+`origin/main` is behind. A checkout with no base at all compares the last 50
+commits; no base in CI, or a base HEAD shares no history with, is exit 2. A
+branch with no commit yet has nothing to compare; a branch whose commit object
+is gone is an error. The base is a local remote-tracking ref, so
 rewriting that ref narrows the comparison in that checkout only; CI fetches the
 real one. More than 128 MiB of committed HISTORY to compare is exit 2. Entries
 are compared as `_doc_common.history_unit`, the unit the chain hashes, so a
 dropped blank separator is not damage. A later commit may repair an earlier one:
 only the working file must be whole. `--repair` puts each damaged copy's
-committed entries back in its place, removes a second copy, appends any other
-lost entry at the end, then runs the check. A lost blob object is an error
+committed entries back in its place, removes a second copy (the later one: the
+first copies stay where they stand), appends any other lost entry at the end,
+then runs the check. A lost blob object is an error
 (exit 2), which a blobless clone reports when it is offline.
 
 Not detected: a rebase that damages the replayed commit's own new entry, whose

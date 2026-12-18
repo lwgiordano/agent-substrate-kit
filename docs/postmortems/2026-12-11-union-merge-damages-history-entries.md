@@ -13,6 +13,10 @@ gates_added:
   - tests/test_history_evidence_portability.py::test_ci_finds_a_default_branch_that_is_not_called_main
   - tests/test_history_evidence_portability.py::test_a_branch_with_no_commit_yet_has_no_entry_to_lose
   - tests/test_history_evidence_portability.py::test_nothing_is_appended_to_a_file_a_merge_damaged
+  - tests/test_history_evidence_portability.py::test_an_append_goes_ahead_where_the_comparison_cannot_be_made
+  - tests/test_history_evidence_portability.py::test_a_branch_whose_commit_is_gone_is_an_error_not_a_new_branch
+  - tests/test_history_evidence_portability.py::test_a_fork_can_name_the_upstream_branch_as_its_base
+  - tests/test_history_evidence_portability.py::test_repair_keeps_the_copies_the_base_holds_where_they_stand
 ---
 
 # A union merge damages HISTORY entries
@@ -80,6 +84,14 @@ remedy could break the memory chain. Each is fixed and has a test.
 - `append_history` appended to a damaged file and recorded the damaged copy;
   `--repair` then left the chain with a record nothing could match. It now
   refuses until the file is whole.
+
+A second review, of those fixes, found no state without a way out and six
+smaller faults, fixed before the merge: the refusal to append also fired where
+the comparison could not be made, which failed two older tests under CI only;
+a branch whose commit object is gone read as a new branch; a deeply nested
+event payload ended in a traceback; a fork could not name upstream as its base;
+a success claim on a branch with no commit stopped the check; and `--repair`
+removed the base's own second copy of an entry and kept the one a merge wrote.
 
 Left as documented limits: a merge made on the base branch itself is not
 compared, a lost entry returns at the end of the file, and a file with CRLF line

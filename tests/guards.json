@@ -6894,7 +6894,7 @@
     {
       "id": "history-repair-removes-a-second-copy",
       "file": "scripts/check_history_sha.py",
-      "find": "        elif again[u] > 0 and seen[u] > 1:\n",
+      "find": "        elif u in keep and seen[u] > keep[u]:\n",
       "replace": "        elif False:\n",
       "tests": [
         "tests/test_history_evidence_portability.py::test_an_entry_a_merge_wrote_twice_is_named_and_can_be_put_right"
@@ -6970,6 +6970,76 @@
         "tests/test_hook_scripts.py::test_sandbox_detect_answers_whatever_a_policy_key_holds"
       ],
       "why": "a number or an object in allowed_domains or deny_read reaches the code that reads them as strings"
+    },
+    {
+      "id": "append-refuses-only-damage-it-found",
+      "file": "scripts/append_history.py",
+      "find": "    except (OSError, ValueError, subprocess.SubprocessError):\n        return None\n    if not damage:\n",
+      "replace": "    except (OSError, ValueError, subprocess.SubprocessError):\n        return \"the committed entries could not be compared with the file\"\n    if not damage:\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_an_append_goes_ahead_where_the_comparison_cannot_be_made"
+      ],
+      "why": "every append in a scratch repository under CI is refused, because there is no base to compare with"
+    },
+    {
+      "id": "history-unborn-is-a-missing-ref-only",
+      "file": "scripts/check_history_sha.py",
+      "find": "    return _git_run(\"show-ref\", \"--verify\", \"-q\", name.strip(), check=False).returncode == 1\n",
+      "replace": "    return _git_run(\"show-ref\", \"--verify\", \"-q\", name.strip(), check=False).returncode != 0\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_a_branch_whose_commit_is_gone_is_an_error_not_a_new_branch"
+      ],
+      "why": "a branch whose commit object is gone reads as a new branch, and the comparison is skipped"
+    },
+    {
+      "id": "history-payload-too-deep-is-unreadable",
+      "file": "scripts/check_history_sha.py",
+      "find": "    except (OSError, ValueError, KeyError, TypeError, RecursionError):\n",
+      "replace": "    except (OSError, ValueError, KeyError, TypeError):\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_an_event_payload_nested_too_deep_is_one_more_unreadable_payload"
+      ],
+      "why": "a deeply nested event payload ends the check with a traceback"
+    },
+    {
+      "id": "history-base-may-be-another-remote",
+      "file": "scripts/check_history_sha.py",
+      "find": "                wanted.append(f\"refs/remotes/{name}\")\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_a_fork_can_name_the_upstream_branch_as_its_base"
+      ],
+      "why": "a fork has no way to name upstream as its base, so upstream's own commits count as the branch's"
+    },
+    {
+      "id": "history-only-the-operator-names-another-remote",
+      "file": "scripts/check_history_sha.py",
+      "find": "            if name == chosen.strip() and \"/\" in name:\n",
+      "replace": "            if \"/\" in name:\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_a_fork_can_name_the_upstream_branch_as_its_base"
+      ],
+      "why": "a name CI supplies can point the comparison at any remote's branch"
+    },
+    {
+      "id": "history-unborn-claims-are-judged",
+      "file": "scripts/check_history_sha.py",
+      "find": "        return Counter(), Counter(), None\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_a_success_claim_on_a_branch_with_no_commit_is_judged_not_an_error"
+      ],
+      "why": "a success claim on a branch with no commit stops the check with exit 2 where it should be judged"
+    },
+    {
+      "id": "history-repair-keeps-the-first-copies",
+      "file": "scripts/check_history_sha.py",
+      "find": "        elif u in keep and seen[u] > keep[u]:\n",
+      "replace": "        elif u in keep and seen[u] == 2:\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_repair_keeps_the_copies_the_base_holds_where_they_stand"
+      ],
+      "why": "--repair removes the base's second copy of an entry and keeps the one a merge wrote"
     }
   ]
 }

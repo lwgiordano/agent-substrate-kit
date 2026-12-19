@@ -119,8 +119,13 @@ def effective(root: Path, home: Path | None = None) -> dict:
     retry_closed = first("allowUnsandboxedCommands") is False
     # Excluded commands run outside the sandbox, and the lists add up across files.
     excluded = any(sb.get("excludedCommands") for sb in blocks)
-    strict = enabled and retry_closed and not excluded
-    open_by = "" if strict or not enabled else ("excluded" if retry_closed else "retry")
+    # Without it Claude Code starts with no sandbox at all where the machine
+    # cannot run one. The strict writer sets it; a reader that did not ask for
+    # it called settings strict that the writer would not have written.
+    fail_closed = first("failIfUnavailable") is True
+    strict = enabled and retry_closed and not excluded and fail_closed
+    open_by = ("" if strict or not enabled else "retry" if not retry_closed
+               else "excluded" if excluded else "unavailable")
     # The read-deny lists add up across the files too.
     deny_read = []
     for at, sb in enumerate(blocks):
@@ -693,6 +698,21 @@ def merge(existing: dict, block: dict) -> dict:
     return out
 
 
+# Why settings that switch the sandbox on are still not strict, by what
+# `effective` reports as open: (for --check, after a write).
+_NOT_STRICT = {
+    "retry": ("the unsandboxed retry is open",
+              "the unsandboxed retry is still open in a settings file"),
+    "excluded": ("`excludedCommands` lets some commands run outside it",
+                 "an `excludedCommands` entry in a settings file lets some commands run "
+                 "outside it; remove the entry"),
+    "unavailable": ("`failIfUnavailable` is not true, so Claude Code starts without a "
+                    "sandbox where the machine cannot run one",
+                    "`failIfUnavailable` is not true in the settings that apply, so Claude "
+                    "Code starts without a sandbox where the machine cannot run one"),
+}
+
+
 def _is_strict_profile(root: Path) -> bool:
     raw = safe_read_text(root / ".substrate" / "config", root, max_bytes=1 << 20) or ""
     return substrate_profile(raw) == "strict"
@@ -765,12 +785,17 @@ def main(argv: list[str] | None = None) -> int:
         for entry in weak:
             print(f"host sandbox: weak entry, {entry}")
         if strict and not now["strict"]:
-            what = ("`excludedCommands` lets some commands run outside it"
-                    if now["open"] == "excluded" else "the unsandboxed retry is open")
+            what = _NOT_STRICT[now["open"]][0]
             print(f"host sandbox: on, but {what} and strict was asked for. "
                   "./manage.sh enable host-sandbox --plan")
             return 1
-        print("host sandbox: on" + (" (strict: no unsandboxed retry)" if now["strict"] else ""))
+        print("host sandbox: on" + (" (strict: no unsandboxed retry, and no start without "
+                                    "a sandbox)" if now["strict"] else ""))
+        # What this command can see, said once: the settings files and the
+        # machine's tools. Neither shows that a session now running is inside
+        # the sandbox; only that session's own behaviour does.
+        print("host sandbox: note: this reads the settings files and looks for the sandbox "
+              "tool. It does not show that a running session is sandboxed.")
         found = sandbox_detect.secret_env_files(root)
         unnamed, odd = unnamed_env_files(root, now["deny_read"], found)
         if unnamed or odd:
@@ -865,9 +890,7 @@ def _report(root: Path, strict: bool, wrote: bool) -> int:
               file=sys.stderr)
         return 1
     if strict and not now["strict"]:
-        what = ("an `excludedCommands` entry in a settings file lets some commands run "
-                "outside it; remove the entry" if now["open"] == "excluded"
-                else "the unsandboxed retry is still open in a settings file")
+        what = _NOT_STRICT[now["open"]][1]
         print(f"host sandbox: {holds} and the sandbox is on, but it is not strict: {what}. "
               "./manage.sh enable host-sandbox --check --strict", file=sys.stderr)
         return 1

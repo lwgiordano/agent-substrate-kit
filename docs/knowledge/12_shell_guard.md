@@ -13,7 +13,7 @@ asserts:
   - scripts/command_policy.py::def _walk_gives_secret_to_reader(cmd: str, cwd: str) -> bool | None:
   - scripts/command_policy.py::def _loop_reads_walk(cmd: str, start: int, end: int) -> bool:
   - scripts/command_policy.py::def _shell_built_variants(cmd: str) -> list:
-last_human_reviewed: 2026-12-18
+last_human_reviewed: 2026-12-19
 covers:
   - scripts/check_exfil_guard.py
   - scripts/command_policy.py

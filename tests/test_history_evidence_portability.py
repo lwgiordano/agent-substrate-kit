@@ -275,6 +275,11 @@ def test_without_a_chain_a_new_claim_is_named_for_review_not_imported(tmp_path, 
                             env=_clean_env(root, **extra))
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1 imported-unverified" in result.stdout and "1 new-unverified" in result.stdout
+    # v3.15.4: both entries carry a label. Counted at the end of the loop, the
+    # ones that leave it early (imported, or new and awaiting review) were left
+    # out: this run reported "0 outcome-labelled", and the kit's own history
+    # reported 6 of its 32.
+    assert "2 outcome-labelled" in result.stdout, result.stdout
     marker = "::warning title=Unverified shipped-green::" if actions else "WARNING"
     assert marker in result.stdout and "not on refs/remotes/origin/main" in result.stdout
 

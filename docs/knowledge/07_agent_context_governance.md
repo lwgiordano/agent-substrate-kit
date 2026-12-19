@@ -1,6 +1,6 @@
 ---
 purpose: Agent context inventory, harness scanning, budgets, and doc drift.
-last_human_reviewed: 2026-12-18
+last_human_reviewed: 2026-12-19
 asserts:
   - scripts/_doc_common.py::def knowledge_prose_bytes
   - scripts/check_doc_drift.py::def _worktree_stale
@@ -151,7 +151,9 @@ never a gate input. A claim-shaped line that does not match the entry grammar is
 listed with its line number and is not counted, and "no open claims" is then
 qualified as "in the parsed grammar" — a consumer's off-grammar claims once read
 as none open. `--digest [--n N]` prints the bus size, open claims, and the last
-N entries capped at 300 characters, so agents need not read the whole file.
+N entries capped at 300 characters, so agents need not read the whole file. It
+notes when the newest RELEASE entry is not the checkout's VERSION: HISTORY is
+the release record.
 Bus text is agent-written, so every line the reader prints shows control, bidi,
 tag, lone-surrogate and invisible characters as `?`.
 `bootstrap.sh` seeds a consumer bus from `templates/AGENT_BUS.md.template` (never

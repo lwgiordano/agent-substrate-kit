@@ -49,16 +49,95 @@ def _settings():
 def _hooks_wired(cfg):
     if not cfg: return False
     hooks=cfg.get('hooks',{})
+    if not isinstance(hooks, dict): return False
     return all(k in hooks for k in ('PreToolUse','PreCompact','SessionStart','PostToolUse'))
+# Each hook the kit installs for Claude Code: the event it runs on, the tools
+# its matcher has to cover (none: the event has no matcher) and its script.
+# A script's name somewhere in the file is not a binding: the edit-presence
+# hook runs before a write AND after it, and one without the other read as
+# wired (v3.15.4).
+HOOK_BINDINGS = (
+    ('PreToolUse', ('Bash',), 'check_exfil_guard.py', ''),
+    ('PreToolUse', ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'), 'edit_presence.py', 'before'),
+    ('PostToolUse', ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'), 'edit_presence.py', 'after'),
+    ('PostToolUse', ('Edit', 'Write', 'MultiEdit'), 'lint_on_write.py', ''),
+    ('PostToolUse', ('TodoWrite',), 'todo_state_hook.py', ''),
+    ('PreCompact', (), 'session_handoff.py', 'capture'),
+    ('SessionStart', (), 'session_handoff.py', 'restore'),
+)
+_HOOK_RUNNERS = {'python', 'python3', 'py', 'bash', 'sh'}
+_ENV_WORD = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=.*', re.S)
+def _matcher_covers(matcher, tool):
+    """Claude Code reads a matcher as a pattern over the tool's name, so `.*` and
+    `(Edit|Write)` cover Edit as `Edit|Write` does. None, '' and `*` cover all."""
+    if matcher is None or matcher in ('', '*'): return True
+    if not isinstance(matcher, str) or len(matcher) > 512: return False
+    try:
+        if re.fullmatch(matcher, tool): return True
+    except re.error:
+        pass
+    return tool in {m.strip() for m in matcher.split('|')}
+def _hook_runs(command, script, arg):
+    """'yes' when the command runs scripts/<script>: after any NAME=value
+    words, an interpreter and its flags (or nothing), the script's path is the
+    next word, followed by `arg` where the hook takes one. 'named' when the
+    path only appears somewhere in the text (after an `echo`, in a comment,
+    behind another command): that may never run it. 'no' when it is not there."""
+    if not isinstance(command, str): return 'no'
+    text = command.replace('\\', '/')          # a Windows path names the same file
+    path = 'scripts/' + script
+    try:
+        import shlex
+        words = shlex.split(text)
+    except ValueError:
+        words = []
+    i = 0
+    while i < len(words) and _ENV_WORD.fullmatch(words[i]): i += 1
+    if i < len(words) and os.path.basename(words[i]).split('.')[0].rstrip('0123456789') in _HOOK_RUNNERS:
+        i += 1
+        while i < len(words) and words[i].startswith('-'): i += 1
+    if i < len(words) and (words[i] == path or words[i].endswith('/' + path)):
+        if not arg or (i + 1 < len(words) and words[i + 1] == arg): return 'yes'
+        return 'no'                                 # the right script on the wrong errand
+    return 'named' if path in text else 'no'
+def _binding_missing(hooks, event, tools, script, arg=''):
+    """Why this binding is not in `hooks`, or '' when it is: a group under
+    `event` whose matcher covers every tool and whose command runs the script.
+    A command that names the script in another shape is not counted: the
+    doctor can vouch for the wiring the kit writes, not for one it cannot read."""
+    label = f'{script} on {event}' + (f' for {"|".join(tools)}' if tools else '')
+    groups = hooks.get(event) if isinstance(hooks, dict) else None
+    named = False
+    for g in groups if isinstance(groups, list) else []:
+        if not isinstance(g, dict): continue
+        if not all(_matcher_covers(g.get('matcher', ''), tool) for tool in tools): continue
+        for h in (g.get('hooks') if isinstance(g.get('hooks'), list) else []):
+            if not isinstance(h, dict) or h.get('type', 'command') != 'command': continue
+            runs = _hook_runs(h.get('command'), script, arg)
+            if runs == 'yes': return ''
+            named = named or runs == 'named'
+    if named:
+        return (f'hook not wired: {label}: a command names the script but does not run it as '
+                f'its program (the kit writes: python3 "$CLAUDE_PROJECT_DIR/scripts/{script}"'
+                + (f' {arg}' if arg else '') + ')')
+    return f'hook not wired: {label}'
 def _hook_findings(cfg):
     """Returns (blocks, warns) for hook security posture."""
     b=[]; w=[]
     if not cfg: return (['settings.json unreadable'], [])
-    hooks=cfg.get('hooks',{}); flat=json.dumps(hooks)
-    for script in ('session_handoff.py','todo_state_hook.py','lint_on_write.py','check_exfil_guard.py','edit_presence.py'):
-        if script not in flat: b.append(f'hook not wired: {script}')
+    hooks=cfg.get('hooks',{})
+    if not isinstance(hooks, dict): hooks={}      # a file of the wrong shape wires nothing
+    flat=json.dumps(hooks)
+    if cfg.get('disableAllHooks') is True:
+        b.append('hooks are switched off (disableAllHooks is true): none of the kit\'s hooks runs')
+    for event, tools, script, arg in HOOK_BINDINGS:
+        missing = _binding_missing(hooks, event, tools, script, arg)
+        if missing: b.append(missing)
     if '$CLAUDE_PROJECT_DIR' not in flat: w.append('hooks should use absolute paths ($CLAUDE_PROJECT_DIR)')
-    missing_timeout=[h.get('command','?') for ms in hooks.values() for m in ms for h in m.get('hooks',[]) if 'timeout' not in h]
+    missing_timeout=[h.get('command','?') for ms in hooks.values() if isinstance(ms, list)
+                     for m in ms if isinstance(m, dict)
+                     for h in (m.get('hooks') if isinstance(m.get('hooks'), list) else [])
+                     if isinstance(h, dict) and 'timeout' not in h]
     if missing_timeout: w.append(f'{len(missing_timeout)} hook(s) missing explicit timeout')
     deny=cfg.get('permissions',{}).get('deny',[])
     if not isinstance(deny, list): deny=[]
@@ -347,6 +426,9 @@ def _host_sandbox_row():
         reason = ('on, strict: no unsandboxed retry' if now['strict']
                   else 'on; `excludedCommands` lets some commands run outside it'
                   if now.get('open') == 'excluded'
+                  else 'on; `failIfUnavailable` is not true, so Claude Code starts without a '
+                       'sandbox where the machine cannot run one (--strict sets it)'
+                  if now.get('open') == 'unavailable'
                   else 'on; the unsandboxed retry still asks first (close it with --strict)')
         if weak:
             reason += (f'; {len(weak)} entr{"y" if len(weak) == 1 else "ies"} wider than the kit would '

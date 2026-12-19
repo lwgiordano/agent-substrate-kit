@@ -129,7 +129,8 @@ def _sandbox_required(root: Path) -> bool:
 
 def _claude_strict_sandbox(root: Path) -> bool:
     """True iff Claude's native sandbox is CONFIGURED to contain every Bash command:
-    sandbox.enabled=true AND allowUnsandboxedCommands=false (strict mode). Honest
+    sandbox.enabled=true AND allowUnsandboxedCommands=false AND
+    failIfUnavailable=true (strict mode, the three keys the writer sets). Honest
     detection of the host's enforcement CONFIG (the PreToolUse hook cannot read the
     runtime sandbox state — Claude exposes no sandbox field/env var to hooks).
 
@@ -191,7 +192,11 @@ def _claude_strict_sandbox(root: Path) -> bool:
     # A `false` in the user's own settings holds over a project's `true`.
     if user.get("enabled") is False:
         return False
-    return _first("enabled") is True and _first("allowUnsandboxedCommands") is False
+    # `failIfUnavailable` too: without it Claude Code starts with no sandbox
+    # where the machine cannot run one, and the two keys above would still read
+    # as "every command is contained".
+    return (_first("enabled") is True and _first("allowUnsandboxedCommands") is False
+            and _first("failIfUnavailable") is True)
 
 
 def _hook_host() -> str:

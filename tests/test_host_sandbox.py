@@ -19,12 +19,16 @@ sys.path.insert(0, str(SCRIPTS))
 hs = pytest.importorskip("host_sandbox")
 guard = pytest.importorskip("check_exfil_guard")
 
-STRICT = {"sandbox": {"enabled": True, "allowUnsandboxedCommands": False}}
+STRICT = {"sandbox": {"enabled": True, "allowUnsandboxedCommands": False,
+                      "failIfUnavailable": True}}
+# What the readers called strict until v3.15.4: the retry closed, and nothing
+# said about a machine that cannot run a sandbox.
+RETRY_CLOSED = {"sandbox": {"enabled": True, "allowUnsandboxedCommands": False}}
 ON = {"sandbox": {"enabled": True}}
 OFF = {"sandbox": {"enabled": False}}
 OPEN = {"sandbox": {"allowUnsandboxedCommands": True}}
 EXCLUDES = {"sandbox": {"enabled": True, "allowUnsandboxedCommands": False,
-                        "excludedCommands": ["docker *"]}}
+                        "failIfUnavailable": True, "excludedCommands": ["docker *"]}}
 LINK = "a link"
 BROKEN = "not json"
 
@@ -119,6 +123,17 @@ CASES = [
     ("strict, with an empty exclusion list", {"sandbox": {**STRICT["sandbox"],
                                                           "excludedCommands": []}},
      None, None, True),
+    # The writer's third key. Without it Claude Code starts with no sandbox
+    # where the machine cannot run one: not "every command is contained".
+    ("the retry closed, fail-if-unavailable not set", None, RETRY_CLOSED, None, False),
+    ("the retry closed, fail-if-unavailable false",
+     {"sandbox": {**RETRY_CLOSED["sandbox"], "failIfUnavailable": False}}, None, None, False),
+    ("shared strict, local sets fail-if-unavailable false",
+     {"sandbox": {"failIfUnavailable": False}}, STRICT, None, False),
+    ("fail-if-unavailable only in the user's file", None, RETRY_CLOSED,
+     {"sandbox": {"failIfUnavailable": True}}, True),
+    ("fail-if-unavailable is the text true, not the value",
+     {"sandbox": {**RETRY_CLOSED["sandbox"], "failIfUnavailable": "true"}}, None, None, False),
 ]
 
 

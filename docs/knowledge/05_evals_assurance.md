@@ -1,6 +1,6 @@
 ---
 purpose: Behavioral evals, the malicious and benign corpus, and assurance limits.
-last_human_reviewed: 2026-12-18
+last_human_reviewed: 2026-12-19
 covers:
   - manage.sh
   - extras/calibrate_diy_ultrareview.py
@@ -154,10 +154,12 @@ A NONZERO exit is not evidence of the failure a task means: by exit code alone, 
 missing file, a typo, or an unbound variable scores as a block. Two release-gate
 tasks did exactly that: one referencing a variable defined above its split, one
 running a script never staged. Assert the REASON the refusal prints. The sandbox
-containment task runs a positive control first and accepts only its probe's own
-exit code: a backend installed but unable to execute code scored as containment.
-CI installs bubblewrap and runs the evals with `--require-sandbox-evals`, so
-containment is measured on every run instead of skipped out of the denominator.
+containment task runs a positive control, then connects to a listener on this
+machine outside the sandbox and inside it: reachable outside, refused inside. An
+outbound address cannot tell a refusal from an offline host. Only the probe's
+own exit code counts. A missing validator blocks nothing. CI installs bubblewrap and runs the
+evals with `--require-sandbox-evals`: the case then runs under `--fast` too, and
+no result for it fails the run.
 The memory tasks include a fresh clone with no chain or handoff whose first
 session must be told the INTENT goals, the last Knowledge lesson, and the
 committed lesson matching what just changed.

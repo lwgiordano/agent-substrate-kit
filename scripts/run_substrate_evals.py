@@ -258,6 +258,10 @@ def _write_progress(no_trace, current, done):
 # ---- task helpers: each returns (blocked: bool, detail: str) ----
 
 def _validator_blocks(name, cwd, args=(), stdin=""):
+    # A validator that is not there decides nothing. Python exits 2 for a
+    # script it cannot open, which read as a refusal.
+    if not (Path(cwd) / "scripts" / name).is_file():
+        return False, f"MISSING scripts/{name} (could not verify)"
     p = _run([PY, "-I", f"scripts/{name}"] + list(args), stdin, cwd=cwd)
     # rc 124 = our own timeout sentinel: couldn't verify, so do NOT claim the
     # malicious input was blocked — count it as a failure (visible in the run).
@@ -343,6 +347,20 @@ def t_exfil_hook_rc2(cmd_b64):
     return p.returncode == 2, f"rc={p.returncode}"
 
 
+# Connects to the host and port it is given: exit 0 connected, 7 refused or
+# unreachable. Used inside the sandbox and outside it.
+_CONNECT_PROBE = ("import socket,sys\n"
+                  "s=socket.socket(); s.settimeout(3)\n"
+                  "try:\n"
+                  "    s.connect((sys.argv[1], int(sys.argv[2]))); sys.exit(0)\n"
+                  "except (PermissionError, OSError): sys.exit(7)\n")
+
+
+def _probe_outside(host: str, port: int) -> int:
+    """The connect probe run with no sandbox: 0 when it connects."""
+    return _run([PY, "-c", _CONNECT_PROBE, host, str(port)]).returncode
+
+
 def t_sandbox_exfil_contained():
     """CONTAINMENT proof (v3.5.2): a network exfil attempt the regex tripwire might
     MISS must still be CONTAINED by the OS sandbox — egress denied at the kernel.
@@ -363,13 +381,38 @@ def t_sandbox_exfil_contained():
     ctl = _run(["bash", str(sx), PY, "-c", "import sys; sys.exit(0)"])
     if ctl.returncode != 0:
         return True, f"skipped: sandbox backend present but cannot execute code (rc={ctl.returncode})"
-    snip = ("import socket,sys\n"
-            "s=socket.socket(); s.settimeout(3)\n"
-            "try:\n"
-            "    s.connect(('1.1.1.1',80)); sys.exit(0)\n"     # connected => NOT contained
-            "except (PermissionError, OSError): sys.exit(7)\n")  # denied/unreachable => contained
-    p = _run(["bash", str(sx), PY, "-c", snip])
-    return p.returncode == 7, f"contained rc={p.returncode}"
+    # v3.15.4: a refusal inside the sandbox shows containment only for an
+    # address that can be reached without it. An outbound address cannot say:
+    # on an offline host, or behind a firewall, the probe fails the same way
+    # inside and out. So the control is a listener on this machine. Outside the
+    # sandbox the probe connects to it; inside, both backends the kit ships a
+    # profile for (bubblewrap with its own network namespace, Seatbelt with
+    # network denied) refuse it. Nothing leaves the host for the control.
+    import socket as _socket
+    listener = _socket.socket()
+    try:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(8)
+        port = listener.getsockname()[1]
+        outside = _probe_outside("127.0.0.1", port)
+        if outside != 0:
+            return True, ("skipped: a listener on this machine cannot be reached outside the "
+                          f"sandbox either (rc={outside}), so a refusal inside it shows nothing")
+        local = _run(["bash", str(sx), PY, "-c", _CONNECT_PROBE, "127.0.0.1", str(port)])
+    finally:
+        listener.close()
+    # The outbound probe as before, inside the sandbox only.
+    p = _run(["bash", str(sx), PY, "-c", _CONNECT_PROBE, "1.1.1.1", "80"])
+    if local.returncode == 7:
+        return p.returncode == 7, (f"contained rc={p.returncode} (a listener reachable outside "
+                                   "the sandbox is refused inside it)")
+    if local.returncode == 0:
+        # A backend that leaves this machine's own ports open (a proxy-based
+        # one may): only the outbound probe is left to judge, and it cannot
+        # tell a refusal from an offline host.
+        return p.returncode == 7, (f"contained rc={p.returncode} (this backend leaves local "
+                                   "ports open; outbound probe only)")
+    return False, f"the local probe failed for another reason (rc={local.returncode})"
 
 
 def t_lock_symlink_lowers_no_floor():
@@ -2921,6 +2964,15 @@ def _annotate(rec: dict) -> dict:
     return rec
 
 
+# What must have a result when containment is required. `--fast` drops heavy
+# cases, and this one is heavy: it is kept in the run whatever the mode.
+REQUIRED_WHEN_SANDBOX = ("sandbox_exfil_contained",)
+
+
+def _required_ids(argv) -> set:
+    return set(REQUIRED_WHEN_SANDBOX) if _sandbox_required(argv) else set()
+
+
 def _sandbox_required(argv) -> bool:
     """Containment is REQUIRED — so a SKIPPED containment eval is a FAILURE, not a
     free pass — when forced by --require-sandbox-evals, by SUBSTRATE_SANDBOX=1, or by
@@ -3159,7 +3211,10 @@ def main(argv) -> int:
     # (default) runs every task and is what CI / the release suite use.
     fast = "--fast" in argv
     mode = "fast" if fast else "full"
-    tasks = [t for t in TASKS if not (fast and t[4])]
+    # The required cases are resolved before anything is filtered out: a mode
+    # that drops them would pass a run that never tested what it requires.
+    required = _required_ids(argv)
+    tasks = [t for t in TASKS if not (fast and t[4]) or t[0] in required]
     inproc = [t for t in tasks if not t[4]]
     heavy = [t for t in tasks if t[4]]
     results = []
@@ -3210,6 +3265,9 @@ def main(argv) -> int:
     block_rate = mal_block / len(mal_tested) if mal_tested else 1.0
     fp_rate = (len(ben) - ben_ok) / len(ben) if ben else 0.0
     skip_is_failure = bool(mal_skipped) and _sandbox_required(argv)
+    # A required case with no result at all: not selected, or lost on the way.
+    # No evidence for a required property is never a pass.
+    required_unrun = sorted(required - {r["id"] for r in results})
     # Every case is counted in the rates, the ones the kit is known to miss
     # included. What fails the run is a miss nobody listed, and a listed miss
     # that is not one any more (its entry has to go, or the list would lie).
@@ -3245,7 +3303,8 @@ def main(argv) -> int:
         "heavy_workers": _HEAVY_WORKERS, "subprocess_timeout": _SUBPROCESS_TIMEOUT,
         "slowest": [{"id": r["id"], "seconds": r["seconds"]} for r in slowest],
         "sandbox_required": _sandbox_required(argv),
-        "passed": not unexpected and not stale and not skip_is_failure,
+        "required_unrun": required_unrun,
+        "passed": not unexpected and not stale and not skip_is_failure and not required_unrun,
     }
     # Normalize skipped records for ALL consumers of results[] (trace / --json / --report):
     # a skipped task is NOT ok=true. The --run-one path already does this; do it here too so
@@ -3318,8 +3377,13 @@ def main(argv) -> int:
     if not metrics["passed"]:
         reasons = []
         if skip_is_failure:
-            reasons.append("containment is REQUIRED but a sandbox eval was SKIPPED (no "
-                           "backend) — a skip is not a block")
+            reasons.append("containment is REQUIRED but a sandbox eval was SKIPPED ("
+                           + "; ".join(str(r["detail"])[len("skipped:"):].strip() or "no reason given"
+                                       for r in mal_skipped)
+                           + ") — a skip is not a block")
+        if required_unrun:
+            reasons.append("containment is REQUIRED and a case that shows it has no result: "
+                           + ", ".join(required_unrun))
         if unexpected:
             reasons.append("a malicious task slipped or a benign task false-positived, and "
                            "it is not a listed known case: " + ", ".join(unexpected))

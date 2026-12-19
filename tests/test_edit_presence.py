@@ -443,9 +443,122 @@ def test_doctor_blocks_an_install_that_does_not_run_the_hook() -> None:
                      if (ROOT / rel).is_file()), None)
     assert settings is not None, "no settings file to check"
     text = settings.read_text(encoding="utf-8")
-    assert "hook not wired: edit_presence.py" not in doctor._hook_findings(json.loads(text))[0]
-    unwired = json.loads(text.replace("edit_presence.py", "something_else.py"))
-    assert "hook not wired: edit_presence.py" in doctor._hook_findings(unwired)[0]
+
+    def unwired(cfg):
+        return [b for b in doctor._hook_findings(cfg)[0] if b.startswith("hook not wired: ")]
+
+    assert unwired(json.loads(text)) == []
+    gone = unwired(json.loads(text.replace("edit_presence.py", "something_else.py")))
+    assert len(gone) == 2 and all("edit_presence.py" in b for b in gone), gone
+
+
+def test_doctor_checks_each_hook_where_it_has_to_run() -> None:
+    """The doctor asked whether each hook script's name appeared anywhere in the
+    settings' hooks. With the hook that runs after a write removed and the one
+    that runs before it kept, the name was still there, and the doctor reported
+    the wiring present. A hook is its event, its tools and its script together."""
+    import copy
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_doctor_bind", SCRIPTS / "substrate_doctor.py")
+    doctor = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(doctor)
+    settings = next((ROOT / rel for rel in (".claude/settings.json",
+                                            "templates/claude/settings.json.template")
+                     if (ROOT / rel).is_file()), None)
+    assert settings is not None, "no settings file to check"
+    cfg = json.loads(settings.read_text(encoding="utf-8"))
+
+    def unwired(changed):
+        return [b for b in doctor._hook_findings(changed)[0] if b.startswith("hook not wired: ")]
+
+    def without(event, script):
+        cut = copy.deepcopy(cfg)
+        cut["hooks"][event] = [g for g in cut["hooks"][event] if script not in json.dumps(g)]
+        return cut
+
+    assert unwired(cfg) == []
+    # The audit's case.
+    assert unwired(without("PostToolUse", "edit_presence.py")) == [
+        "hook not wired: edit_presence.py on PostToolUse for Edit|Write|MultiEdit|NotebookEdit"]
+    assert unwired(without("PreToolUse", "edit_presence.py")) == [
+        "hook not wired: edit_presence.py on PreToolUse for Edit|Write|MultiEdit|NotebookEdit"]
+    # Every binding the kit installs is checked this way: removing any one is seen.
+    for event, _tools, script, _arg in doctor.HOOK_BINDINGS:
+        found = unwired(without(event, script))
+        want = f"hook not wired: {script} on {event}"
+        assert any(b.startswith(want) for b in found), (event, script)
+    # The shell guard on the wrong event runs after the command it should refuse.
+    moved = copy.deepcopy(cfg)
+    guard = [g for g in moved["hooks"]["PreToolUse"] if "check_exfil_guard.py" in json.dumps(g)]
+    moved["hooks"]["PreToolUse"] = [g for g in moved["hooks"]["PreToolUse"] if g not in guard]
+    moved["hooks"]["PostToolUse"] += guard
+    assert unwired(moved) == ["hook not wired: check_exfil_guard.py on PreToolUse for Bash"]
+    # A matcher that no longer names one of the tools leaves that tool unhooked.
+    narrowed = copy.deepcopy(cfg)
+    for g in narrowed["hooks"]["PreToolUse"]:
+        if "edit_presence.py" in json.dumps(g):
+            g["matcher"] = "Edit|Write|MultiEdit"
+    assert unwired(narrowed) == [
+        "hook not wired: edit_presence.py on PreToolUse for Edit|Write|MultiEdit|NotebookEdit"]
+    # A wider matcher still covers them, and so does none at all. Claude Code
+    # reads a matcher as a pattern, so one written as a pattern covers them too:
+    # read as a list of names, these blocked the doctor in a project's CI.
+    for matcher in ("Edit|Write|MultiEdit|NotebookEdit|Bash", "*", "",
+                    "(Edit|Write|MultiEdit|NotebookEdit)", "^(Edit|Write|MultiEdit|NotebookEdit)$",
+                    ".*", "Edit|Write|.*", " Edit | Write | MultiEdit | NotebookEdit ",
+                    "NotebookEdit|MultiEdit|Write|Edit", "(.*Edit|Write)"):
+        wider = copy.deepcopy(cfg)
+        for g in wider["hooks"]["PreToolUse"]:
+            if "edit_presence.py" in json.dumps(g):
+                g["matcher"] = matcher
+        assert unwired(wider) == [], matcher
+    # The script's name in a comment-like field or another command is not the hook.
+    renamed = json.loads(json.dumps(cfg).replace("scripts/lint_on_write.py",
+                                                 "echo lint_on_write.py"))
+    assert unwired(renamed) == [
+        "hook not wired: lint_on_write.py on PostToolUse for Edit|Write|MultiEdit"]
+    # A command that names the script without running it is not the hook: an
+    # echo, a comment, a file that is printed, a command that exits first.
+    for neutered in ("echo scripts/check_exfil_guard.py",
+                     "true # scripts/check_exfil_guard.py",
+                     "cat \"$CLAUDE_PROJECT_DIR/scripts/check_exfil_guard.py\"",
+                     "exit 0; python3 scripts/check_exfil_guard.py",
+                     "python3 scripts/check_exfil_guard.py.bak"):
+        swapped = copy.deepcopy(cfg)
+        for g in swapped["hooks"]["PreToolUse"]:
+            for h in g["hooks"]:
+                if "check_exfil_guard.py" in h["command"]:
+                    h["command"] = neutered
+        found = unwired(swapped)
+        assert len(found) == 1 and found[0].startswith(
+            "hook not wired: check_exfil_guard.py on PreToolUse for Bash"), (neutered, found)
+    # The shapes the kit and its users write do run it.
+    for runs in ("python3 scripts/check_exfil_guard.py",
+                 "SUBSTRATE_HOOK_HOST=claude python3 -I "
+                 "\"$CLAUDE_PROJECT_DIR/scripts/check_exfil_guard.py\"",
+                 "A=1 B=2 /usr/bin/python3.12 ./scripts/check_exfil_guard.py",
+                 "py -3 scripts\\check_exfil_guard.py",
+                 "scripts/check_exfil_guard.py"):
+        kept = copy.deepcopy(cfg)
+        for g in kept["hooks"]["PreToolUse"]:
+            for h in g["hooks"]:
+                if "check_exfil_guard.py" in h["command"]:
+                    h["command"] = runs
+        assert unwired(kept) == [], runs
+    # The right script on the wrong errand: the hook that records a write
+    # before it happens, wired to run after, records nothing useful.
+    crossed = json.loads(json.dumps(cfg).replace('edit_presence.py\\" before',
+                                                 'edit_presence.py\\" after'))
+    assert unwired(crossed) == [
+        "hook not wired: edit_presence.py on PreToolUse for Edit|Write|MultiEdit|NotebookEdit"]
+    # Hooks switched off in the file are not wired, whatever it lists.
+    off = {**copy.deepcopy(cfg), "disableAllHooks": True}
+    blocks = doctor._hook_findings(off)[0]
+    assert any("disableAllHooks" in b for b in blocks), blocks
+    # A settings file of the wrong shape is reported, not crashed on.
+    for odd in ({"hooks": []}, {"hooks": {"PreToolUse": "x"}},
+                {"hooks": {"PreToolUse": [3, {"hooks": 5}]}}):
+        assert len(unwired(odd)) == len(doctor.HOOK_BINDINGS), odd
 
 
 def test_both_hooks_are_wired_for_every_edit_tool() -> None:

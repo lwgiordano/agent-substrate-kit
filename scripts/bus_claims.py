@@ -87,6 +87,33 @@ _CLAIM_LIKE = re.compile(
     r"(?:CLAIM EXPANSION|CLAIM|RECLAIM|HEARTBEAT|RELEASE)\b")
 _ANY_ENTRY = re.compile(r"^- \[\d{4}-\d{2}-\d{2}T[^\]]{0,30}\] \*\*[A-Za-z0-9_-]+\*\*:")
 _DEFAULT_TTL_HOURS = 72.0
+# Each number is bounded: a run of thousands of digits is no version, and
+# int() refuses one outright, which crashed the digest on a single line.
+_RELEASE_ENTRY = re.compile(
+    r"(?m)^- \[[^\]]{0,40}\] \*\*[A-Za-z0-9_-]+\*\*:[ \t]+RELEASE[ \t]+v(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?!\d)")
+_VERSION_TEXT = re.compile(r"(\d{1,6})\.(\d{1,6})\.(\d{1,6})")
+
+
+def release_note(whole: str, root: Path) -> str:
+    """One line for the digest when the bus's newest RELEASE entry is not the
+    version this checkout holds, '' when it is. The bus is where agents
+    coordinate; nothing requires a release to be posted here, and a reader who
+    took its last RELEASE line for the current version was two releases behind
+    (v3.15.4). What is released is read from VERSION, docs/HISTORY.md and the
+    remote."""
+    raw = _safe_read_bytes(root / "VERSION", root, max_bytes=4096)
+    m = _VERSION_TEXT.fullmatch((raw or b"").decode("utf-8", "replace").strip())
+    if not m:
+        return ""
+    here = tuple(int(x) for x in m.groups())
+    posted = [tuple(int(x) for x in r.groups()) for r in _RELEASE_ENTRY.finditer(whole)]
+    last = max(posted) if posted else None
+    if last == here:
+        return ""
+    said = "v" + ".".join(map(str, last)) if last else "none"
+    return (f"bus digest: note: the newest RELEASE entry here is {said} and this checkout is "
+            f"v{'.'.join(map(str, here))}. The bus is coordination history, not the release "
+            "record: see docs/HISTORY.md.")
 
 
 def _ttl() -> timedelta:
@@ -336,6 +363,12 @@ def main(argv=None) -> int:
         size = len(whole.encode("utf-8"))
         print(f"bus digest: {size // 1024} KiB (~{size // 4000}k tokens) — read this, "
               "not the whole file")
+        try:
+            note = release_note(whole, repo_root())
+        except Exception:       # an advisory reader: a note it cannot make is left out
+            note = ""
+        if note:
+            print(note)
     if not shown:
         if unparsed:
             print(f"bus-claims: no open claims IN THE PARSED GRAMMAR (TTL {ttl_h:g}h) — "

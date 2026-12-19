@@ -12,7 +12,7 @@ asserts:
   - scripts/host_sandbox.py::settings.local.json
   - scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:
   - scripts/substrate_doctor.py::def _env_exposure():
-last_human_reviewed: 2026-12-18
+last_human_reviewed: 2026-12-19
 covers:
   - bootstrap.sh
   - manage.sh
@@ -147,8 +147,9 @@ an entry or reopens a retry. The strict profile, or `--strict`, also sets
 `allowUnsandboxedCommands: false` and `failIfUnavailable: true`. After writing,
 `--write` reads the settings back as `--check` does and exits 1 when the block
 is in the file and the sandbox is still off (the user's own settings say so)
-or not strict where strict was asked for (an `excludedCommands` entry is kept
-by the merge). Both also exit 1 when this machine lacks the sandbox tool
+or not strict where strict was asked for: the retry open, an
+`excludedCommands` entry (the merge keeps one), or `failIfUnavailable` not
+true. The shell guard reads strict by the same three keys. Both also exit 1 when this machine lacks the sandbox tool
 (bubblewrap, or Seatbelt on macOS), and list entries already in a settings
 file that the checks below would refuse; under strict those fail too.
 `--allow-write` judges a path by where it leads: `~` is
@@ -189,8 +190,9 @@ The generated `00_substrate.md` and installed `_template.md` are provenance-owne
 additional project knowledge siblings remain governed context but stay outside
 the upgrade drift baseline.
 
-`doctor` reports operational readiness, integrity, hook wiring, and configured
-governance; it warns when the pre-push hook that runs the test suite is missing. Offline doctor and go-live checks do not claim live remote protection
+`doctor` reports operational readiness, integrity, hook wiring (each Claude
+hook by its event, the tools its matcher covers as a pattern, and a command
+that runs its script), and configured governance; it warns when the pre-push hook that runs the test suite is missing. Offline doctor and go-live checks do not claim live remote protection
 or a sandbox backend that the host cannot prove. Its stripped-install ownership
 fallback is parity-checked against the canonical surface inventory so a missing
 helper import cannot silently remove newly governed files from the readiness

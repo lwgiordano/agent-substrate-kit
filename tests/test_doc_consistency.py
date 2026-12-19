@@ -87,6 +87,7 @@ KNOWLEDGE_ASSERTS = {
     "scripts/edit_presence.py::SUBSTRATE_EDIT_PRESENCE_MINUTES",
     "templates/claude/settings.json.template::edit_presence.py",
     "scripts/check_exfil_guard.py::_first(\"allowUnsandboxedCommands\") is False",
+    "scripts/check_exfil_guard.py::_first(\"failIfUnavailable\") is True",
     "bootstrap.sh::AGENTS.md.kit",
     "scripts/agent_instructions.py::KIT_COPY",
     "scripts/agent_instructions.py::TOKEN_BUDGET",

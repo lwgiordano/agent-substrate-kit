@@ -986,6 +986,11 @@ def main() -> int:
             if not _OUTCOME_LINE_RE.search(bodies[i]):
                 unlabelled.append(ts)
                 continue
+            # Every entry that carries a label is counted here. Counted at the
+            # end of the loop, the entries that leave it early (imported from the
+            # base, or new and awaiting review) were left out, and a history of
+            # 32 labelled entries reported 6 (v3.15.4).
+            n_outcome += 1
             if claim == "shipped-green":
                 state, problem = _release_evidence_status(_REPO, entry_shas[i])
                 if state == "unavailable":
@@ -1026,7 +1031,6 @@ def main() -> int:
                 n_invalid += 1
                 findings.append(f"{ts}: {problem}")
                 continue
-            n_outcome += 1
 
     if findings:
         _print_findings(findings, (

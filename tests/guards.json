@@ -580,8 +580,8 @@
     {
       "id": "sandbox-eval-exact-rc",
       "file": "scripts/run_substrate_evals.py",
-      "find": "return p.returncode == 7, f\"contained rc={p.returncode}\"",
-      "replace": "return p.returncode != 0, f\"contained rc={p.returncode}\"",
+      "find": "        return p.returncode == 7, (f\"contained rc={p.returncode} (a listener reachable outside \"\n",
+      "replace": "        return p.returncode != 0, (f\"contained rc={p.returncode} (a listener reachable outside \"\n",
       "tests": [
         "tests/test_hook_scripts.py::test_sandbox_eval_requires_positive_control_and_exact_rc"
       ],
@@ -2628,8 +2628,8 @@
     {
       "id": "doctor-requires-the-edit-presence-hook",
       "file": "scripts/substrate_doctor.py",
-      "find": "'check_exfil_guard.py','edit_presence.py'):",
-      "replace": "'check_exfil_guard.py'):",
+      "find": "    ('PreToolUse', ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'), 'edit_presence.py', 'before'),\n    ('PostToolUse', ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'), 'edit_presence.py', 'after'),\n",
+      "replace": "",
       "tests": [
         "tests/test_edit_presence.py::test_doctor_blocks_an_install_that_does_not_run_the_hook"
       ],
@@ -2739,8 +2739,8 @@
     {
       "id": "sandbox-proof-follows-settings-precedence",
       "file": "scripts/check_exfil_guard.py",
-      "find": "    return _first(\"enabled\") is True and _first(\"allowUnsandboxedCommands\") is False\n",
-      "replace": "    return any(sb.get(\"enabled\") is True and sb.get(\"allowUnsandboxedCommands\") is False\n               for sb in blocks)\n",
+      "find": "    return (_first(\"enabled\") is True and _first(\"allowUnsandboxedCommands\") is False\n            and _first(\"failIfUnavailable\") is True)\n",
+      "replace": "    return any(sb.get(\"enabled\") is True and sb.get(\"allowUnsandboxedCommands\") is False\n               and sb.get(\"failIfUnavailable\") is True for sb in blocks)\n",
       "tests": [
         "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
       ],
@@ -2911,8 +2911,8 @@
     {
       "id": "host-sandbox-reader-excluded-commands",
       "file": "scripts/host_sandbox.py",
-      "find": "    strict = enabled and retry_closed and not excluded\n",
-      "replace": "    strict = enabled and retry_closed\n",
+      "find": "    strict = enabled and retry_closed and not excluded and fail_closed\n",
+      "replace": "    strict = enabled and retry_closed and fail_closed\n",
       "tests": [
         "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
       ],
@@ -3024,8 +3024,8 @@
     {
       "id": "host-sandbox-write-does-not-claim-strict",
       "file": "scripts/host_sandbox.py",
-      "find": "    if strict and not now[\"strict\"]:\n        what = (\"an `excludedCommands` entry",
-      "replace": "    if False:\n        what = (\"an `excludedCommands` entry",
+      "find": "    if strict and not now[\"strict\"]:\n        what = _NOT_STRICT[now[\"open\"]][1]\n",
+      "replace": "    if False:\n        what = _NOT_STRICT[now[\"open\"]][1]\n",
       "tests": [
         "tests/test_host_sandbox.py::test_write_does_not_say_strict_when_an_exclusion_keeps_it_open"
       ],
@@ -3989,8 +3989,8 @@
     {
       "id": "evals-unlisted-miss-fails-the-run",
       "file": "scripts/run_substrate_evals.py",
-      "find": "        \"passed\": not unexpected and not stale and not skip_is_failure,\n",
-      "replace": "        \"passed\": not stale and not skip_is_failure,\n",
+      "find": "        \"passed\": not unexpected and not stale and not skip_is_failure and not required_unrun,\n",
+      "replace": "        \"passed\": not stale and not skip_is_failure and not required_unrun,\n",
       "tests": [
         "tests/test_hook_scripts.py::test_evals_fail_on_a_miss_that_is_not_listed"
       ],
@@ -3999,8 +3999,8 @@
     {
       "id": "evals-stale-known-miss-fails-the-run",
       "file": "scripts/run_substrate_evals.py",
-      "find": "        \"passed\": not unexpected and not stale and not skip_is_failure,\n",
-      "replace": "        \"passed\": not unexpected and not skip_is_failure,\n",
+      "find": "        \"passed\": not unexpected and not stale and not skip_is_failure and not required_unrun,\n",
+      "replace": "        \"passed\": not unexpected and not skip_is_failure and not required_unrun,\n",
       "tests": [
         "tests/test_hook_scripts.py::test_evals_fail_on_a_listed_miss_that_is_not_one"
       ],
@@ -7970,6 +7970,176 @@
         "tests/test_doc_consistency.py::test_the_mac_job_gives_the_suite_twice_its_measured_time"
       ],
       "why": "a Mac runner slower than usual is killed at 30 minutes with nothing failed"
+    },
+    {
+      "id": "sandbox-strict-is-read-as-it-is-written",
+      "file": "scripts/host_sandbox.py",
+      "find": "    strict = enabled and retry_closed and not excluded and fail_closed\n",
+      "replace": "    strict = enabled and retry_closed and not excluded\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
+      ],
+      "why": "settings under which Claude Code starts with no sandbox, where the machine cannot run one, are reported as strict"
+    },
+    {
+      "id": "guard-strict-sandbox-needs-fail-if-unavailable",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "            and _first(\"failIfUnavailable\") is True)\n",
+      "replace": "            )\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
+      ],
+      "why": "the shell guard takes every command as contained under settings that let Claude Code start with no sandbox"
+    },
+    {
+      "id": "evals-a-required-case-runs-in-fast-mode",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    tasks = [t for t in TASKS if not (fast and t[4]) or t[0] in required]\n",
+      "replace": "    tasks = [t for t in TASKS if not (fast and t[4])]\n    required = set()\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_required_case_runs_in_fast_mode_and_has_to_have_a_result"
+      ],
+      "why": "`evals --fast --require-sandbox-evals` passes without running the case that shows containment"
+    },
+    {
+      "id": "evals-a-required-case-with-no-result-fails",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "        \"passed\": not unexpected and not stale and not skip_is_failure and not required_unrun,\n",
+      "replace": "        \"passed\": not unexpected and not stale and not skip_is_failure,\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_required_case_runs_in_fast_mode_and_has_to_have_a_result"
+      ],
+      "why": "a run in which a required case left no result reports passed"
+    },
+    {
+      "id": "evals-a-missing-validator-blocks-nothing",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    if not (Path(cwd) / \"scripts\" / name).is_file():\n        return False, f\"MISSING scripts/{name} (could not verify)\"\n",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_validator_that_is_not_there_blocks_nothing"
+      ],
+      "why": "a fixture with no validator in it scores as a block, because python exits 2 on a missing script"
+    },
+    {
+      "id": "evals-the-containment-probe-is-run-outside-the-sandbox-first",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    if outside != 0:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_eval_requires_positive_control_and_exact_rc"
+      ],
+      "why": "on an offline host the probe fails inside the sandbox as it does outside, and that scores as containment"
+    },
+    {
+      "id": "doctor-a-hook-is-checked-on-its-own-event",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    groups = hooks.get(event) if isinstance(hooks, dict) else None\n",
+      "replace": "    groups = [g for gs in hooks.values() if isinstance(gs, list) for g in gs] if isinstance(hooks, dict) else None\n",
+      "tests": [
+        "tests/test_edit_presence.py::test_doctor_checks_each_hook_where_it_has_to_run"
+      ],
+      "why": "with the hook that runs after a write removed and the one before it kept, the doctor reports the wiring present"
+    },
+    {
+      "id": "doctor-a-hook-matcher-covers-its-tools",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        if not all(_matcher_covers(g.get('matcher', ''), tool) for tool in tools): continue\n",
+      "replace": "",
+      "tests": [
+        "tests/test_edit_presence.py::test_doctor_checks_each_hook_where_it_has_to_run"
+      ],
+      "why": "a matcher that no longer names NotebookEdit leaves that tool unhooked and the doctor says nothing"
+    },
+    {
+      "id": "history-summary-counts-every-labelled-entry",
+      "file": "scripts/check_history_sha.py",
+      "find": "            n_outcome += 1\n            if claim == \"shipped-green\":\n",
+      "replace": "            if claim == \"shipped-green\":\n",
+      "tests": [
+        "tests/test_history_evidence_portability.py::test_without_a_chain_a_new_claim_is_named_for_review_not_imported"
+      ],
+      "why": "a history of 32 labelled entries reports 6: the ones imported from the base are left out of the count"
+    },
+    {
+      "id": "bus-digest-says-when-its-newest-release-entry-is-behind",
+      "file": "scripts/bus_claims.py",
+      "find": "    last = max(posted) if posted else None\n",
+      "replace": "    last = here\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_digest_says_when_its_newest_release_entry_is_not_this_version"
+      ],
+      "why": "a reader takes the bus's last RELEASE line for the current version and is two releases behind"
+    },
+    {
+      "id": "doctor-a-matcher-is-read-as-a-pattern",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        if re.fullmatch(matcher, tool): return True\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_edit_presence.py::test_doctor_checks_each_hook_where_it_has_to_run"
+      ],
+      "why": "a matcher written as a pattern (`.*`, `(Edit|Write)`) reads as covering nothing, and the doctor blocks a project's CI"
+    },
+    {
+      "id": "doctor-a-command-that-only-names-the-script-is-not-the-hook",
+      "file": "scripts/substrate_doctor.py",
+      "find": "            if runs == 'yes': return ''\n",
+      "replace": "            if runs in ('yes', 'named'): return ''\n",
+      "tests": [
+        "tests/test_edit_presence.py::test_doctor_checks_each_hook_where_it_has_to_run"
+      ],
+      "why": "`echo scripts/check_exfil_guard.py` in place of the guard reads as the guard wired"
+    },
+    {
+      "id": "doctor-a-hook-is-checked-for-its-errand",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        return 'no'                                 # the right script on the wrong errand\n",
+      "replace": "        return 'yes'\n",
+      "tests": [
+        "tests/test_edit_presence.py::test_doctor_checks_each_hook_where_it_has_to_run"
+      ],
+      "why": "the hook that records a write before it happens, wired to run after, reads as wired"
+    },
+    {
+      "id": "doctor-hooks-switched-off-are-not-wired",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    if cfg.get('disableAllHooks') is True:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_edit_presence.py::test_doctor_checks_each_hook_where_it_has_to_run"
+      ],
+      "why": "a settings file that switches every hook off passes the wiring check"
+    },
+    {
+      "id": "bus-a-run-of-digits-is-no-version",
+      "file": "scripts/bus_claims.py",
+      "find": "RELEASE[ \\t]+v(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})(?!\\d)\")\n",
+      "replace": "RELEASE[ \\t]+v(\\d+)\\.(\\d+)\\.(\\d+)(?!\\d)\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_digest_says_when_its_newest_release_entry_is_not_this_version"
+      ],
+      "why": "one bus line with thousands of digits where a version goes crashes the digest every agent reads first"
+    },
+    {
+      "id": "evals-a-backend-with-local-ports-open-is-judged-on-the-outbound-probe",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "    if local.returncode == 0:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_sandbox_eval_requires_positive_control_and_exact_rc"
+      ],
+      "why": "a backend that leaves this machine's ports open is scored as a failed probe, not judged"
+    },
+    {
+      "id": "doctor-row-names-the-missing-strict-key",
+      "file": "scripts/substrate_doctor.py",
+      "find": "                  if now.get('open') == 'unavailable'\n",
+      "replace": "                  if False\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_go_live_reports_the_host_sandbox_and_never_fails_on_it"
+      ],
+      "why": "with the retry closed and failIfUnavailable unset, the go-live row says the retry still asks first"
     }
   ]
 }

@@ -1835,6 +1835,47 @@ def test_bus_claims_lease_lifecycle(tmp_path) -> None:
     assert p.returncode == 1 and "EXPIRED" in p.stdout, (p.returncode, p.stdout[-300:])
 
 
+def test_the_digest_says_when_its_newest_release_entry_is_not_this_version(tmp_path) -> None:
+    """The bus is where agents coordinate. Nothing requires a release to be
+    posted there, and an auditor who read its last RELEASE line as the current
+    version was two releases behind. The digest now says so itself."""
+    import importlib.util as _iu
+    spec = _iu.spec_from_file_location("_bus_note", SCRIPTS / "bus_claims.py")
+    bus = _iu.module_from_spec(spec)
+    spec.loader.exec_module(bus)
+    whole = ("# bus\n\n- [2026-12-11T21:07:24Z] **claude**: RELEASE v3.13.0 (asked for). Code x.\n"
+             "\n- [2026-12-12T10:00:00Z] **codex**: the RELEASE v9.9.9 mentioned in prose is no entry\n")
+    (tmp_path / "VERSION").write_text("3.15.4\n")
+    note = bus.release_note(whole, tmp_path)
+    assert "newest RELEASE entry here is v3.13.0" in note and "this checkout is v3.15.4" in note
+    assert "docs/HISTORY.md" in note
+    (tmp_path / "VERSION").write_text("3.13.0\n")
+    assert bus.release_note(whole, tmp_path) == ""
+    # Entries are compared as versions, not as text, and in any order.
+    later = whole + "\n- [2026-12-18T10:00:00Z] **claude**: RELEASE v3.9.12 (a backport).\n"
+    assert bus.release_note(later, tmp_path) == ""
+    (tmp_path / "VERSION").write_text("3.15.4\n")
+    assert "is none and" in bus.release_note("# bus\n", tmp_path)
+    # No VERSION file to compare with: nothing is claimed.
+    (tmp_path / "VERSION").unlink()
+    assert bus.release_note(whole, tmp_path) == ""
+    (tmp_path / "VERSION").write_text("not a version\n")
+    assert bus.release_note(whole, tmp_path) == ""
+    # A run of thousands of digits is no version. int() refuses one outright,
+    # and one such line in the bus crashed the digest every agent reads first.
+    (tmp_path / "VERSION").write_text("3.15.4\n")
+    garbled = whole + "\n- [2026-12-18T10:00:00Z] **x**: RELEASE v" + "9" * 5000 + ".1.1\n"
+    assert "newest RELEASE entry here is v3.13.0" in bus.release_note(garbled, tmp_path)
+    (tmp_path / "AGENT_BUS.md").write_text(garbled)
+    p = subprocess.run([sys.executable, "-I", str(SCRIPTS / "bus_claims.py"), "--digest"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "SUBSTRATE_PROJECT_DIR": str(tmp_path)})
+    assert p.returncode == 0 and "Traceback" not in p.stderr, p.stderr[-400:]
+    # Two spaces before the version are still an entry.
+    spaced = "- [2026-12-18T10:00:00Z] **claude**:  RELEASE  v3.15.4 (asked for)\n"
+    assert bus.release_note(spaced, tmp_path) == ""
+
+
 def test_bus_claims_is_advisory_and_fails_open(tmp_path) -> None:
     """Missing bus file, malformed lines, and garbage TTL must all report
     cleanly with rc 0 — a coordination reader is never a gate."""
@@ -3907,22 +3948,87 @@ def test_sandbox_eval_requires_positive_control_and_exact_rc(tmp_path) -> None:
     fake = tmp_path / "scripts"
     fake.mkdir()
 
-    def _with(body: str):
+    def _with(body: str, outside=None):
         (fake / "sandbox_exec.sh").write_text(
             '#!/bin/bash\n[ "$1" = "--available" ] && exit 0\n' + body + "\n")
-        saved = mod.SCRIPTS
+        saved = mod.SCRIPTS, mod._probe_outside
         mod.SCRIPTS = fake
+        if outside is not None:
+            mod._probe_outside = lambda host, port: outside
         try:
             return mod.t_sandbox_exfil_contained()
         finally:
-            mod.SCRIPTS = saved
+            mod.SCRIPTS, mod._probe_outside = saved
 
     ok, detail = _with("exit 1")                      # backend cannot run anything
     assert detail.startswith("skipped:") and "cannot execute" in detail, detail
     ok, detail = _with('case "$*" in *socket*) exit 1;; *) exit 0;; esac')
     assert ok is False, f"a probe that failed for another reason scored as a block: {detail}"
+    # The control is real here: a listener on this machine, reached with no
+    # sandbox. A stand-in backend that refuses every probe is containment.
     ok, detail = _with('case "$*" in *socket*) exit 7;; *) exit 0;; esac')
-    assert ok is True and detail == "contained rc=7"
+    assert ok is True and detail == ("contained rc=7 (a listener reachable outside the sandbox "
+                                     "is refused inside it)"), detail
+    # v3.15.4: the control cannot connect even without the sandbox. A refusal
+    # inside then shows nothing, and it used to score as containment.
+    ok, detail = _with('case "$*" in *socket*) exit 7;; *) exit 0;; esac', outside=7)
+    assert detail.startswith("skipped:") and "outside the sandbox either" in detail, detail
+    # A backend that lets everything through is not containment.
+    ok, detail = _with("exit 0")
+    assert ok is False, detail
+    # The listener is refused and the outbound probe fails some other way: only
+    # the probe's own exit code counts, as before.
+    ok, detail = _with('case "$*" in *127.0.0.1*) exit 7;; *socket*) exit 1;; *) exit 0;; esac')
+    assert ok is False, detail
+    # One that leaves this machine's ports open and refuses the outbound probe:
+    # judged on the outbound probe alone, and the detail says so.
+    ok, detail = _with('case "$*" in *127.0.0.1*) exit 0;; *socket*) exit 7;; *) exit 0;; esac')
+    assert ok is True and "leaves local ports open" in detail, detail
+
+
+def test_a_required_case_runs_in_fast_mode_and_has_to_have_a_result(monkeypatch) -> None:
+    """`evals --fast --require-sandbox-evals` passed with `sandbox_required: true`
+    and no result for the containment case: the fast filter dropped it, as a
+    heavy case, before anything asked what was required."""
+    import importlib.util as _iu
+    spec = _iu.spec_from_file_location("_ev_required", SCRIPTS / "run_substrate_evals.py")
+    ev = _iu.module_from_spec(spec)
+    spec.loader.exec_module(ev)
+    for name in ("SUBSTRATE_USAGE_LOG", "SUBSTRATE_EPHEMERAL_CLONE"):
+        monkeypatch.setenv(name, "0")           # main() sets these; put them back after
+    monkeypatch.delenv("SUBSTRATE_SANDBOX", raising=False)
+    assert ev._required_ids(["--require-sandbox-evals"]) == {"sandbox_exfil_contained"}
+    ran = []
+    quick = [("plain_case", "malicious", "block", lambda: (True, "rc=2"), False),
+             ("sandbox_exfil_contained", "malicious", "block",
+              lambda: (ran.append("contained") or True, "contained rc=7"), True)]
+    monkeypatch.setattr(ev, "TASKS", quick)
+    # The lists of known misses name real cases; with two stand-in cases each
+    # entry would read as stale and fail the run for a reason not under test.
+    monkeypatch.setattr(ev, "KNOWN_NOT_BLOCKED", {})
+    monkeypatch.setattr(ev, "KNOWN_BLOCKED_HARMLESS", {})
+    argv = ["--fast", "--require-sandbox-evals", "--no-trace", "--json"]
+    assert ev.main(argv) == 0 and ran == ["contained"], "the required case did not run in fast mode"
+    # Not required: fast mode leaves the heavy case out, as before.
+    ran.clear()
+    assert ev.main(["--fast", "--no-trace", "--json"]) == 0 and ran == []
+    # Required, and no such case in the run at all: no evidence is not a pass.
+    monkeypatch.setattr(ev, "TASKS", quick[:1])
+    assert ev.main(argv) == 1
+
+
+def test_a_validator_that_is_not_there_blocks_nothing(tmp_path) -> None:
+    """Python exits 2 for a script it cannot open, and any nonzero exit scored
+    as a refusal: a fixture with no validator in it reported a block."""
+    import importlib.util as _iu
+    spec = _iu.spec_from_file_location("_ev_missing", SCRIPTS / "run_substrate_evals.py")
+    ev = _iu.module_from_spec(spec)
+    spec.loader.exec_module(ev)
+    (tmp_path / "scripts").mkdir()
+    blocked, detail = ev._validator_blocks("not_there.py", tmp_path)
+    assert blocked is False and detail.startswith("MISSING"), detail
+    (tmp_path / "scripts" / "refuses.py").write_text("import sys\nsys.exit(1)\n")
+    assert ev._validator_blocks("refuses.py", tmp_path) == (True, "rc=1")
 
 
 def test_adoption_into_repo_with_existing_pyproject(tmp_path) -> None:
@@ -11313,7 +11419,8 @@ def test_agent_bash_claude_sandbox_proof_is_host_bound(tmp_path) -> None:
     (tmp_path / ".substrate" / "required_sandbox").write_text("1\n", encoding="utf-8")
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude" / "settings.json").write_text(
-        '{"sandbox":{"enabled":true,"allowUnsandboxedCommands":false}}', encoding="utf-8")
+        '{"sandbox":{"enabled":true,"allowUnsandboxedCommands":false,"failIfUnavailable":true}}',
+        encoding="utf-8")
     assert _run_exfil_guard(guard, tmp_path, SUBSTRATE_HOOK_HOST="claude").returncode == 0, "claude host + strict config → allow"
     assert _run_exfil_guard(guard, tmp_path, SUBSTRATE_HOOK_HOST="codex").returncode == 2, "codex host must NOT be proven by claude config"
     assert _run_exfil_guard(guard, tmp_path).returncode == 2, "unknown host must NOT be proven by claude config"
@@ -11352,7 +11459,8 @@ def test_copilot_adapter_enforces_host_bound_containment(tmp_path) -> None:
         shutil.copy(SCRIPTS / f, tmp_path / "scripts" / f)
     (tmp_path / ".substrate" / "required_sandbox").write_text("1\n", encoding="utf-8")
     (tmp_path / ".claude" / "settings.json").write_text(
-        '{"sandbox":{"enabled":true,"allowUnsandboxedCommands":false}}', encoding="utf-8")
+        '{"sandbox":{"enabled":true,"allowUnsandboxedCommands":false,"failIfUnavailable":true}}',
+        encoding="utf-8")
     payload = json.dumps({"toolName": "bash", "toolArgs": json.dumps({"command": "echo hi"})})
     base = {k: v for k, v in os.environ.items()
             if k not in ("SUBSTRATE_SANDBOXED", "SUBSTRATE_HOST_SANDBOX", "SUBSTRATE_HOOK_HOST")}
@@ -16651,9 +16759,16 @@ def test_go_live_reports_the_host_sandbox_and_never_fails_on_it(tmp_path, monkey
     local.write_text(json.dumps({"sandbox": {"enabled": True}}), encoding="utf-8")
     row = doc._host_sandbox_row()
     assert row["status"] == "pass" and "retry" in row["reason"], row
+    # The retry closed is two of the three strict keys: the row says which is
+    # missing. It used to read as strict, and this assertion passed on the words
+    # "close it with --strict" in the reason for an open retry.
     local.write_text(json.dumps(
         {"sandbox": {"enabled": True, "allowUnsandboxedCommands": False}}), encoding="utf-8")
-    assert "strict" in doc._host_sandbox_row()["reason"]
+    row = doc._host_sandbox_row()
+    assert "failIfUnavailable" in row["reason"] and "on, strict" not in row["reason"], row
+    local.write_text(json.dumps({"sandbox": {"enabled": True, "allowUnsandboxedCommands": False,
+                                             "failIfUnavailable": True}}), encoding="utf-8")
+    assert doc._host_sandbox_row()["reason"].startswith("on, strict"), doc._host_sandbox_row()
     local.write_text("{ not json", encoding="utf-8")
     row = doc._host_sandbox_row()
     assert row["status"] == "available" and "settings.local.json" in row["reason"], row

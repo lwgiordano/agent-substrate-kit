@@ -18,6 +18,8 @@ asserts:
   - scripts/_doc_common.py::release_evidence_status
   - scripts/check_lessons.py::evidence_exists
   - scripts/task_brief.py::build
+  - scripts/task_brief.py::_covering
+  - scripts/_task_evidence.py::safe_prose
   - scripts/_task_evidence.py::git_facts
 ---
 
@@ -150,13 +152,25 @@ runs and says so.
 ## Current task briefs
 
 `./manage.sh brief "<task>" [--path PATH ...] [--budget N] [--json]`
-assembles current repository identity, objectives, applicable committed lessons,
-ranked ADR/knowledge sections, parsed bus leases, and recent reported findings.
+assembles repository identity, ranked ADR/knowledge sections, applicable
+committed lessons, objectives, parsed bus leases, and recent reported findings.
 Without explicit paths it discloses scope inferred from raw working changes and
 the last five commits. An empty scope is not a repository-wide review. Findings
 are reported prose, never an inferred count of unresolved defects.
 
-The structured collectors sit below the existing recall and session renderers.
+What the task matched goes first: an active claim, two passages (the best
+match in a chapter whose `covers` in `docs/manifest.json` lists a scope path,
+then the best anywhere), the lessons, and passages scoring at least half the
+best. Objectives, expired claims and findings follow. The rest is counted by
+kind in a `Not shown:` line with where to read it. A passage takes at most a
+third of the room and is cut at a word (`cut from N bytes`). A section
+prints as text on one line: `safe_prose` keeps the instruction, role,
+credential and markup filters and leaves out the command-word filter, which
+marks a backtick and had hidden 86 of the kit's 106 sections
+([postmortem](../postmortems/2026-12-19-brief-printed-no-text.md)); bus lines
+keep it. `tests/test_brief_retrieval.py` asks 35 questions at the default
+budget and scores printed text. No model is run.
+
 Each item carries a path and line or stable ID, same-read content hash, source
 revision/state, selection reason, and collection time. Missing, unsafe,
 undecodable, and unparsed sources produce diagnostics rather than silent gaps.
@@ -165,14 +179,13 @@ does not collect Git provenance it will not display; session budgets are unchang
 
 The default brief is 800 estimated tokens (UTF-8 bytes divided by four), with
 an accepted range of 200–6000. Identity and omission notices take priority over
-whole evidence items. JSON is separately capped at 64 KiB with omission counts.
-All displayed string fields use known-pattern sanitization, not universal secret
-detection. Any recognized credential shape (a private-key header, a token or
-key pattern, a credential assignment) causes the whole display field to be
-discarded before truncation, not just the match. Retrieved prose is labelled
-data; the command never executes it or
-runs the suggested checks. Invalid arguments or essential repository lookup
-failure return 2; missing optional evidence remains an explicit partial report.
+evidence items. JSON is separately capped at 64 KiB with omission counts.
+Displayed strings use known-pattern sanitization, not universal secret
+detection: a recognized credential shape discards the whole field before
+truncation, not just the match. Retrieved prose is labelled data; the command
+never executes it or runs the suggested checks. Invalid arguments or essential
+repository lookup failure return 2; missing optional evidence remains an
+explicit partial report.
 
 Read-only Git observations use bounded index/tree inventories and guarded raw
 regular-file bytes and permission bits, not status, filters, textconv, staging,

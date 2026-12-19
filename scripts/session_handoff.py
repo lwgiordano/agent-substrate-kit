@@ -542,7 +542,7 @@ def select_lessons(root: Path, raw: str, paths: list[str]) -> tuple[list[dict], 
             continue
         try:
             d = json.loads(ln)
-        except ValueError:
+        except (ValueError, RecursionError):  # nested past what the JSON reader allows
             diagnostics.append({"code": "malformed-lesson", "line": number, "path": "docs/lessons.jsonl"})
             continue
         if not isinstance(d, dict):

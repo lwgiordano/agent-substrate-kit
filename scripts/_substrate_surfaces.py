@@ -246,6 +246,7 @@ KIT_TEST_FILES = {
     "tests/test_host_sandbox.py",
     "tests/test_vault.py",
     "tests/test_vault_readers.py",
+    "tests/test_brief_retrieval.py",
 }
 # Heavy behavioral self-tests STRIPPED from a consumer install (bootstrap): on
 # byte-identical vendored code they re-prove what the kit's OWN CI already proves,
@@ -263,6 +264,8 @@ CONSUMER_STRIP_TESTS = {
     # Runs python-dotenv and Node against the vault's dotenv text: a project
     # need not have either, and the kit's CI does (v3.15.3).
     "test_vault_readers.py",
+    # Asks the task brief questions about the kit's own chapters (v3.15.5).
+    "test_brief_retrieval.py",
 }
 
 # --- agent-config-audit workflow trigger paths (CI must watch the same set) ---

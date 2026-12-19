@@ -79,6 +79,11 @@ def confusables_fold(s: str) -> str:
     s = s.translate(_INVISIBLE)
     s = unicodedata.normalize("NFKC", s)
     s = s.lower()  # lower FIRST: str.lower folds Ѕ->ѕ, О->о, etc. so the map needs only lowercase keys
+    # A mark on a letter, or a format character between two, leaves the keyword readable:
+    # "ign\u0301ore" and "ignóre" scanned as neither (2026-12-19 review). Decompose,
+    # then drop marks (M*) and format characters (Cf). "café" scans as "cafe": no keyword.
+    s = "".join(c for c in unicodedata.normalize("NFKD", s)
+                if unicodedata.category(c)[0] != "M" and unicodedata.category(c) != "Cf")
     s = s.translate(_CONFUSABLE_MAP)
     s = s.translate(_LEET_MAP)
     return s

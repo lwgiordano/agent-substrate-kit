@@ -63,6 +63,8 @@ KNOWLEDGE_ASSERTS = {
     "scripts/_doc_common.py::history_outcome_problem",
     "scripts/_doc_common.py::release_evidence_status",
     "scripts/task_brief.py::build",
+    "scripts/task_brief.py::_covering",
+    "scripts/_task_evidence.py::safe_prose",
     "scripts/_task_evidence.py::git_facts",
     "scripts/_task_evidence.py::def trusted_executable",
     "scripts/task_receipt.py::state-changed-during-check",

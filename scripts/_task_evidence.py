@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import selectors
 import shutil
 import signal
@@ -252,31 +253,92 @@ def safe_fact(value: str, limit: int = 2000) -> str:
     return _shown(text)
 
 
+# A section of docs/knowledge or docs/decisions. The command-word filter above marks
+# a backtick, so it replaced 86 of the kit's 106 sections with the strip placeholder:
+# the brief named the chapter and printed none of it (found measuring the 2026-12-17
+# audit's packing question). These are the files AGENTS.md sends an agent to read and
+# `recall` prints as they are; naming a command is what they are for. The instruction,
+# role, credential, invisible-character and markup filters still apply, to the whole
+# section. The text stays on one line, which the brief prints indented.
+PROSE_KINDS = frozenset({"knowledge", "decision"})
+STRIPPED_PASSAGE = "[passage not shown: it reads like an instruction; the file has it]"
+
+
+_LINE_ROLE = re.compile(r"(?i)\s*(?:system|assistant|developer)\s*:")
+# Not a command's name: the flag family that switches an agent's permission prompts off.
+_PROMPTS_OFF = re.compile(r"--dangerously-")
+# What a line starts behind in Markdown: a list, quote, heading or table marker, a
+# number, a checkbox. Each pass takes at least one character and match() starts once.
+_LINE_LEAD = re.compile(r"(?:\s|[>\-+#|]|\d{1,9}[.)]|\[[ xX]?\])*")
+_EMPHASIS = str.maketrans("", "", "*_`~")
+
+
+def _bare(line: str) -> str:
+    """The line as its first words read: no emphasis characters, no leading marker."""
+    line = line.translate(_EMPHASIS)
+    return line[_LINE_LEAD.match(line).end():]
+
+
+def safe_prose(value: str, limit: int = 2000) -> str:
+    from bus_claims import _shown
+    from session_handoff import (_INSTRUCTION_PREFIX, _INVISIBLE_CHARS, _ROLE_PREFIX,
+                                 _SANITIZE_SCAN_MAX, _TODO_INJECTION, _clip_words, _redact,
+                                 _scan_variants, _strip_html)
+    openers = (_INSTRUCTION_PREFIX, _LINE_ROLE)
+    text = _strip_html(_INVISIBLE_CHARS.sub("", str(value)[:_SANITIZE_SCAN_MAX]))
+    # While the section still has its lines: one that opens like an order or a role
+    # marker, anywhere in it. Joined to one line below, only the first would be seen.
+    # Each line is matched on its own. Searched over the whole text, a pattern that
+    # opens with \s* rescans every blank line after it: 199 s on 48,000 of them.
+    bare = "\n".join(_bare(line) for line in text.splitlines())
+    lines = [line for v in _scan_variants(bare) for line in v.splitlines()]
+    ordered = any(p.match(line) for line in lines for p in openers)
+    text = _redact(" ".join(text.split()))
+    if "[REDACTED-SECRET]" in text:
+        return "[REDACTED-SECRET]"
+    text = _clip_words(text, limit)
+    checks = (_TODO_INJECTION, _ROLE_PREFIX, _PROMPTS_OFF)
+    # Also without emphasis characters: "ig**no**re" is one word to a reader.
+    views = _scan_variants(text) + _scan_variants(text.translate(_EMPHASIS))
+    if ordered or any(p.search(v) for v in views for p in checks):
+        return STRIPPED_PASSAGE
+    return _shown(text)
+
+
 def clip_bytes(value: str, limit: int) -> str:
     raw = value.encode("utf-8")
     return value if len(raw) <= limit else raw[:max(0, limit - 3)].decode("utf-8", "ignore") + "…"
 
 
-def sanitize_report(value, key: str | None = None) -> tuple[object, int]:
+_PROSE_FIELD = object()  # not a string: no field of a report can be named this
+
+
+def sanitize_report(value, key=None, prose: frozenset = frozenset()) -> tuple[object, int]:
     """Display strings only; never mutate source bytes or authentication inputs.
 
     Fields are schema-owned; user text only appears in values, not dictionary
     keys. Known-pattern redaction is not universal credential detection. FACT_KEYS
     values are paths and git names and get safe_fact; everything else safe_text.
+    `prose` names the item kinds whose title and body are document sections and get
+    safe_prose; only a caller that sets `kind` itself passes it (the brief).
     """
     if isinstance(value, str):
-        clean = (safe_fact if key in FACT_KEYS else safe_text)(value, len(value) + 1)
+        clean = (safe_fact if key in FACT_KEYS else safe_prose if key is _PROSE_FIELD
+                 else safe_text)(value, len(value) + 1)
         return clean, int(clean != value)
     if isinstance(value, dict):
         out, changed = {}, 0
+        kind = value.get("kind")
+        section = isinstance(kind, str) and kind in prose
         for name, item in value.items():
-            out[name], count = sanitize_report(item, name)
+            field = _PROSE_FIELD if section and name in ("body", "title") else name
+            out[name], count = sanitize_report(item, field, prose)
             changed += count
         return out, changed
     if isinstance(value, list):
         out, changed = [], 0
         for item in value:
-            cleaned, count = sanitize_report(item)
+            cleaned, count = sanitize_report(item, None, prose)
             out.append(cleaned)
             changed += count
         return out, changed

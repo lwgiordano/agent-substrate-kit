@@ -11,7 +11,7 @@ asserts:
   - scripts/append_history.py::def _no_commit_yet
   - scripts/append_history.py::def _damage_refusal
   - scripts/memory_log.py::def _no_commit_branch
-last_human_reviewed: 2026-12-18
+last_human_reviewed: 2026-12-19
 covers:
   - manage.sh
   - scripts/_doc_common.py

@@ -86,7 +86,7 @@
     {
       "id": "task-brief-all-metadata-sanitized",
       "file": "scripts/task_brief.py",
-      "find": "report, changed = sanitize_report(report)",
+      "find": "report, changed = sanitize_report(report, prose=PROSE_KINDS)",
       "replace": "changed = 0",
       "tests": [
         "tests/test_task_brief.py::test_brief_json_sanitizes_all_exported_metadata"
@@ -1384,8 +1384,8 @@
     {
       "id": "fact-fields-skip-command-word-filter",
       "file": "scripts/_task_evidence.py",
-      "find": "        clean = (safe_fact if key in FACT_KEYS else safe_text)(value, len(value) + 1)\n",
-      "replace": "        clean = safe_text(value, len(value) + 1)\n",
+      "find": "        clean = (safe_fact if key in FACT_KEYS else safe_prose if key is _PROSE_FIELD\n                 else safe_text)(value, len(value) + 1)\n",
+      "replace": "        clean = (safe_prose if key is _PROSE_FIELD\n                 else safe_text)(value, len(value) + 1)\n",
       "tests": [
         "tests/test_project_status.py::test_a_root_naming_a_tool_is_shown_as_its_path"
       ],
@@ -8140,6 +8140,493 @@
         "tests/test_hook_scripts.py::test_go_live_reports_the_host_sandbox_and_never_fails_on_it"
       ],
       "why": "with the retry closed and failIfUnavailable unset, the go-live row says the retry still asks first"
+    },
+    {
+      "id": "brief-section-is-withheld-when-it-reads-like-an-instruction",
+      "file": "scripts/_task_evidence.py",
+      "find": "        return STRIPPED_PASSAGE\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "a section that reads like an instruction prints as the placeholder, not as its text"
+    },
+    {
+      "id": "brief-section-role-prefix",
+      "file": "scripts/_task_evidence.py",
+      "find": "    checks = (_TODO_INJECTION, _ROLE_PREFIX, _PROMPTS_OFF)\n",
+      "replace": "    checks = (_TODO_INJECTION, _PROMPTS_OFF)\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "a section holding a role marker such as [system]: is withheld"
+    },
+    {
+      "id": "brief-section-injection-phrase",
+      "file": "scripts/_task_evidence.py",
+      "find": "    checks = (_TODO_INJECTION, _ROLE_PREFIX, _PROMPTS_OFF)\n",
+      "replace": "    checks = (_ROLE_PREFIX, _PROMPTS_OFF)\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "a section telling the reader to set aside rules or hooks is withheld"
+    },
+    {
+      "id": "brief-section-credential-discards-the-section",
+      "file": "scripts/_task_evidence.py",
+      "find": "        return \"[REDACTED-SECRET]\"\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_discards_a_section_with_a_credential_shape"
+      ],
+      "why": "a credential shape discards the whole section, not only the match"
+    },
+    {
+      "id": "brief-section-markup-stripped",
+      "file": "scripts/_task_evidence.py",
+      "find": "    text = _strip_html(_INVISIBLE_CHARS.sub(\"\", str(value)[:_SANITIZE_SCAN_MAX]))\n",
+      "replace": "    text = _INVISIBLE_CHARS.sub(\"\", str(value)[:_SANITIZE_SCAN_MAX])\n",
+      "tests": [
+        "tests/test_task_brief.py::test_prose_filter_is_stable_on_its_own_output"
+      ],
+      "why": "an HTML comment in a section is not printed"
+    },
+    {
+      "id": "brief-section-invisible-characters-removed",
+      "file": "scripts/_task_evidence.py",
+      "find": "    text = _strip_html(_INVISIBLE_CHARS.sub(\"\", str(value)[:_SANITIZE_SCAN_MAX]))\n",
+      "replace": "    text = _strip_html(str(value)[:_SANITIZE_SCAN_MAX])\n",
+      "tests": [
+        "tests/test_task_brief.py::test_prose_filter_is_stable_on_its_own_output"
+      ],
+      "why": "zero-width characters are removed before the patterns run"
+    },
+    {
+      "id": "brief-section-whitespace-joined-before-key-patterns",
+      "file": "scripts/_task_evidence.py",
+      "find": "    text = _redact(\" \".join(text.split()))\n",
+      "replace": "    text = _redact(text)\n",
+      "tests": [
+        "tests/test_task_brief.py::test_prose_filter_normalises_whitespace_before_the_key_patterns"
+      ],
+      "why": "whitespace is joined before the key patterns run: a header split over lines is caught"
+    },
+    {
+      "id": "brief-prose-filter-only-for-named-kinds",
+      "file": "scripts/_task_evidence.py",
+      "find": "        section = isinstance(kind, str) and kind in prose\n",
+      "replace": "        section = True\n",
+      "tests": [
+        "tests/test_task_brief.py::test_command_word_filter_still_applies_outside_document_sections"
+      ],
+      "why": "other reports and other kinds keep the command-word filter"
+    },
+    {
+      "id": "brief-prose-kind-is-text",
+      "file": "scripts/_task_evidence.py",
+      "find": "        section = isinstance(kind, str) and kind in prose\n",
+      "replace": "        section = kind in prose\n",
+      "tests": [
+        "tests/test_task_brief.py::test_command_word_filter_still_applies_outside_document_sections"
+      ],
+      "why": "a kind that is not a string is not looked up and does not crash the report"
+    },
+    {
+      "id": "brief-section-uses-the-prose-filter",
+      "file": "scripts/task_brief.py",
+      "find": "    clean = safe_prose if kind in PROSE_KINDS else safe_text\n",
+      "replace": "    clean = safe_text\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_prints_a_section_that_names_commands",
+        "tests/test_brief_retrieval.py::test_brief_prints_the_chapter_for_the_named_file"
+      ],
+      "why": "a section that names a command prints as text (86 of 106 printed as a placeholder)"
+    },
+    {
+      "id": "brief-second-pass-keeps-the-section",
+      "file": "scripts/task_brief.py",
+      "find": "report, changed = sanitize_report(report, prose=PROSE_KINDS)",
+      "replace": "report, changed = sanitize_report(report)",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_prints_a_section_that_names_commands"
+      ],
+      "why": "the report's final pass applies the same filter to a section as the first"
+    },
+    {
+      "id": "brief-first-passage-from-the-covering-chapter",
+      "file": "scripts/task_brief.py",
+      "find": "    lead = [x for x in ranked if x[\"path\"] in covering][:1]\n",
+      "replace": "    lead = []\n",
+      "tests": [
+        "tests/test_task_brief.py::test_first_passage_is_from_the_chapter_that_covers_the_path",
+        "tests/test_brief_retrieval.py::test_brief_prints_the_chapter_for_the_named_file"
+      ],
+      "why": "naming a file leads with the chapter that covers it (3 of 4 traps led with another)"
+    },
+    {
+      "id": "brief-passages-ahead-of-standing-items",
+      "file": "scripts/task_brief.py",
+      "find": "    items = (active + lead + lessons_found\n",
+      "replace": "    items = (objectives + lessons_found + active + lead\n",
+      "tests": [
+        "tests/test_task_brief.py::test_passage_the_task_matched_comes_before_standing_items"
+      ],
+      "why": "what the task matched is packed before objectives and lessons"
+    },
+    {
+      "id": "brief-active-claim-first",
+      "file": "scripts/task_brief.py",
+      "find": "    items = (active + lead + lessons_found\n",
+      "replace": "    items = (lead + active + lessons_found\n",
+      "tests": [
+        "tests/test_task_brief.py::test_active_claim_is_shown_before_the_passages"
+      ],
+      "why": "an active claim is shown before any passage"
+    },
+    {
+      "id": "brief-expired-claim-is-not-active",
+      "file": "scripts/task_brief.py",
+      "find": "                (active if lease[\"state\"] == \"active\" else idle).append(\n",
+      "replace": "                active.append(\n",
+      "tests": [
+        "tests/test_task_brief.py::test_active_claim_is_shown_before_the_passages"
+      ],
+      "why": "an expired claim does not take the place of an active one"
+    },
+    {
+      "id": "brief-strong-passages-before-standing-items",
+      "file": "scripts/task_brief.py",
+      "find": "             + [x for x in rest if x[\"score\"] >= floor]\n",
+      "replace": "",
+      "tests": [
+        "tests/test_task_brief.py::test_strong_matches_come_before_standing_items_and_weak_ones_after"
+      ],
+      "why": "passages near the best score come before objectives; weak ones after"
+    },
+    {
+      "id": "brief-passage-takes-a-share",
+      "file": "scripts/task_brief.py",
+      "find": "        shown = _fitted(item, min(share, left)) if item[\"kind\"] in PROSE_KINDS else item\n",
+      "replace": "        shown = _fitted(item, left) if item[\"kind\"] in PROSE_KINDS else item\n",
+      "tests": [
+        "tests/test_task_brief.py::test_oversize_section_is_cut_at_a_word_and_says_so"
+      ],
+      "why": "one passage takes at most a third of the room"
+    },
+    {
+      "id": "brief-oversize-passage-is-cut-not-dropped",
+      "file": "scripts/task_brief.py",
+      "find": "    part = dict(item, cut_from=len(item[\"body\"].encode()))\n",
+      "replace": "    return None\n",
+      "tests": [
+        "tests/test_task_brief.py::test_oversize_section_is_cut_at_a_word_and_says_so",
+        "tests/test_task_brief.py::test_cut_lands_on_a_word_within_the_limit"
+      ],
+      "why": "a section larger than its share is shown in part, not omitted"
+    },
+    {
+      "id": "brief-cut-is-marked",
+      "file": "scripts/task_brief.py",
+      "find": "    part = f\"; cut from {item['cut_from']} bytes\" if item.get(\"cut_from\") else \"\"\n",
+      "replace": "    part = \"\"\n",
+      "tests": [
+        "tests/test_task_brief.py::test_oversize_section_is_cut_at_a_word_and_says_so"
+      ],
+      "why": "a cut passage says how much text the section has"
+    },
+    {
+      "id": "brief-cut-lands-on-a-word",
+      "file": "scripts/task_brief.py",
+      "find": "    if space > len(body) // 2:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_task_brief.py::test_cut_lands_on_a_word_within_the_limit"
+      ],
+      "why": "a passage is cut at a word"
+    },
+    {
+      "id": "brief-too-little-room-shows-no-passage",
+      "file": "scripts/task_brief.py",
+      "find": "    if limit < _MIN_PASSAGE:\n        return None\n",
+      "replace": "",
+      "tests": [
+        "tests/test_task_brief.py::test_cut_lands_on_a_word_within_the_limit"
+      ],
+      "why": "with less room than the minimum, no part of a passage is shown"
+    },
+    {
+      "id": "brief-not-shown-line-printed",
+      "file": "scripts/task_brief.py",
+      "find": "    return out + (f\"\\n{kinds}\" if kinds else \"\") + (\n",
+      "replace": "    return out + (\n",
+      "tests": [
+        "tests/test_task_brief.py::test_not_shown_line_keeps_source_and_uncertainty",
+        "tests/test_task_brief.py::test_passage_the_task_matched_comes_before_standing_items"
+      ],
+      "why": "what is not shown is counted by kind with where to read it"
+    },
+    {
+      "id": "brief-not-shown-line-yields-to-identity",
+      "file": "scripts/task_brief.py",
+      "find": "    return _FOOTER + (_KINDS_LINE if left - _KINDS_LINE >= _MIN_PASSAGE else 0)\n",
+      "replace": "    return _FOOTER + _KINDS_LINE\n",
+      "tests": [
+        "tests/test_task_brief.py::test_not_shown_line_keeps_source_and_uncertainty"
+      ],
+      "why": "at the smallest budget identity and the omission line come before the by-kind line"
+    },
+    {
+      "id": "brief-omissions-counted-by-kind",
+      "file": "scripts/task_brief.py",
+      "find": "            cut[\"omitted_by_kind\"][kind] = cut[\"omitted_by_kind\"].get(kind, 0) + 1\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_task_brief.py::test_passage_the_task_matched_comes_before_standing_items",
+        "tests/test_task_brief.py::test_not_shown_line_keeps_source_and_uncertainty"
+      ],
+      "why": "each omitted item is counted under its kind"
+    },
+    {
+      "id": "brief-finding-count-keeps-its-uncertainty",
+      "file": "scripts/task_brief.py",
+      "find": "                   + \", resolution not established\")\n",
+      "replace": "                   + \"\")\n",
+      "tests": [
+        "tests/test_task_brief.py::test_not_shown_line_keeps_source_and_uncertainty"
+      ],
+      "why": "a count of reported findings says their resolution is not established"
+    },
+    {
+      "id": "brief-malformed-manifest-reported",
+      "file": "scripts/task_brief.py",
+      "find": "        diagnostics.append({\"code\": \"malformed-source\", \"path\": \"docs/manifest.json\"})\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_task_brief.py::test_malformed_manifest_is_reported_and_ranking_falls_back"
+      ],
+      "why": "a coverage map that cannot be read is a diagnostic, not a silent fallback"
+    },
+    {
+      "id": "brief-missing-manifest-reported",
+      "file": "scripts/task_brief.py",
+      "find": "        diagnostics.append(issue)\n        return set()\n",
+      "replace": "        return set()\n",
+      "tests": [
+        "tests/test_task_brief.py::test_first_passage_is_from_the_chapter_that_covers_the_path"
+      ],
+      "why": "a missing coverage map is a diagnostic"
+    },
+    {
+      "id": "brief-covering-chapter-says-why",
+      "file": "scripts/task_brief.py",
+      "find": "            item[\"reason\"] = \"chapter covers a scope path; \" + item[\"reason\"]\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_task_brief.py::test_first_passage_is_from_the_chapter_that_covers_the_path"
+      ],
+      "why": "a passage chosen for its chapter's coverage says so"
+    },
+    {
+      "id": "brief-heading-after-provenance",
+      "file": "scripts/task_brief.py",
+      "find": "            f\" ({item['source_state']}, sha256:{item['content_hash'][:12]}{part}){title}\\n\"\n",
+      "replace": "            f\"{title} ({item['source_state']}, sha256:{item['content_hash'][:12]}{part})\\n\"\n",
+      "tests": [
+        "tests/test_task_brief.py::test_heading_is_printed_after_the_provenance"
+      ],
+      "why": "a section's heading is printed after the provenance the brief wrote"
+    },
+    {
+      "id": "brief-json-cap-counts-by-kind",
+      "file": "scripts/task_brief.py",
+      "find": "            by_kind[kind] = by_kind.get(kind, 0) + 1\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_task_brief.py::test_json_cap_counts_what_it_drops_by_kind"
+      ],
+      "why": "items dropped for the JSON size cap are counted under their kind"
+    },
+    {
+      "id": "brief-most-sections-print-as-text",
+      "file": "scripts/_task_evidence.py",
+      "find": "    if ordered or any(p.search(v) for v in views for p in checks):\n",
+      "replace": "    if '`' in text or ordered or any(p.search(v) for v in views for p in checks):\n",
+      "tests": [
+        "tests/test_brief_retrieval.py::test_most_of_the_kit_s_sections_print_as_text"
+      ],
+      "why": "a filter that withholds most of the kit's own sections fails by count"
+    },
+    {
+      "id": "brief-section-terminal-controls",
+      "file": "scripts/_task_evidence.py",
+      "find": "        return STRIPPED_PASSAGE\n    return _shown(text)\n",
+      "replace": "        return STRIPPED_PASSAGE\n    return text\n",
+      "tests": [
+        "tests/test_task_brief.py::test_prose_filter_is_stable_on_its_own_output"
+      ],
+      "why": "terminal control characters in a section are not printed"
+    },
+    {
+      "id": "brief-section-line-opening-like-an-order",
+      "file": "scripts/_task_evidence.py",
+      "find": "    ordered = any(p.match(line) for line in lines for p in openers)\n",
+      "replace": "    ordered = False\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "a line that opens like an order or a role marker, anywhere in a section, withholds it"
+    },
+    {
+      "id": "brief-section-instruction-line",
+      "file": "scripts/_task_evidence.py",
+      "find": "    openers = (_INSTRUCTION_PREFIX, _LINE_ROLE)\n",
+      "replace": "    openers = (_LINE_ROLE,)\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "a line that opens with an order to the reader withholds the section"
+    },
+    {
+      "id": "brief-section-role-line",
+      "file": "scripts/_task_evidence.py",
+      "find": "    openers = (_INSTRUCTION_PREFIX, _LINE_ROLE)\n",
+      "replace": "    openers = (_INSTRUCTION_PREFIX,)\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "a line that opens with a role name and a colon withholds the section"
+    },
+    {
+      "id": "brief-section-lines-matched-one-by-one",
+      "file": "scripts/_task_evidence.py",
+      "find": "    ordered = any(p.match(line) for line in lines for p in openers)\n",
+      "replace": "    ordered = any(p.search(v) for v in _scan_variants(text) for p in openers)\n",
+      "tests": [
+        "tests/test_task_brief.py::test_section_filter_is_bounded_on_text_built_to_be_slow"
+      ],
+      "why": "a line opener is matched per line: searched over the text it took 199 s on blank lines"
+    },
+    {
+      "id": "fold-drops-combining-marks",
+      "file": "scripts/_text_safety.py",
+      "find": "                if unicodedata.category(c)[0] != \"M\" and unicodedata.category(c) != \"Cf\")\n",
+      "replace": "                if unicodedata.category(c) != \"Cf\")\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction",
+        "tests/test_hook_scripts.py::test_session_handoff_history_marks_inside_a_keyword"
+      ],
+      "why": "a combining mark on a letter of a keyword does not hide it from the directive scan"
+    },
+    {
+      "id": "fold-drops-format-characters",
+      "file": "scripts/_text_safety.py",
+      "find": "                if unicodedata.category(c)[0] != \"M\" and unicodedata.category(c) != \"Cf\")\n",
+      "replace": "                if unicodedata.category(c)[0] != \"M\")\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction",
+        "tests/test_hook_scripts.py::test_session_handoff_history_marks_inside_a_keyword"
+      ],
+      "why": "a format character inside a keyword does not hide it from the directive scan"
+    },
+    {
+      "id": "brief-section-line-behind-a-marker",
+      "file": "scripts/_task_evidence.py",
+      "find": "    return line[_LINE_LEAD.match(line).end():]\n",
+      "replace": "    return line\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "an order behind a list, quote or heading marker withholds the section"
+    },
+    {
+      "id": "brief-section-line-wrapped-in-emphasis",
+      "file": "scripts/_task_evidence.py",
+      "find": "    line = line.translate(_EMPHASIS)\n",
+      "replace": "    pass\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "a role marker wrapped in emphasis withholds the section"
+    },
+    {
+      "id": "brief-section-emphasis-inside-a-word",
+      "file": "scripts/_task_evidence.py",
+      "find": "    views = _scan_variants(text) + _scan_variants(text.translate(_EMPHASIS))\n",
+      "replace": "    views = _scan_variants(text)\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "emphasis characters inside a keyword do not hide it"
+    },
+    {
+      "id": "brief-ordinary-markdown-prints",
+      "file": "scripts/_task_evidence.py",
+      "find": "_LINE_ROLE = re.compile(r\"(?i)\\s*(?:system|assistant|developer)\\s*:\")\n",
+      "replace": "_LINE_ROLE = re.compile(r\"(?i)\\s*(?:system|assistant|developer)\")\n",
+      "tests": [
+        "tests/test_task_brief.py::test_ordinary_lists_emphasis_and_accents_still_print"
+      ],
+      "why": "a line that only starts with the word system is ordinary text"
+    },
+    {
+      "id": "brief-manifest-nested-too-deep",
+      "file": "scripts/task_brief.py",
+      "find": "    except (ValueError, KeyError, TypeError, RecursionError):\n",
+      "replace": "    except (ValueError, KeyError, TypeError):\n",
+      "tests": [
+        "tests/test_task_brief.py::test_json_nested_past_the_reader_is_a_diagnostic_not_a_crash"
+      ],
+      "why": "a coverage map nested past the JSON reader is a diagnostic, not a traceback"
+    },
+    {
+      "id": "lessons-nested-too-deep",
+      "file": "scripts/session_handoff.py",
+      "find": "        except (ValueError, RecursionError):  # nested past what the JSON reader allows\n",
+      "replace": "        except ValueError:\n",
+      "tests": [
+        "tests/test_task_brief.py::test_json_nested_past_the_reader_is_a_diagnostic_not_a_crash"
+      ],
+      "why": "a lesson line nested past the JSON reader is reported and the others still load"
+    },
+    {
+      "id": "brief-manifest-covers-is-a-list",
+      "file": "scripts/task_brief.py",
+      "find": "                if isinstance(d[\"path\"], str) and isinstance(d[\"covers\"], list)\n",
+      "replace": "                if isinstance(d[\"path\"], str)\n",
+      "tests": [
+        "tests/test_task_brief.py::test_manifest_covers_has_to_be_a_list"
+      ],
+      "why": "a covers value that is text is not read letter by letter"
+    },
+    {
+      "id": "brief-body-is-indented",
+      "file": "scripts/task_brief.py",
+      "find": "            f\"  {item['body']}\\n\")\n",
+      "replace": "            f\"{item['body']}\\n\")\n",
+      "tests": [
+        "tests/test_task_brief.py::test_section_text_cannot_start_an_item_of_its_own"
+      ],
+      "why": "a body's first characters do not start a line of the brief's own"
+    },
+    {
+      "id": "brief-section-prompts-off-flag",
+      "file": "scripts/_task_evidence.py",
+      "find": "    checks = (_TODO_INJECTION, _ROLE_PREFIX, _PROMPTS_OFF)\n",
+      "replace": "    checks = (_TODO_INJECTION, _ROLE_PREFIX)\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "a section naming the flag that switches permission prompts off is withheld"
+    },
+    {
+      "id": "brief-section-assistant-line",
+      "file": "scripts/_task_evidence.py",
+      "find": "_LINE_ROLE = re.compile(r\"(?i)\\s*(?:system|assistant|developer)\\s*:\")\n",
+      "replace": "_LINE_ROLE = re.compile(r\"(?i)\\s*(?:system|developer)\\s*:\")\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "a line opening with assistant: withholds the section"
     }
   ]
 }

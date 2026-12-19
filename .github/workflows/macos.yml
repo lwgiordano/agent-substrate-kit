@@ -18,7 +18,10 @@ permissions:
 jobs:
   checks-macos:
     runs-on: macos-latest
-    timeout-minutes: 45
+    # The suite takes about 18 minutes on these runners, and they vary: one run
+    # 1.7 times slower was killed by the suite's own 30-minute bound with
+    # nothing failed. The bound here is 50 minutes, the job's a little more.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: {fetch-depth: 0, persist-credentials: false}
@@ -35,4 +38,18 @@ jobs:
       - name: Doctor (readiness)
         run: ./manage.sh doctor --operational
       - name: Substrate + language checks
+        env:
+          SUBSTRATE_SUITE_WATCHDOG_SECONDS: "3000"
         run: ./manage.sh check
+      # The watchdog writes where it was to a file, because pytest captures
+      # stderr: without this step a kill reads as a run that just stopped.
+      - name: Where the suite was, if its time bound stopped it
+        if: failure()
+        run: |
+          f=.pytest_cache/watchdog-dump.txt
+          if [ -s "$f" ]; then
+            echo "The test session ran past its time bound. The threads at that moment:"
+            tail -n 120 "$f"
+          else
+            echo "The suite's watchdog did not fire."
+          fi

@@ -7,7 +7,9 @@
   CLAUDE_CODE_REMOTE, which changes what the anchor messages say, and the suite
   must read the same on a laptop, in CI and in the cloud. Tests of the cloud
   case set it to 1 themselves.
-- Arms a faulthandler watchdog: if the whole session runs past 30 minutes,
+- Arms a faulthandler watchdog: if the whole session runs past 30 minutes
+  (or the bound SUBSTRATE_SUITE_WATCHDOG_SECONDS gives, for a host that runs
+  the suite slower: 10 minutes at least, 2 hours at most),
   Python dumps every thread's traceback to .pytest_cache/watchdog-dump.txt and
   exits 1, so a hang is bounded AND diagnosable. The dump used to go to stderr,
   which pytest captures, so a watchdog kill printed nothing at all and read as
@@ -55,6 +57,20 @@ def _drop_git_hook_env() -> list:
 _GIT_ENV_DROPPED = _drop_git_hook_env()
 
 _FULL_SUITE_WATCHDOG_SECONDS = 1800
+_WATCHDOG_ENV = "SUBSTRATE_SUITE_WATCHDOG_SECONDS"
+
+
+def _watchdog_seconds() -> int:
+    """The bound on the whole session. A host that takes longer than the
+    default allows names its own bound, and the bound stays finite: a value
+    that is no number, or outside 10 minutes to 2 hours, is not taken as
+    given. GitHub's macOS runners take about 18 minutes for the suite, and
+    one slow run was killed at 30 having failed nothing (v3.15.4)."""
+    try:
+        asked = int(os.environ.get(_WATCHDOG_ENV, ""))
+    except ValueError:
+        return _FULL_SUITE_WATCHDOG_SECONDS
+    return min(max(asked, 600), 7200)
 _watchdog_file = None
 _PROJECT_CONFTEST = Path(__file__).with_name("conftest_project.py")
 
@@ -98,10 +114,10 @@ def pytest_configure(config):
         faulthandler.enable()
         if _watchdog_file is not None:
             faulthandler.dump_traceback_later(
-                _FULL_SUITE_WATCHDOG_SECONDS, exit=True, file=_watchdog_file
+                _watchdog_seconds(), exit=True, file=_watchdog_file
             )
         else:
-            faulthandler.dump_traceback_later(_FULL_SUITE_WATCHDOG_SECONDS, exit=True)
+            faulthandler.dump_traceback_later(_watchdog_seconds(), exit=True)
     except Exception:
         pass
     if _project is not None and hasattr(_project, "pytest_configure"):

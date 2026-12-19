@@ -6013,8 +6013,8 @@
     {
       "id": "vault-tracked-file-refused-before-asking",
       "file": "scripts/vault.py",
-      "find": "    _refuse_tracked(root, path)\n    # A shared key replaced here is written into every other project the shared\n",
-      "replace": "    # A shared key replaced here is written into every other project the shared\n",
+      "find": "    _refuse_tracked(root, path)\n    places = [path] + ([shared_values()] if shared else [])",
+      "replace": "    places = [path] + ([shared_values()] if shared else [])",
       "tests": [
         "tests/test_vault.py::test_a_file_git_tracks_is_refused_before_the_person_is_asked"
       ],
@@ -6133,7 +6133,7 @@
     {
       "id": "vault-shared-replace-names-every-place",
       "file": "scripts/vault.py",
-      "find": "    places = [path] + ([shared_values()] if shared else []) + others\n",
+      "find": "    places = [path] + ([shared_values()] if shared else []) + [t[2] for t in targets]\n",
       "replace": "    places = [path]\n",
       "tests": [
         "tests/test_vault.py::test_a_shared_replace_names_every_project_it_writes_to"
@@ -6343,8 +6343,8 @@
     {
       "id": "vault-run-project-keys-only",
       "file": "scripts/vault.py",
-      "find": "        v = value_of(_read(value_file(root, rel)), n)\n",
-      "replace": "        v = value_of(_read(value_file(root, rel)), n) or value_of(_read(shared_values()), n)\n",
+      "find": "        v = value_of(_dotenv(value_file(root, rel)), n)\n",
+      "replace": "        v = value_of(_dotenv(value_file(root, rel)), n) or value_of(_dotenv(shared_values()), n)\n",
       "tests": [
         "tests/test_vault.py::test_run_takes_keys_from_the_project_only"
       ],
@@ -6391,16 +6391,6 @@
       "why": "the agent confirms a guessed key against its fingerprint"
     },
     {
-      "id": "vault-control-characters-refused",
-      "file": "scripts/vault.py",
-      "find": "    if any(ord(c) < 0x20 or ord(c) == 0x7F or c in \"\\x85  \" for c in value):\n",
-      "replace": "    if \"\\n\" in value:\n",
-      "tests": [
-        "tests/test_vault.py::test_cancel_and_empty_save_nothing"
-      ],
-      "why": "a value with a form feed is saved on one line and split on the next edit"
-    },
-    {
       "id": "vault-masks-encoded-forms",
       "file": "scripts/vault.py",
       "find": "                    for form in _printed_forms(v)), key=lambda x: -len(x[0]))\n",
@@ -6419,16 +6409,6 @@
         "tests/test_vault.py::test_run_refuses_what_can_turn_a_key_into_text"
       ],
       "why": "`vault run K -- python3 -` runs code the agent pipes in"
-    },
-    {
-      "id": "vault-lines-split-at-line-feeds",
-      "file": "scripts/vault.py",
-      "find": "    return [line[:-1] if line.endswith(\"\\r\") else line for line in text.split(\"\\n\")]\n",
-      "replace": "    return text.splitlines()\n",
-      "tests": [
-        "tests/test_vault.py::test_lines_split_where_dotenv_readers_split_them"
-      ],
-      "why": "a form feed inside a line makes the vault see a second key"
     },
     {
       "id": "policy-inner-script-inherits-variables",
@@ -6593,8 +6573,8 @@
     {
       "id": "vault-fingerprint-before-save",
       "file": "scripts/vault.py",
-      "find": "    fp = _fingerprint(value)        # before anything is saved: it may fail\n    notes = _save_in_project(root, path, name, value)\n",
-      "replace": "    notes = _save_in_project(root, path, name, value)\n    fp = _fingerprint(value)\n",
+      "find": "    fp = _fingerprint(value)        # before anything is saved: it may fail\n    if shared:\n",
+      "replace": "    _save_in_project(root, path, name, value)\n    fp = _fingerprint(value)\n    if shared:\n",
       "tests": [
         "tests/test_vault.py::test_nothing_is_saved_when_the_fingerprint_cannot_be_made"
       ],
@@ -6603,8 +6583,8 @@
     {
       "id": "vault-no-blank-line-before-a-new-key",
       "file": "scripts/vault.py",
-      "find": "    if lines and lines[-1] == \"\":\n        lines.pop()                 # the text's own last line feed\n",
-      "replace": "",
+      "find": "        if out and not out[-1].endswith(\"\\n\"):\n",
+      "replace": "        if out:\n",
       "tests": [
         "tests/test_vault.py::test_an_appended_key_adds_no_blank_line"
       ],
@@ -6613,8 +6593,8 @@
     {
       "id": "vault-index-entries-shape-checked",
       "file": "scripts/vault.py",
-      "find": "    keys = {k: v for k, v in data[\"keys\"].items() if isinstance(k, str) and isinstance(v, dict)}\n",
-      "replace": "    keys = dict(data[\"keys\"])\n",
+      "find": "        if not (isinstance(name, str) and NAME.fullmatch(name) and isinstance(raw, dict)):\n            continue\n",
+      "replace": "",
       "tests": [
         "tests/test_vault.py::test_an_index_entry_of_the_wrong_shape_is_ignored"
       ],
@@ -7370,6 +7350,626 @@
         "tests/test_hook_scripts.py::test_a_system_folder_is_protected_where_it_is_a_link"
       ],
       "why": "`cd / && rm -rf *` and `rm -rf ../*` from a folder under the root pass"
+    },
+    {
+      "id": "vault-refuses-a-value-some-reader-expands",
+      "file": "scripts/vault.py",
+      "find": "    if \"${\" in value:\n        raise VaultError(\"the value holds `${`",
+      "replace": "    if False:\n        raise VaultError(\"the value holds `${`",
+      "tests": [
+        "tests/test_vault.py::test_a_value_no_form_carries_is_refused_before_anything_is_saved",
+        "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
+      ],
+      "why": "a value holding `${NAME}` is saved in single quotes, and python-dotenv hands the program something else"
+    },
+    {
+      "id": "vault-single-quotes-only-where-every-reader-is-literal",
+      "file": "scripts/vault.py",
+      "find": "    if \"'\" not in value and \"\\\\\\\\\" not in value and not value.endswith(\"\\\\\"):\n",
+      "replace": "    if \"'\" not in value:\n",
+      "tests": [
+        "tests/test_vault.py::test_each_form_is_the_one_every_reader_takes_back",
+        "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
+      ],
+      "why": "a doubled backslash is halved by python-dotenv, and a value ending in a backslash loses it every key of the file"
+    },
+    {
+      "id": "vault-double-quotes-hold-no-backslash",
+      "file": "scripts/vault.py",
+      "find": "    if '\"' not in value and \"\\\\\" not in value:\n",
+      "replace": "    if '\"' not in value:\n",
+      "tests": [
+        "tests/test_vault.py::test_each_form_is_the_one_every_reader_takes_back",
+        "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
+      ],
+      "why": "a backslash in double quotes is kept by Node and unescaped by python-dotenv"
+    },
+    {
+      "id": "vault-a-value-is-checked-before-anything-is-written",
+      "file": "scripts/vault.py",
+      "find": "    _quote(value)                   # refused here, before anything is written\n",
+      "replace": "",
+      "tests": [
+        "tests/test_vault.py::test_a_value_no_form_carries_is_refused_before_anything_is_saved"
+      ],
+      "why": "a value that cannot be saved is refused after .gitignore, or the shared store, was already written"
+    },
+    {
+      "id": "vault-a-quoted-value-is-one-record",
+      "file": "scripts/vault.py",
+      "find": "        if not q or q not in _QUOTE_CHARS:\n",
+      "replace": "        if True:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_value_inside_a_quoted_note_is_not_an_assignment"
+      ],
+      "why": "a line inside a quoted value that spans lines is taken for an assignment, and a replace rewrites it"
+    },
+    {
+      "id": "vault-leaves-a-file-with-a-line-no-reader-agrees-on",
+      "file": "scripts/vault.py",
+      "find": "            if line.strip(\" \\t\\r\\n\") and not line.lstrip(\" \\t\").startswith(\"#\"):\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte",
+        "tests/test_vault_readers.py::test_what_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "a lone quote on a line, which makes python-dotenv drop the lines after it, is edited around"
+    },
+    {
+      "id": "vault-leaves-a-file-with-a-white-space-value",
+      "file": "scripts/vault.py",
+      "find": "        if not body and line[m.end():].rstrip(\"\\r\\n\"):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte",
+        "tests/test_vault_readers.py::test_what_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "`NAME= ` is taken as empty, where Node takes the next line as its value"
+    },
+    {
+      "id": "vault-leaves-a-file-with-an-escaped-closing-quote",
+      "file": "scripts/vault.py",
+      "find": "        if joined[close - 1] == \"\\\\\":\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte",
+        "tests/test_vault_readers.py::test_what_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "a backslash before a closing quote ends the value for Node and not for python-dotenv"
+    },
+    {
+      "id": "vault-leaves-a-file-with-text-after-a-closing-quote",
+      "file": "scripts/vault.py",
+      "find": "        if \"\\n\" in tail.rstrip(\"\\n\") or not _AFTER_QUOTE.match(tail.rstrip(\"\\r\\n\")):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte",
+        "tests/test_vault_readers.py::test_what_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "text after a closing quote is read three ways by the three readers"
+    },
+    {
+      "id": "vault-leaves-a-file-with-a-backtick-value-over-lines",
+      "file": "scripts/vault.py",
+      "find": "        if q == \"`\" and i > start:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte",
+        "tests/test_vault_readers.py::test_what_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "a backtick value over two lines is one value to Node and two lines to python-dotenv"
+    },
+    {
+      "id": "vault-reads-no-backtick-value",
+      "file": "scripts/vault.py",
+      "find": "    elif raw[:1] == \"`\":\n",
+      "replace": "    elif False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_value_the_readers_read_differently_is_not_handed_to_a_command"
+      ],
+      "why": "a command is handed a backtick-quoted value with its backticks, which Node would have dropped"
+    },
+    {
+      "id": "vault-reads-no-backslash-in-double-quotes",
+      "file": "scripts/vault.py",
+      "find": "        elif raw[0] == '\"' and \"\\\\\" in inner:\n",
+      "replace": "        elif False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_value_the_readers_read_differently_is_not_handed_to_a_command"
+      ],
+      "why": "a command is handed `a\\nb` where the app reads a line break"
+    },
+    {
+      "id": "vault-reads-no-unspaced-hash",
+      "file": "scripts/vault.py",
+      "find": "        elif \"#\" not in raw:\n            return raw\n",
+      "replace": "        elif True:\n            return raw\n",
+      "tests": [
+        "tests/test_vault.py::test_a_value_the_readers_read_differently_is_not_handed_to_a_command"
+      ],
+      "why": "a command is handed `abc#def` where Node reads `abc`"
+    },
+    {
+      "id": "vault-keeps-the-files-line-ends",
+      "file": "scripts/vault.py",
+      "find": "    eol = \"\\r\\n\" if \"\\r\\n\" in text else \"\\n\"\n",
+      "replace": "    eol = \"\\n\"\n",
+      "tests": [
+        "tests/test_vault.py::test_every_other_byte_of_the_file_is_kept"
+      ],
+      "why": "a key added to a CRLF file ends in a bare line feed"
+    },
+    {
+      "id": "vault-refuses-a-file-that-is-not-utf8",
+      "file": "scripts/vault.py",
+      "find": "        raise VaultError(f\"{path.name} is not UTF-8 text; nothing was changed\") from None\n",
+      "replace": "        return raw.decode(\"utf-8\", errors=\"replace\")\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_that_is_not_utf8_is_refused"
+      ],
+      "why": "bytes that are not UTF-8 are replaced when the file is rewritten"
+    },
+    {
+      "id": "vault-a-project-is-asked-whether-it-uses-the-shared-key",
+      "file": "scripts/vault.py",
+      "find": "            if not _uses(oentry, sentry, other):\n",
+      "replace": "            if False and oentry:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_project_that_forgot_a_shared_key_keeps_the_one_it_saved_after",
+        "tests/test_vault.py::test_a_shared_replace_names_every_project_it_writes_to"
+      ],
+      "why": "a project on the shared key's list is written whatever its own index says"
+    },
+    {
+      "id": "vault-the-previous-value-is-checked-before-a-project-is-written",
+      "file": "scripts/vault.py",
+      "find": "            if listed not in behind and (old_shared is None or value_of(otext, name) != old_shared):\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_project_whose_value_is_not_the_shared_one_is_left_alone"
+      ],
+      "why": "a value changed by hand in another project is overwritten by a replace elsewhere"
+    },
+    {
+      "id": "vault-forget-takes-the-project-off-the-shared-list",
+      "file": "scripts/vault.py",
+      "find": "                _unlink_project(name, root)     # a later replace elsewhere leaves this project alone\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_vault.py::test_a_project_that_forgot_a_shared_key_keeps_the_one_it_saved_after"
+      ],
+      "why": "a project that forgot a shared key stays on its list"
+    },
+    {
+      "id": "vault-a-taken-shared-name-is-refused",
+      "file": "scripts/vault.py",
+      "find": "        if in_store and not _uses(entry, sentry, root):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_second_project_cannot_add_a_shared_key_under_a_taken_name"
+      ],
+      "why": "a second project adds a shared key under a name the store holds, and the first keeps the old value"
+    },
+    {
+      "id": "vault-a-replace-that-missed-a-project-exits-4",
+      "file": "scripts/vault.py",
+      "find": "    if partial:\n        return _fail(",
+      "replace": "    if False:\n        return _fail(",
+      "tests": [
+        "tests/test_vault.py::test_a_shared_replace_that_misses_a_project_exits_4_and_records_it",
+        "tests/test_vault.py::test_a_project_whose_value_is_not_the_shared_one_is_left_alone"
+      ],
+      "why": "a replace that left a project on the old value exits 0"
+    },
+    {
+      "id": "vault-who-is-behind-is-recorded-before-any-project-is-written",
+      "file": "scripts/vault.py",
+      "find": "        sentry[\"behind\"] = ([str(root)] + [t[0] for t in targets]\n",
+      "replace": "        sentry[\"behind\"] = ([]\n",
+      "tests": [
+        "tests/test_vault.py::test_a_shared_replace_that_misses_a_project_exits_4_and_records_it"
+      ],
+      "why": "a replace that stops half way leaves no record of who holds the old value"
+    },
+    {
+      "id": "vault-use-brings-a-project-up-to-date",
+      "file": "scripts/vault.py",
+      "find": "    _link_project(sentry, root)\n    _not_behind(sentry, root)\n    _save_index(shared_index(), sidx)\n",
+      "replace": "    _link_project(sentry, root)\n    _save_index(shared_index(), sidx)\n",
+      "tests": [
+        "tests/test_vault.py::test_a_shared_replace_that_misses_a_project_exits_4_and_records_it"
+      ],
+      "why": "a project that took the current value with `use` is still recorded as behind"
+    },
+    {
+      "id": "vault-replace-and-forget-follow-the-recorded-file",
+      "file": "scripts/vault.py",
+      "find": "    if entry and entry.get(\"file\"):\n        return value_file(root, entry[\"file\"])\n",
+      "replace": "    if False:\n        return value_file(root, entry[\"file\"])\n",
+      "tests": [
+        "tests/test_vault.py::test_the_recorded_file_wins_over_another_that_sets_the_name"
+      ],
+      "why": "a replace by name alone ignores the file the key was saved to"
+    },
+    {
+      "id": "vault-a-key-with-no-record-is-found-where-it-is",
+      "file": "scripts/vault.py",
+      "find": "        if holders:\n            return holders[0]\n",
+      "replace": "        if False:\n            return holders[0]\n",
+      "tests": [
+        "tests/test_vault.py::test_a_key_the_vault_did_not_save_is_found_where_it_is"
+      ],
+      "why": "a key saved by hand in .env.local is replaced by writing a second copy to .env"
+    },
+    {
+      "id": "vault-a-move-removes-the-old-copy",
+      "file": "scripts/vault.py",
+      "find": "    if old is not None:\n        try:\n            _write(old, with_value(_dotenv(old), name, None), private=True)\n",
+      "replace": "    if False:\n        try:\n            _write(old, with_value(_dotenv(old), name, None), private=True)\n",
+      "tests": [
+        "tests/test_vault.py::test_a_move_is_asked_for_by_name_and_takes_the_old_copy_with_it"
+      ],
+      "why": "a key moved to another file leaves its old value where the program reads it"
+    },
+    {
+      "id": "vault-forget-names-a-copy-it-left",
+      "file": "scripts/vault.py",
+      "find": "    for other_file in _holders(root, name):\n        _say(f\"  {name} is still set in",
+      "replace": "    for other_file in []:\n        _say(f\"  {name} is still set in",
+      "tests": [
+        "tests/test_vault.py::test_a_key_the_vault_did_not_save_is_found_where_it_is",
+        "tests/test_vault.py::test_the_recorded_file_wins_over_another_that_sets_the_name"
+      ],
+      "why": "forget reports a key removed while another file of the project still sets it"
+    },
+    {
+      "id": "vault-forget-says-when-there-is-nothing-to-delete",
+      "file": "scripts/vault.py",
+      "find": "        if not held and name not in index[\"keys\"]:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_forget_deletes_only_when_the_person_allows_it"
+      ],
+      "why": "the person is asked to allow deleting a key that is not there, and told it was removed"
+    },
+    {
+      "id": "vault-the-command-for-the-person-keeps-the-file",
+      "file": "scripts/vault.py",
+      "find": "    if getattr(args, \"file\", None):\n        parts += [\"--file\", _clean(args.file)]\n",
+      "replace": "    if False:\n        parts += [\"--file\", _clean(args.file)]\n",
+      "tests": [
+        "tests/test_vault.py::test_the_command_for_the_person_keeps_what_was_asked_for"
+      ],
+      "why": "the command the person is given to run saves the key to a different file than was asked for"
+    },
+    {
+      "id": "vault-the-command-for-the-person-keeps-the-facts",
+      "file": "scripts/vault.py",
+      "find": "        for item in getattr(args, key, None) or []:\n            parts += [flag, _clean(item)]\n",
+      "replace": "        for item in []:\n            parts += [flag, _clean(item)]\n",
+      "tests": [
+        "tests/test_vault.py::test_the_command_for_the_person_keeps_what_was_asked_for"
+      ],
+      "why": "the hosts a key is sent to are lost when the person has to run the command"
+    },
+    {
+      "id": "vault-the-terminal-shows-where-the-value-goes",
+      "file": "scripts/vault.py",
+      "find": "        for extra in lines[1:]:\n            print(f\"{title}: {extra}\", file=sys.stderr, flush=True)\n",
+      "replace": "        for extra in []:\n            print(f\"{title}: {extra}\", file=sys.stderr, flush=True)\n",
+      "tests": [
+        "tests/test_vault.py::test_the_terminal_shows_where_the_value_goes"
+      ],
+      "why": "a person typing a key in a terminal is not shown the files it is saved to"
+    },
+    {
+      "id": "vault-index-lists-hold-text-only",
+      "file": "scripts/vault.py",
+      "find": "                items = [x for x in raw[k] if isinstance(x, str)][:LIST_CAP]\n",
+      "replace": "                items = list(raw[k])[:LIST_CAP]\n",
+      "tests": [
+        "tests/test_vault.py::test_an_index_with_values_of_the_wrong_type_still_lists"
+      ],
+      "why": "a number planted in an index list makes `list` fail"
+    },
+    {
+      "id": "vault-list-answers-for-a-file-it-cannot-read",
+      "file": "scripts/vault.py",
+      "find": "            problems.append(str(e))\n            unread.add(rel)\n            return []\n",
+      "replace": "            raise\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte"
+      ],
+      "why": "one odd line in a dotenv file makes `list` and `check` fail"
+    },
+    {
+      "id": "vault-leaves-a-file-with-a-control-character",
+      "file": "scripts/vault.py",
+      "find": "        if _CONTROL.search(body):\n            raise VaultError(f\"line {at + 1} holds a control character",
+      "replace": "        if False:\n            raise VaultError(f\"line {at + 1} holds a control character",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte",
+        "tests/test_vault.py::test_lines_split_where_dotenv_readers_split_them",
+        "tests/test_vault_readers.py::test_what_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "`K=old<CR>Z=keep` is one line to the vault and two keys to Node: a replace of K deletes Z"
+    },
+    {
+      "id": "vault-leaves-a-file-with-white-space-after-the-equals-only-some-skip",
+      "file": "scripts/vault.py",
+      "find": "        if q.isspace() or q == \"\\ufeff\":\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte",
+        "tests/test_vault_readers.py::test_what_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "after `=` and a no-break space python-dotenv reads a quote as the start of a quoted value, and takes the lines after it"
+    },
+    {
+      "id": "vault-leaves-a-file-with-an-export-form-readers-disagree-on",
+      "file": "scripts/vault.py",
+      "find": "        if _EXPORT.match(line) and not _EXPORT_OK.match(line):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte",
+        "tests/test_vault_readers.py::test_a_line_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "`export<TAB>K=v` is K to the vault and a key named `export K` to Node: a replace rewrites it as a key Node starts to read"
+    },
+    {
+      "id": "vault-leaves-a-file-with-an-indented-comment-holding-equals",
+      "file": "scripts/vault.py",
+      "find": "            if line[:1] in \" \\t\" and \"=\" in line and line.strip(\" \\t\\r\\n\"):\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_file_the_readers_disagree_on_is_left_byte_for_byte",
+        "tests/test_vault_readers.py::test_a_line_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "an indented comment holding `=` is an assignment to Node, which can take the next line with it"
+    },
+    {
+      "id": "vault-reads-no-unquoted-value-with-odd-white-space-at-an-end",
+      "file": "scripts/vault.py",
+      "find": "        if _odd_edge(raw):\n            why =",
+      "replace": "        if False:\n            why =",
+      "tests": [
+        "tests/test_vault.py::test_a_value_the_readers_read_differently_is_not_handed_to_a_command",
+        "tests/test_vault_readers.py::test_what_the_vault_reads_every_reader_reads_the_same"
+      ],
+      "why": "a command is handed `x<NBSP>` where python-dotenv and the dotenv package read `x`"
+    },
+    {
+      "id": "vault-writes-no-unquoted-value-with-odd-white-space-at-an-end",
+      "file": "scripts/vault.py",
+      "find": " and \"#\" not in value and not _odd_edge(value):\n",
+      "replace": " and \"#\" not in value:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_value_no_form_carries_is_refused_before_anything_is_saved",
+        "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
+      ],
+      "why": "a value ending in a byte-order mark is saved unquoted, and the dotenv package strips the mark"
+    },
+    {
+      "id": "vault-writes-no-control-character",
+      "file": "scripts/vault.py",
+      "find": "    if _CONTROL.search(value) or \"\\t\" in value or \"\\n\" in value:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_value_with_a_control_character_is_never_written",
+        "tests/test_vault.py::test_cancel_and_empty_save_nothing"
+      ],
+      "why": "a value with a form feed is saved on one line and split on the next edit, and a shared value edited by hand to hold a tab is copied into a project by `use`"
+    },
+    {
+      "id": "vault-a-line-end-inside-a-quoted-value-is-a-line-feed",
+      "file": "scripts/vault.py",
+      "find": "            return inner.replace(\"\\r\\n\", \"\\n\")\n",
+      "replace": "            return inner\n",
+      "tests": [
+        "tests/test_vault.py::test_a_line_end_inside_a_quoted_value_is_a_line_feed"
+      ],
+      "why": "a command is handed `a<CR><LF>b` where every reader gives the program `a<LF>b`"
+    },
+    {
+      "id": "vault-a-project-without-an-id-is-using-the-key-when-listed",
+      "file": "scripts/vault.py",
+      "find": "    return any(_same_folder(p, folder) for p in sentry.get(\"linked\", []))\n",
+      "replace": "    return False\n",
+      "tests": [
+        "tests/test_vault.py::test_projects_that_shared_a_key_before_ids_are_still_using_it"
+      ],
+      "why": "projects that shared a key with the released version are dropped as holding their own, with exit 0, and keep the old value"
+    },
+    {
+      "id": "vault-a-folder-that-is-not-there-is-recorded-as-behind",
+      "file": "scripts/vault.py",
+      "find": "                            + [x[0] for x in left if x[1] in (\"blocked\", \"gone\")])[:LIST_CAP]\n",
+      "replace": "                            + [x[0] for x in left if x[1] == \"blocked\"])[:LIST_CAP]\n",
+      "tests": [
+        "tests/test_vault.py::test_a_folder_that_is_not_there_stays_listed_as_not_yet_updated"
+      ],
+      "why": "a replace that could not reach a moved project exits 0 with no record of it"
+    },
+    {
+      "id": "vault-a-folder-that-is-not-there-stays-on-the-list",
+      "file": "scripts/vault.py",
+      "find": "        dropped = [x[0] for x in left if x[1] == \"own\"]\n",
+      "replace": "        dropped = [x[0] for x in left if x[1] in (\"gone\", \"own\")]\n",
+      "tests": [
+        "tests/test_vault.py::test_a_folder_that_is_not_there_stays_listed_as_not_yet_updated"
+      ],
+      "why": "a project on a drive that is not mounted is taken off the shared key's list for good"
+    },
+    {
+      "id": "vault-the-person-can-take-a-project-that-is-gone-off-the-list",
+      "file": "scripts/vault.py",
+      "find": "        for gone in facts.get(\"unprojects\") or []:\n",
+      "replace": "        for gone in []:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_folder_that_is_not_there_stays_listed_as_not_yet_updated"
+      ],
+      "why": "a deleted project makes every later replace exit 4, with no way to say it is gone"
+    },
+    {
+      "id": "vault-who-is-behind-is-saved-before-the-stores-value",
+      "file": "scripts/vault.py",
+      "find": "        _save_index(shared_index(), sidx)\n        try:\n            _write(shared_values(), with_value(",
+      "replace": "        try:\n            _write(shared_values(), with_value(",
+      "tests": [
+        "tests/test_vault.py::test_who_is_behind_is_on_record_before_the_store_holds_the_new_value"
+      ],
+      "why": "a failure between the store's value and its record leaves the store ahead of every project, unrecorded"
+    },
+    {
+      "id": "vault-a-failed-store-write-takes-the-record-back",
+      "file": "scripts/vault.py",
+      "find": "            if before is None:\n                sidx[\"keys\"].pop(name, None)\n            else:\n                sidx[\"keys\"][name] = before\n            _save_index(shared_index(), sidx)\n            raise\n",
+      "replace": "            raise\n",
+      "tests": [
+        "tests/test_vault.py::test_who_is_behind_is_on_record_before_the_store_holds_the_new_value"
+      ],
+      "why": "every project is listed as behind a value that was never saved, and the next replace overwrites each whatever it holds"
+    },
+    {
+      "id": "vault-a-failure-after-the-store-is-a-partial-outcome",
+      "file": "scripts/vault.py",
+      "find": "        if not shared:\n            raise\n        return _fail(f\"the shared store now holds the new {name}, and the change stopped",
+      "replace": "        raise\n        return _fail(f\"the shared store now holds the new {name}, and the change stopped",
+      "tests": [
+        "tests/test_vault.py::test_a_shared_replace_that_cannot_write_its_own_project_says_what_was_written",
+        "tests/test_vault.py::test_who_is_behind_is_on_record_before_the_store_holds_the_new_value"
+      ],
+      "why": "a replace that changed the store and then failed says nothing was changed and exits 1"
+    },
+    {
+      "id": "vault-nothing-is-read-loosely-from-a-file-it-refuses",
+      "file": "scripts/vault.py",
+      "find": "            unread.add(rel)\n            return []\n",
+      "replace": "            unread.add(rel)\n            return [x.split(\"=\")[0] for x in _read(path).split(\"\\n\") if \"=\" in x]\n",
+      "tests": [
+        "tests/test_vault.py::test_nothing_is_read_from_a_file_the_vault_refuses"
+      ],
+      "why": "a line of a secret that spans lines is printed by `list` as a key's name"
+    },
+    {
+      "id": "vault-a-path-too-long-to-show-is-refused",
+      "file": "scripts/vault.py",
+      "find": "    if any(len(s) > PLACE_CAP for s in shown):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_path_too_long_to_show_in_full_is_refused"
+      ],
+      "why": "a deep folder hides where its path ends from the person checking the window"
+    },
+    {
+      "id": "vault-forget-checks-the-recorded-file-before-asking",
+      "file": "scripts/vault.py",
+      "find": "        recorded = value_file(root, entry[\"file\"]) if entry.get(\"file\") else path\n        held = name in names_in(_dotenv(path))\n",
+      "replace": "        recorded = path\n        held = name in names_in(_dotenv(path))\n",
+      "tests": [
+        "tests/test_vault.py::test_forget_checks_the_recorded_file_before_it_deletes"
+      ],
+      "why": "with an index entry naming no dotenv file, `forget --file` deletes the value and then fails"
+    },
+    {
+      "id": "vault-a-move-that-leaves-the-old-copy-says-so",
+      "file": "scripts/vault.py",
+      "find": "    if stale:\n        _fail(stale)\n        if not partial:\n            return 1\n",
+      "replace": "    if False:\n        _fail(stale)\n        if not partial:\n            return 1\n",
+      "tests": [
+        "tests/test_vault.py::test_a_move_whose_old_copy_cannot_be_removed_says_so"
+      ],
+      "why": "a move whose old copy could not be removed exits 0 with the old value still where the program reads it"
+    },
+    {
+      "id": "vault-a-project-is-checked-in-full-when-it-is-written",
+      "file": "scripts/vault.py",
+      "find": "        if not _uses(oidx[\"keys\"].get(name), sentry, other):\n            return \"not updated (it no longer uses the shared key)\"\n",
+      "replace": "",
+      "tests": [
+        "tests/test_vault.py::test_a_project_that_took_another_key_while_the_person_answered_is_not_written"
+      ],
+      "why": "a project that left the shared key while the person was answering is written all the same"
+    },
+    {
+      "id": "vault-a-project-that-lost-the-key-meanwhile-is-not-given-it-back",
+      "file": "scripts/vault.py",
+      "find": "        if name not in names_in(otext):\n            return f\"not updated (it has no {name} in {opath.name} now)\"\n",
+      "replace": "",
+      "tests": [
+        "tests/test_vault.py::test_a_project_that_forgot_the_key_while_the_person_answered_is_not_given_it_back"
+      ],
+      "why": "a project that dropped the key while the person was answering has it added back"
+    },
+    {
+      "id": "vault-the-window-says-where-a-value-is-not-checked",
+      "file": "scripts/vault.py",
+      "find": "            + (f\" In {_places(forced)} it replaces whatever value is there.\" if forced else \"\"))\n",
+      "replace": "            )\n",
+      "tests": [
+        "tests/test_vault.py::test_a_shared_replace_that_misses_a_project_exits_4_and_records_it"
+      ],
+      "why": "a project recorded as behind is overwritten whatever it holds, and the person is not told which"
+    },
+    {
+      "id": "vault-a-written-project-is-not-called-not-updated",
+      "file": "scripts/vault.py",
+      "find": "        if wrote:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_project_written_but_not_recorded_is_reported_as_that"
+      ],
+      "why": "a project that holds the new value is reported as not updated"
+    },
+    {
+      "id": "vault-a-partial-replace-exits-4-with-a-copy-left-too",
+      "file": "scripts/vault.py",
+      "find": "        if not partial:\n            return 1\n",
+      "replace": "        return 1\n",
+      "tests": [
+        "tests/test_vault.py::test_a_shared_replace_that_missed_a_project_and_left_a_copy_exits_4"
+      ],
+      "why": "a shared replace that missed a project exits 1 when a moved copy could not be removed"
+    },
+    {
+      "id": "vault-use-reads-the-shared-index-before-it-writes",
+      "file": "scripts/vault.py",
+      "find": "    sidx = _load_index(shared_index())      # before anything is written: it may fail\n    notes = _save_in_project(root, path, name, value)\n",
+      "replace": "    notes = _save_in_project(root, path, name, value)\n    sidx = _load_index(shared_index())\n",
+      "tests": [
+        "tests/test_vault.py::test_a_shared_index_that_cannot_be_read_stops_use_and_forget_before_they_write"
+      ],
+      "why": "`use` writes the key into the project and then fails on a shared index it cannot read"
+    },
+    {
+      "id": "vault-forget-shared-reads-the-index-before-it-deletes",
+      "file": "scripts/vault.py",
+      "find": "        sidx = _load_index(shared_index())\n        if name not in sidx[\"keys\"] and name not in names_in(_dotenv(shared_values())):\n",
+      "replace": "        sidx = {\"keys\": {name: {}}}\n        if name not in sidx[\"keys\"] and name not in names_in(_dotenv(shared_values())):\n",
+      "tests": [
+        "tests/test_vault.py::test_a_shared_index_that_cannot_be_read_stops_use_and_forget_before_they_write"
+      ],
+      "why": "`forget --shared` asks the person and deletes with an index it never read"
+    },
+    {
+      "id": "suite-time-bound-stays-finite",
+      "file": "tests/conftest.py",
+      "find": "    return min(max(asked, 600), 7200)\n",
+      "replace": "    return asked\n",
+      "tests": [
+        "tests/test_doc_consistency.py::test_full_suite_watchdog_has_measured_runtime_margin"
+      ],
+      "why": "a host that names a bound of five seconds kills every run, and one that names a week leaves a hung run unbounded"
+    },
+    {
+      "id": "mac-job-names-a-suite-bound-that-fits-it",
+      "file": ".github/workflows/macos.yml",
+      "find": "          SUBSTRATE_SUITE_WATCHDOG_SECONDS: \"3000\"\n",
+      "replace": "          SUBSTRATE_SUITE_WATCHDOG_SECONDS: \"1800\"\n",
+      "tests": [
+        "tests/test_doc_consistency.py::test_the_mac_job_gives_the_suite_twice_its_measured_time"
+      ],
+      "why": "a Mac runner slower than usual is killed at 30 minutes with nothing failed"
     }
   ]
 }

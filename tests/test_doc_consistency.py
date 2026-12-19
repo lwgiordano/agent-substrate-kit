@@ -49,7 +49,11 @@ KNOWLEDGE_ASSERTS = {
     "scripts/host_sandbox.py::def auto_hold(root: Path, home: Path | None = None) -> str:",
     "scripts/command_policy.py::def _loop_reads_walk(cmd: str, start: int, end: int) -> bool:",
     "scripts/command_policy.py::def _shell_built_variants(cmd: str) -> list:",
-    "scripts/vault.py::def ask_value(name: str, facts: dict, dest, terminal: bool) -> str | None:",
+    "scripts/vault.py::def ask_value(name: str, facts: dict, dest, terminal: bool, removed=None, forced=None) -> str | None:",
+    "scripts/vault.py::def _records(text: str) -> list[tuple]:",
+    "scripts/vault.py::def _preflight(name: str, sentry: dict, root: Path, old_shared: str | None) -> tuple[list, list]:",
+    "scripts/vault.py::PARTIAL = 4",
+    "scripts/vault.py::def _uses(entry: dict | None, sentry: dict | None, folder: Path) -> bool:",
     "scripts/vault.py::def value_file(root: Path, name: str | None) -> Path:",
     "scripts/vault.py::def _refuse_run(cmd: list[str]) -> str | None:",
     "scripts/vault.py::def shared_values() -> Path:",
@@ -576,10 +580,37 @@ def test_full_suite_watchdog_has_measured_runtime_margin(monkeypatch) -> None:
         "dump_traceback_later",
         lambda seconds, **kwargs: scheduled.update(seconds=seconds, **kwargs),
     )
+    monkeypatch.delenv("SUBSTRATE_SUITE_WATCHDOG_SECONDS", raising=False)
     module.pytest_configure(None)
 
     assert scheduled["seconds"] >= 2 * 603
     assert scheduled["exit"] is True
+
+    # v3.15.4: a host that runs the suite slower names its own bound, and the
+    # bound stays finite whatever it is given.
+    for given, want in (("3000", 3000), ("5", 600), ("999999", 7200), ("soon", 1800), ("", 1800)):
+        monkeypatch.setenv("SUBSTRATE_SUITE_WATCHDOG_SECONDS", given)
+        module.pytest_configure(None)
+        assert scheduled["seconds"] == want and scheduled["exit"] is True, given
+
+
+def test_the_mac_job_gives_the_suite_twice_its_measured_time() -> None:
+    """GitHub's macOS runners take about 18 minutes for the suite (three runs
+    on 2026-12-18: 1,080 seconds at most). Under the default 30-minute bound a
+    slow runner was killed with nothing failed. The job sets its own bound, at
+    least two measured runs, and its own limit is above that bound, so the
+    watchdog is what stops a hung run and says where it was."""
+    import re
+
+    wf = KIT / ".github" / "workflows" / "macos.yml"
+    if not wf.exists():
+        pytest.skip("kit-self workflow")
+    text = wf.read_text(encoding="utf-8")
+    bound = int(re.search(r'SUBSTRATE_SUITE_WATCHDOG_SECONDS: "(\d+)"', text).group(1))
+    limit = int(re.search(r"timeout-minutes: (\d+)", text).group(1))
+    assert bound >= 2 * 1080
+    assert limit * 60 > bound + 300, "the job would be cut off before the suite's own bound"
+    assert "watchdog-dump.txt" in text and "if: failure()" in text
 
 
 def test_consumer_workflow_templates_pin_the_same_action_versions_as_the_kit() -> None:

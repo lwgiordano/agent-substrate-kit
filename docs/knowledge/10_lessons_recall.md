@@ -1,6 +1,6 @@
 ---
 purpose: Lessons with evidence, the record the chain attests, outcome labels, and recall.
-last_human_reviewed: 2026-12-19
+last_human_reviewed: 2026-12-20
 covers:
   - scripts/check_lessons.py
   - scripts/recall.py
@@ -166,10 +166,11 @@ kind in a `Not shown:` line with where to read it. A passage takes at most a
 third of the room and is cut at a word (`cut from N bytes`). A section
 prints as text on one line: `safe_prose` keeps the instruction, role,
 credential and markup filters and leaves out the command-word filter, which
-marks a backtick and had hidden 86 of the kit's 106 sections
+marks a backtick
 ([postmortem](../postmortems/2026-12-19-brief-printed-no-text.md)); bus lines
-keep it. `tests/test_brief_retrieval.py` asks 35 questions at the default
-budget and scores printed text. No model is run.
+keep it. A lone `<name>` prints as `{name}`. `tests/test_brief_retrieval.py`
+asks 35 questions at the default budget and scores printed text. No model is
+run.
 
 Each item carries a path and line or stable ID, same-read content hash, source
 revision/state, selection reason, and collection time. Missing, unsafe,

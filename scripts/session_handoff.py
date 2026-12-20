@@ -284,7 +284,9 @@ _INVISIBLE_CHARS = re.compile(
 _HTML_TAG = re.compile(r"<[^>\n]{0,200}>")
 
 
-def _strip_html(text: str) -> str:
+def _strip_html(text: str, tag=" ") -> str:
+    """Comments are removed. Each tag is replaced by `tag`: a string, or a function
+    of the match (the brief keeps a lone placeholder; every other caller removes it)."""
     out, i = [], 0
     while True:
         j = text.find("<!--", i)
@@ -299,7 +301,7 @@ def _strip_html(text: str) -> str:
             break
         out.append(" ")
         i = k + 3
-    return _HTML_TAG.sub(" ", "".join(out))
+    return _HTML_TAG.sub(tag, "".join(out))
 # Role-prefix smuggling: "[SYSTEM: ...]" anywhere, or a bare "system:" line lead.
 _ROLE_PREFIX = re.compile(
     r"(?i)\[\s*(?:system|assistant|developer|user|tool)\s*[:\]]"

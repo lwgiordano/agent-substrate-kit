@@ -8184,18 +8184,18 @@
     {
       "id": "brief-section-markup-stripped",
       "file": "scripts/_task_evidence.py",
-      "find": "    text = _strip_html(_INVISIBLE_CHARS.sub(\"\", str(value)[:_SANITIZE_SCAN_MAX]))\n",
-      "replace": "    text = _INVISIBLE_CHARS.sub(\"\", str(value)[:_SANITIZE_SCAN_MAX])\n",
+      "find": "    text = _markup(raw, closed)\n",
+      "replace": "    text = raw\n",
       "tests": [
-        "tests/test_task_brief.py::test_prose_filter_is_stable_on_its_own_output"
+        "tests/test_task_brief.py::test_a_comment_is_removed_whatever_its_length"
       ],
-      "why": "an HTML comment in a section is not printed"
+      "why": "a comment in a section is not printed, however long, and an unclosed one loses its marker"
     },
     {
       "id": "brief-section-invisible-characters-removed",
       "file": "scripts/_task_evidence.py",
-      "find": "    text = _strip_html(_INVISIBLE_CHARS.sub(\"\", str(value)[:_SANITIZE_SCAN_MAX]))\n",
-      "replace": "    text = _strip_html(str(value)[:_SANITIZE_SCAN_MAX])\n",
+      "find": "    raw = _INVISIBLE_CHARS.sub(\"\", str(value)[:_SANITIZE_SCAN_MAX])\n",
+      "replace": "    raw = str(value)[:_SANITIZE_SCAN_MAX]\n",
       "tests": [
         "tests/test_task_brief.py::test_prose_filter_is_stable_on_its_own_output"
       ],
@@ -8204,8 +8204,8 @@
     {
       "id": "brief-section-whitespace-joined-before-key-patterns",
       "file": "scripts/_task_evidence.py",
-      "find": "    text = _redact(\" \".join(text.split()))\n",
-      "replace": "    text = _redact(text)\n",
+      "find": "    text = \" \".join(text.split())\n",
+      "replace": "    pass\n",
       "tests": [
         "tests/test_task_brief.py::test_prose_filter_normalises_whitespace_before_the_key_patterns"
       ],
@@ -8500,7 +8500,7 @@
       "id": "brief-section-lines-matched-one-by-one",
       "file": "scripts/_task_evidence.py",
       "find": "    ordered = any(p.match(line) for line in lines for p in openers)\n",
-      "replace": "    ordered = any(p.search(v) for v in _scan_variants(text) for p in openers)\n",
+      "replace": "    ordered = any(p.search(v) for v in _scan_variants(\"\\n\".join(kept)) for p in openers)\n",
       "tests": [
         "tests/test_task_brief.py::test_section_filter_is_bounded_on_text_built_to_be_slow"
       ],
@@ -8531,8 +8531,8 @@
     {
       "id": "brief-section-line-behind-a-marker",
       "file": "scripts/_task_evidence.py",
-      "find": "    return line[_LINE_LEAD.match(line).end():]\n",
-      "replace": "    return line\n",
+      "find": "    return \" \".join(line[_LINE_LEAD.match(line).end():].split())\n",
+      "replace": "    return \" \".join(line.split())\n",
       "tests": [
         "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
       ],
@@ -8627,6 +8627,220 @@
         "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
       ],
       "why": "a line opening with assistant: withholds the section"
+    },
+    {
+      "id": "brief-placeholder-printed",
+      "file": "scripts/_task_evidence.py",
+      "find": "        return \"{\" + name + \"}\"\n",
+      "replace": "        return \" \"\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_lone_placeholder_prints_and_a_tag_does_not"
+      ],
+      "why": "a lone placeholder in a section prints as {name} and is not removed"
+    },
+    {
+      "id": "brief-placeholder-closed-tag-is-a-tag",
+      "file": "scripts/_task_evidence.py",
+      "find": "        if first in closed or first in _NEVER_CLOSED or first.startswith(_ROLE_LED):\n",
+      "replace": "        if first in _NEVER_CLOSED or first.startswith(_ROLE_LED):\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_lone_placeholder_prints_and_a_tag_does_not"
+      ],
+      "why": "a name that is closed somewhere in the section is a tag, and is removed"
+    },
+    {
+      "id": "brief-placeholder-never-closed-elements",
+      "file": "scripts/_task_evidence.py",
+      "find": "        if first in closed or first in _NEVER_CLOSED or first.startswith(_ROLE_LED):\n",
+      "replace": "        if first in closed or first.startswith(_ROLE_LED):\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_lone_placeholder_prints_and_a_tag_does_not"
+      ],
+      "why": "an HTML element that never closes is removed"
+    },
+    {
+      "id": "brief-placeholder-role-led",
+      "file": "scripts/_task_evidence.py",
+      "find": "        if first in closed or first in _NEVER_CLOSED or first.startswith(_ROLE_LED):\n",
+      "replace": "        if first in closed or first in _NEVER_CLOSED:\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_lone_placeholder_prints_and_a_tag_does_not",
+        "tests/test_task_brief.py::test_a_placeholder_named_for_a_role_is_removed"
+      ],
+      "why": "a placeholder that opens with a role's name is removed"
+    },
+    {
+      "id": "brief-placeholder-length",
+      "file": "scripts/_task_evidence.py",
+      "find": "        if whole is None or len(whole.group(1)) > _PLACEHOLDER_MAX:\n",
+      "replace": "        if whole is None:\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_lone_placeholder_prints_and_a_tag_does_not"
+      ],
+      "why": "a placeholder is at most 32 characters"
+    },
+    {
+      "id": "brief-placeholder-three-words",
+      "file": "scripts/_task_evidence.py",
+      "find": "_PLACEHOLDER = re.compile(r\"<([A-Za-z][A-Za-z0-9_.\\-]*(?: [A-Za-z0-9_.\\-]+){0,2})>\")\n",
+      "replace": "_PLACEHOLDER = re.compile(r\"<([A-Za-z][A-Za-z0-9_.\\-]*(?: [A-Za-z0-9_.\\-]+){0,9})>\")\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_lone_placeholder_prints_and_a_tag_does_not"
+      ],
+      "why": "a placeholder is at most three words"
+    },
+    {
+      "id": "brief-placeholder-closing-names-fold-case",
+      "file": "scripts/_task_evidence.py",
+      "find": "    return {name.lower() for name in _CLOSING_TAG.findall(text)}\n",
+      "replace": "    return set(_CLOSING_TAG.findall(text))\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_lone_placeholder_prints_and_a_tag_does_not"
+      ],
+      "why": "a closing tag in another case still makes its name a tag"
+    },
+    {
+      "id": "strip-html-default-removes-tags",
+      "file": "scripts/session_handoff.py",
+      "find": "def _strip_html(text: str, tag=\" \") -> str:\n",
+      "replace": "def _strip_html(text: str, tag=\"{}\") -> str:\n",
+      "tests": [
+        "tests/test_task_brief.py::test_only_a_document_section_keeps_a_placeholder"
+      ],
+      "why": "every caller but the brief's section filter still removes a tag"
+    },
+    {
+      "id": "vault-index-nested-too-deep",
+      "file": "scripts/vault.py",
+      "find": "    except (ValueError, RecursionError):  # RecursionError: nested past what the reader allows\n",
+      "replace": "    except ValueError:\n",
+      "tests": [
+        "tests/test_vault.py::test_an_index_nested_past_the_json_reader_is_refused_in_words"
+      ],
+      "why": "a vault index nested past the JSON reader is refused in words, not a traceback"
+    },
+    {
+      "id": "sandbox-settings-nested-too-deep",
+      "file": "scripts/host_sandbox.py",
+      "find": "        except RecursionError:\n            raise ValueError(\"its JSON is nested too deep to read\") from None\n",
+      "replace": "        except ZeroDivisionError:\n            raise ValueError(\"its JSON is nested too deep to read\") from None\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_settings_nested_past_the_json_reader_are_refused_without_a_traceback"
+      ],
+      "why": "settings nested past the JSON reader are refused and nothing is changed"
+    },
+    {
+      "id": "record-units-nested-too-deep",
+      "file": "scripts/memory_log.py",
+      "find": "        except (ValueError, RecursionError):  # nested past what the JSON reader allows\n",
+      "replace": "        except ValueError:\n",
+      "tests": [
+        "tests/test_task_brief.py::test_lesson_record_units_survive_json_nested_past_the_reader"
+      ],
+      "why": "a lesson line nested past the JSON reader is one unit of the record, not a crash"
+    },
+    {
+      "id": "brief-closing-tags-found-in-bounded-time",
+      "file": "scripts/_task_evidence.py",
+      "find": "_CLOSING_TAG = re.compile(r\"</\\s*([A-Za-z][A-Za-z0-9_.\\-]*)\")\n",
+      "replace": "_CLOSING_TAG = re.compile(r\"</[\\s\\S]*?([A-Za-z][A-Za-z0-9_.\\-]*)\")\n",
+      "tests": [
+        "tests/test_task_brief.py::test_section_filter_is_bounded_on_text_built_to_be_slow"
+      ],
+      "why": "the pattern that finds closing tags does not rescan the text after each one"
+    },
+    {
+      "id": "brief-placeholder-before-a-role-marker",
+      "file": "scripts/_task_evidence.py",
+      "find": "_LINE_LEAD = re.compile(r\"(?:\\s|[>\\-+#|]|\\d{1,9}[.)]|\\[[ xX]?\\]|\\{[^{}\\n]{0,40}\\})*\")\n",
+      "replace": "_LINE_LEAD = re.compile(r\"(?:\\s|[>\\-+#|]|\\d{1,9}[.)]|\\[[ xX]?\\])*\")\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction",
+        "tests/test_task_brief.py::test_one_pass_withholds_what_a_placeholder_would_hide"
+      ],
+      "why": "a placeholder in front of a role marker does not hide it from the line check"
+    },
+    {
+      "id": "brief-placeholder-read-as-its-words",
+      "file": "scripts/_task_evidence.py",
+      "find": "    views = [_bare(line) for line in kept] + [_bare(line.translate(_BRACES)) for line in kept]\n",
+      "replace": "    views = [_bare(line) for line in kept]\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction",
+        "tests/test_task_brief.py::test_one_pass_withholds_what_a_placeholder_would_hide"
+      ],
+      "why": "a placeholder that holds an order is read as the words it prints"
+    },
+    {
+      "id": "brief-joined-text-is-one-more-line",
+      "file": "scripts/_task_evidence.py",
+      "find": "    kept.append(text)\n",
+      "replace": "    pass\n",
+      "tests": [
+        "tests/test_task_brief.py::test_one_pass_withholds_what_a_placeholder_would_hide"
+      ],
+      "why": "a placeholder formed across a line break is seen by the line check"
+    },
+    {
+      "id": "brief-tag-across-a-line-break",
+      "file": "scripts/_task_evidence.py",
+      "find": "    if _HTML_TAG.search(text):  # a tag can form across a line break once the lines are joined\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_tag_that_forms_when_lines_join_is_handled_in_the_same_pass",
+        "tests/test_task_brief.py::test_one_pass_leaves_no_tag_and_a_second_pass_changes_nothing"
+      ],
+      "why": "a tag that forms when the lines are joined is handled in the same pass"
+    },
+    {
+      "id": "brief-closing-names-from-the-whole-section",
+      "file": "scripts/_task_evidence.py",
+      "find": "        text = \" \".join(_markup(text, closed).split())\n",
+      "replace": "        text = \" \".join(_markup(text, _closed_names(text)).split())\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_tag_that_forms_when_lines_join_is_handled_in_the_same_pass"
+      ],
+      "why": "a name closed anywhere in the section stays a tag after its closing tag is removed"
+    },
+    {
+      "id": "brief-placeholder-key-and-value",
+      "file": "scripts/_task_evidence.py",
+      "find": "        if _redact(name) != name or (rest and \"[REDACTED\" in _redact(f\"{first}={rest}\")):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_task_brief.py::test_a_placeholder_does_not_carry_a_key_and_its_value"
+      ],
+      "why": "a placeholder shaped like a key and its value is removed"
+    },
+    {
+      "id": "sandbox-merge-nested-too-deep",
+      "file": "scripts/host_sandbox.py",
+      "find": "    except RecursionError:  # it parsed, and a value in it or in the policy nests past the merge\n",
+      "replace": "    except ZeroDivisionError:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_settings_nested_past_the_json_reader_are_refused_without_a_traceback"
+      ],
+      "why": "settings that parse and nest past the merge are refused without a traceback"
+    },
+    {
+      "id": "lessons-validator-nested-too-deep",
+      "file": "scripts/check_lessons.py",
+      "find": "        except RecursionError:\n",
+      "replace": "        except ZeroDivisionError:\n",
+      "tests": [
+        "tests/test_task_brief.py::test_lesson_record_units_survive_json_nested_past_the_reader"
+      ],
+      "why": "the lessons validator reports a line nested past the JSON reader as a finding"
+    },
+    {
+      "id": "brief-line-check-reads-single-spaces",
+      "file": "scripts/_task_evidence.py",
+      "find": "    return \" \".join(line[_LINE_LEAD.match(line).end():].split())\n",
+      "replace": "    return line[_LINE_LEAD.match(line).end():]\n",
+      "tests": [
+        "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
+      ],
+      "why": "an order split by a placeholder or by two spaces still opens the line"
     }
   ]
 }

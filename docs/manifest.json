@@ -54,7 +54,7 @@
         "scripts/update_manifest.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-12-19",
+      "last_human_reviewed": "2026-12-20",
       "path": "docs/knowledge/01_install_adoption.md",
       "purpose": "Installation and adoption across new and existing repositories."
     },
@@ -88,7 +88,7 @@
         "scripts/session_handoff.py",
         "scripts/todo_state_hook.py"
       ],
-      "last_human_reviewed": "2026-12-19",
+      "last_human_reviewed": "2026-12-20",
       "path": "docs/knowledge/03_memory_sessions.md",
       "purpose": "Tamper-evident memory, session restore, completion, and append-only logs."
     },
@@ -178,7 +178,7 @@
         "scripts/session_handoff.py",
         "scripts/todo_state_hook.py"
       ],
-      "last_human_reviewed": "2026-12-19",
+      "last_human_reviewed": "2026-12-20",
       "path": "docs/knowledge/07_agent_context_governance.md",
       "purpose": "Agent context inventory, harness scanning, budgets, and doc drift."
     },
@@ -187,7 +187,7 @@
         "scripts/memory_log.py",
         "scripts/release_gate.sh"
       ],
-      "last_human_reviewed": "2026-12-12",
+      "last_human_reviewed": "2026-12-20",
       "path": "docs/knowledge/08_memory_anchor.md",
       "purpose": "The memory trust anchor \u2014 monotonic advance, remote confirmation, and limits."
     },
@@ -225,7 +225,7 @@
         "scripts/check_history_sha.py",
         "scripts/session_handoff.py"
       ],
-      "last_human_reviewed": "2026-12-19",
+      "last_human_reviewed": "2026-12-20",
       "path": "docs/knowledge/10_lessons_recall.md",
       "purpose": "Lessons with evidence, the record the chain attests, outcome labels, and recall."
     },
@@ -252,7 +252,7 @@
         "scripts/vault.py",
         "tests/test_vault_readers.py"
       ],
-      "last_human_reviewed": "2026-12-18",
+      "last_human_reviewed": "2026-12-20",
       "path": "docs/knowledge/13_vault.md",
       "purpose": "The vault, which saves keys from the person to a dotenv file without the agent seeing them."
     }

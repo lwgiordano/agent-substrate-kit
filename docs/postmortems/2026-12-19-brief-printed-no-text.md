@@ -16,6 +16,12 @@ gates_added:
   - tests/test_task_brief.py::test_section_filter_is_bounded_on_text_built_to_be_slow
   - tests/test_task_brief.py::test_json_nested_past_the_reader_is_a_diagnostic_not_a_crash
   - tests/test_hook_scripts.py::test_session_handoff_history_marks_inside_a_keyword
+  - tests/test_task_brief.py::test_a_lone_placeholder_prints_and_a_tag_does_not
+  - tests/test_task_brief.py::test_one_pass_withholds_what_a_placeholder_would_hide
+  - tests/test_task_brief.py::test_one_pass_leaves_no_tag_and_a_second_pass_changes_nothing
+  - tests/test_vault.py::test_an_index_nested_past_the_json_reader_is_refused_in_words
+  - tests/test_host_sandbox.py::test_settings_nested_past_the_json_reader_are_refused_without_a_traceback
+  - tests/test_task_brief.py::test_lesson_record_units_survive_json_nested_past_the_reader
 ---
 
 # The brief named chapters and printed none of their text
@@ -137,3 +143,25 @@ A filter moved to a new kind of text is measured on that text: count how
 much of the real corpus it lets through before it ships. A check on output
 looks at the content a reader gets. A name, a path or a row being present
 says the item was selected, not that anything was shown.
+
+## Follow-up in v3.15.6
+
+The readers left above are done: the vault index, the sandbox settings reader
+and the lesson record units, and the lessons validator with them. Each refuses
+JSON nested past the reader in words and changes nothing.
+
+A second gap showed when a fixed brief was read: the markup filter removed
+anything between angle brackets, so `--task "<outcome>"` printed as
+`--task " "`. 17 of the 106 sections had such a placeholder. A lone
+placeholder now prints as `{outcome}`. It has to be one to three plain words
+of at most 24 characters, with no closing tag of that name in the section,
+not an element that never closes, not opening with a role's name, and not
+shaped like a key and its value.
+
+A review of that change found it had opened a hole. A placeholder placed in
+front of a role marker, as in `<x>system:`, hid the marker from the line
+check, where the removed tag had not. The line check now reads a placeholder
+both ways: skipped, and as its own words. The same pass also handles a tag
+that forms when the lines are joined. Before, one pass left a complete tag in
+933 of 20,000 hostile test inputs and the brief's second pass removed it; one
+pass now leaves none.

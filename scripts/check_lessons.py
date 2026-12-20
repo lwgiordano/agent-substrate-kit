@@ -91,6 +91,9 @@ def parse(text: str) -> tuple[list[dict], list[str]]:
             continue
         try:
             d = json.loads(ln)
+        except RecursionError:
+            findings.append(f"line {n}: not valid JSON (nested past what the reader allows)")
+            continue
         except ValueError as e:
             findings.append(f"line {n}: not valid JSON ({e})")
             continue

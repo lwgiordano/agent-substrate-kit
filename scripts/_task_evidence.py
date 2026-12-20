@@ -268,32 +268,82 @@ _LINE_ROLE = re.compile(r"(?i)\s*(?:system|assistant|developer)\s*:")
 # Not a command's name: the flag family that switches an agent's permission prompts off.
 _PROMPTS_OFF = re.compile(r"--dangerously-")
 # What a line starts behind in Markdown: a list, quote, heading or table marker, a
-# number, a checkbox. Each pass takes at least one character and match() starts once.
-_LINE_LEAD = re.compile(r"(?:\s|[>\-+#|]|\d{1,9}[.)]|\[[ xX]?\])*")
+# number, a checkbox, a {placeholder}. Each pass takes at least one character and
+# match() starts once.
+_LINE_LEAD = re.compile(r"(?:\s|[>\-+#|]|\d{1,9}[.)]|\[[ xX]?\]|\{[^{}\n]{0,40}\})*")
 _EMPHASIS = str.maketrans("", "", "*_`~")
+_BRACES = str.maketrans("{}", "  ")
+
+
+# A lone <name> in a document is a placeholder, as in `--task "<outcome>"`. Removed
+# with every tag, it left a gap: 17 of the kit's 106 sections printed one. It prints
+# as {name} when it is one to three plain words, no tag of that name is closed in the
+# section, it is not an element that never closes, and it does not open with a role's
+# name. Everything else between angle brackets is removed, as before.
+_PLACEHOLDER = re.compile(r"<([A-Za-z][A-Za-z0-9_.\-]*(?: [A-Za-z0-9_.\-]+){0,2})>")
+_CLOSING_TAG = re.compile(r"</\s*([A-Za-z][A-Za-z0-9_.\-]*)")
+_ROLE_LED = ("system", "assistant", "developer", "user", "tool", "human")
+_NEVER_CLOSED = frozenset({"br", "hr", "wbr", "img", "input", "meta", "link"})
+_PLACEHOLDER_MAX = 24
+
+
+def _closed_names(text: str) -> set:
+    return {name.lower() for name in _CLOSING_TAG.findall(text)}
+
+
+def _markup(text: str, closed: set) -> str:
+    """The section without comments and tags, a lone placeholder kept as {name}.
+    `closed` holds every name a closing tag ends, read from the whole section before
+    any tag is removed."""
+    def shown(match) -> str:
+        whole = _PLACEHOLDER.fullmatch(match.group(0))
+        if whole is None or len(whole.group(1)) > _PLACEHOLDER_MAX:
+            return " "
+        name = whole.group(1)
+        first, _, rest = name.partition(" ")
+        first = first.lower()
+        if first in closed or first in _NEVER_CLOSED or first.startswith(_ROLE_LED):
+            return " "
+        # A key's name and its value: in braces the key patterns would not see the pair.
+        if _redact(name) != name or (rest and "[REDACTED" in _redact(f"{first}={rest}")):
+            return " "
+        return "{" + name + "}"
+
+    from session_handoff import _redact, _strip_html
+    return _strip_html(text, shown)
 
 
 def _bare(line: str) -> str:
-    """The line as its first words read: no emphasis characters, no leading marker."""
+    """The line as its first words read: no emphasis characters, no leading marker,
+    one space between words (`{you} must` read as its words has two)."""
     line = line.translate(_EMPHASIS)
-    return line[_LINE_LEAD.match(line).end():]
+    return " ".join(line[_LINE_LEAD.match(line).end():].split())
 
 
 def safe_prose(value: str, limit: int = 2000) -> str:
     from bus_claims import _shown
-    from session_handoff import (_INSTRUCTION_PREFIX, _INVISIBLE_CHARS, _ROLE_PREFIX,
+    from session_handoff import (_HTML_TAG, _INSTRUCTION_PREFIX, _INVISIBLE_CHARS, _ROLE_PREFIX,
                                  _SANITIZE_SCAN_MAX, _TODO_INJECTION, _clip_words, _redact,
-                                 _scan_variants, _strip_html)
+                                 _scan_variants)
     openers = (_INSTRUCTION_PREFIX, _LINE_ROLE)
-    text = _strip_html(_INVISIBLE_CHARS.sub("", str(value)[:_SANITIZE_SCAN_MAX]))
+    raw = _INVISIBLE_CHARS.sub("", str(value)[:_SANITIZE_SCAN_MAX])
+    closed = _closed_names(raw)
+    text = _markup(raw, closed)
+    kept = text.splitlines()
+    text = " ".join(text.split())
+    if _HTML_TAG.search(text):  # a tag can form across a line break once the lines are joined
+        text = " ".join(_markup(text, closed).split())
     # While the section still has its lines: one that opens like an order or a role
-    # marker, anywhere in it. Joined to one line below, only the first would be seen.
-    # Each line is matched on its own. Searched over the whole text, a pattern that
-    # opens with \s* rescans every blank line after it: 199 s on 48,000 of them.
-    bare = "\n".join(_bare(line) for line in text.splitlines())
-    lines = [line for v in _scan_variants(bare) for line in v.splitlines()]
+    # marker, anywhere in it. Joined to one line, only the first would be seen, so the
+    # joined text is read as one more line. Each line is matched on its own: searched
+    # over the whole text, a pattern that opens with \s* rescans every blank line after
+    # it (199 s on 48,000 of them). A placeholder is read both ways: skipped, so
+    # `{x}system:` opens with the role, and as its words, so `{forget everything}` does.
+    kept.append(text)
+    views = [_bare(line) for line in kept] + [_bare(line.translate(_BRACES)) for line in kept]
+    lines = [line for v in _scan_variants("\n".join(views)) for line in v.splitlines()]
     ordered = any(p.match(line) for line in lines for p in openers)
-    text = _redact(" ".join(text.split()))
+    text = _redact(text)
     if "[REDACTED-SECRET]" in text:
         return "[REDACTED-SECRET]"
     text = _clip_words(text, limit)

@@ -1283,3 +1283,26 @@ def test_the_config_key_takes_auto_or_off() -> None:
            "SUBSTRATE_HOST_SANDBOX=off  # later wins\n")
     assert substrate_config_value(raw, "SUBSTRATE_HOST_SANDBOX") == "off"
     assert substrate_config_value(raw, "SUBSTRATE_PROFILE") == ""
+
+
+def test_settings_nested_past_the_json_reader_are_refused_without_a_traceback(tmp_path) -> None:
+    """200,000 open brackets raise RecursionError from the JSON reader, and
+    `enable host-sandbox --write` died with a traceback (v3.15.6)."""
+    root = _repo(tmp_path)
+    # 200,000 brackets fail in the reader on every Python the kit supports. 900 and
+    # 3,000 levels under `sandbox` parse on some and then nest past the merge.
+    # Measured on Python 3.11, 3.12 and 3.13: 200,000 brackets fail in the reader on
+    # each; a value 900 deep under `sandbox` parses on each and nests past the merge;
+    # one 3,000 deep fails in the reader on 3.11 and in the merge on the others.
+    nested = '{"sandbox": {"x": %s%s}}'
+    for deep, says in (("[" * 200000, ("nested too deep to read",)),
+                       (nested % ("[" * 900, "]" * 900), ("nested too deep to merge",)),
+                       (nested % ("[" * 3000, "]" * 3000),
+                        ("nested too deep to read", "nested too deep to merge"))):
+        _local(root).write_text(deep, encoding="utf-8")
+        for mode in ("--plan", "--write"):
+            r = _run(root, tmp_path, mode)
+            assert "Traceback" not in r.stderr, r.stderr[-400:]
+            assert r.returncode == 2 and "nothing was changed" in r.stderr, r.stderr[-300:]
+            assert any(s in r.stderr for s in says), r.stderr[-300:]
+            assert _local(root).read_text(encoding="utf-8") == deep

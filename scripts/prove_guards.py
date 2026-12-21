@@ -86,8 +86,8 @@ def load_registry(root: Path, rel: str) -> tuple[list[dict] | None, str]:
         return None, f"{rel} is absent or not a private regular file"
     try:
         data = json.loads(text)
-    except ValueError as e:
-        return None, f"{rel} is not valid JSON: {e}"
+    except (ValueError, RecursionError) as e:  # RecursionError: nested past the reader
+        return None, f"{rel} is not valid JSON: {type(e).__name__}: {str(e)[:200]}"
     guards = data.get("guards") if isinstance(data, dict) else None
     if not isinstance(guards, list):
         return None, f'{rel} must be an object with a "guards" list'

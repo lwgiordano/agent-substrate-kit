@@ -216,7 +216,11 @@ def _discover(root: Path):
 def _http_json(url: str):
     req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "substrate-dep-cooldown"})
     with urllib.request.urlopen(req, timeout=_TIMEOUT) as r:  # noqa: S310 (https registry URLs only)
-        return json.loads(r.read().decode("utf-8", "replace"))
+        body = r.read().decode("utf-8", "replace")
+    try:
+        return json.loads(body)
+    except RecursionError:  # nested past the reader: the caller skips, as for bad JSON
+        raise ValueError("the registry's answer is nested too deep to read") from None
 
 
 def _published(eco: str, name: str, version: str):

@@ -8841,6 +8841,156 @@
         "tests/test_task_brief.py::test_brief_withholds_a_section_that_reads_like_an_instruction"
       ],
       "why": "an order split by a placeholder or by two spaces still opens the line"
+    },
+    {
+      "id": "coverage-report-nested-too-deep",
+      "file": "scripts/check_coverage_floors.py",
+      "find": "    except (ValueError, RecursionError) as e:  # RecursionError: nested past the reader\n",
+      "replace": "    except ValueError as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_coverage_floors_refuse_a_report_they_cannot_read"
+      ],
+      "why": "a coverage report nested past the JSON reader is refused in words"
+    },
+    {
+      "id": "coverage-report-bad-json",
+      "file": "scripts/check_coverage_floors.py",
+      "find": "    except (ValueError, RecursionError) as e:  # RecursionError: nested past the reader\n",
+      "replace": "    except RecursionError as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_coverage_floors_refuse_a_report_they_cannot_read"
+      ],
+      "why": "a coverage report that is not JSON is refused in words, where it raised"
+    },
+    {
+      "id": "coverage-report-is-an-object",
+      "file": "scripts/check_coverage_floors.py",
+      "find": "    if not isinstance(data, dict):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_coverage_floors_refuse_a_report_they_cannot_read"
+      ],
+      "why": "a coverage report that is not a JSON object is refused before it is used"
+    },
+    {
+      "id": "bandit-report-nested-too-deep",
+      "file": "scripts/check_bandit_skip_baseline.py",
+      "find": "        except (ValueError, RecursionError) as e:  # RecursionError: nested past the reader\n",
+      "replace": "        except json.JSONDecodeError as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_bandit_baseline_refuses_a_report_it_cannot_read"
+      ],
+      "why": "a bandit report nested past the JSON reader, or not an object, is refused in words"
+    },
+    {
+      "id": "registry-answer-nested-too-deep",
+      "file": "scripts/check_dep_cooldown.py",
+      "find": "    except RecursionError:  # nested past the reader: the caller skips, as for bad JSON\n",
+      "replace": "    except ZeroDivisionError:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_dep_cooldown_skips_an_answer_nested_past_the_reader"
+      ],
+      "why": "a registry answer nested past the JSON reader is skipped as unknown, not a traceback"
+    },
+    {
+      "id": "api-answer-nested-too-deep",
+      "file": "scripts/check_github_governance.py",
+      "find": "    except RecursionError:  # nested past the reader\n",
+      "replace": "    except ZeroDivisionError:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_governance_check_says_it_could_not_read_the_answer"
+      ],
+      "why": "an API answer nested past the JSON reader is a value error in the reader itself"
+    },
+    {
+      "id": "guard-registry-nested-too-deep",
+      "file": "scripts/prove_guards.py",
+      "find": "    except (ValueError, RecursionError) as e:  # RecursionError: nested past the reader\n",
+      "replace": "    except ValueError as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_guard_registry_nested_past_the_reader_is_refused_in_words"
+      ],
+      "why": "a guard registry nested past the JSON reader is refused in words"
+    },
+    {
+      "id": "json-read-search-sees-an-unhandled-read",
+      "file": "scripts/prove_guards.py",
+      "find": "    except (ValueError, RecursionError) as e:  # RecursionError: nested past the reader\n",
+      "replace": "    except ValueError as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_every_json_read_handles_nesting_past_the_reader"
+      ],
+      "why": "the search over every script fails when a JSON read loses its handler"
+    },
+    {
+      "id": "scanner-patterns-nested-too-deep",
+      "file": "scripts/check_agent_harness.py",
+      "find": "    except (OSError, ValueError, RecursionError, AttributeError, TypeError, OverflowError,\n            re.error) as e:\n",
+      "replace": "    except (OSError, ValueError, AttributeError, TypeError, OverflowError,\n            re.error) as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_harness_scanner_says_it_cannot_load_its_patterns"
+      ],
+      "why": "a pattern file nested past the JSON reader ends the scanner in one line"
+    },
+    {
+      "id": "scanner-patterns-unusable",
+      "file": "scripts/check_agent_harness.py",
+      "find": "    except (OSError, ValueError, RecursionError, AttributeError, TypeError, OverflowError,\n            re.error) as e:\n",
+      "replace": "    except (OSError, RecursionError, OverflowError) as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_harness_scanner_says_it_cannot_load_its_patterns"
+      ],
+      "why": "a pattern file that is not JSON, not an object or holds a bad pattern ends the scanner in one line"
+    },
+    {
+      "id": "eval-task-that-raises-is-a-failed-task",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "        outcome, detail = fn()\n    except Exception as e:\n",
+      "replace": "        outcome, detail = fn()\n    except ZeroDivisionError as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_an_eval_task_that_raises_is_a_failed_task_not_a_traceback"
+      ],
+      "why": "an eval task that raises is recorded as a failed task"
+    },
+    {
+      "id": "eval-inproc-task-that-raises-is-a-failed-task",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "        outcome, detail = (False, f\"TASK TIMEOUT >{PER_TASK_TIMEOUT}s (per-task backstop)\")\n    except Exception as e:\n",
+      "replace": "        outcome, detail = (False, f\"TASK TIMEOUT >{PER_TASK_TIMEOUT}s (per-task backstop)\")\n    except ZeroDivisionError as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_an_eval_task_that_raises_is_a_failed_task_not_a_traceback"
+      ],
+      "why": "an in-process eval task that raises is recorded as a failed task"
+    },
+    {
+      "id": "scanner-pattern-too-large-to-compile",
+      "file": "scripts/check_agent_harness.py",
+      "find": "    except (OSError, ValueError, RecursionError, AttributeError, TypeError, OverflowError,\n            re.error) as e:\n",
+      "replace": "    except (OSError, ValueError, RecursionError, AttributeError, TypeError,\n            re.error) as e:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_harness_scanner_says_it_cannot_load_its_patterns"
+      ],
+      "why": "a pattern with a repeat count too large to compile ends the scanner in one line"
+    },
+    {
+      "id": "smoke-run-survives-a-check-that-exits-loading",
+      "file": "scripts/run_smoke_verification.py",
+      "find": "    except SystemExit as e:\n        # A check that cannot load says why and exits.",
+      "replace": "    except ZeroDivisionError as e:\n        # A check that cannot load says why and exits.",
+      "tests": [
+        "tests/test_hook_scripts.py::test_smoke_run_goes_on_after_a_check_that_exits_while_loading"
+      ],
+      "why": "a check that exits while loading is that check's failure, and the run goes on"
+    },
+    {
+      "id": "smoke-run-reads-an-exit-message",
+      "file": "scripts/run_smoke_verification.py",
+      "find": "    if isinstance(code, int):\n        return code, \"\"\n    return 1, str(code)\n",
+      "replace": "    return int(code), \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_smoke_run_goes_on_after_a_check_that_exits_while_loading"
+      ],
+      "why": "an exit given text is status 1 with that text, not a crash on converting it"
     }
   ]
 }

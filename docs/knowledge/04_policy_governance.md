@@ -9,7 +9,7 @@ asserts:
   - templates/claude/settings.json.template::edit_presence.py
   - scripts/check_exfil_guard.py::_first("allowUnsandboxedCommands") is False
   - scripts/check_exfil_guard.py::_first("failIfUnavailable") is True
-last_human_reviewed: 2026-12-19
+last_human_reviewed: 2026-12-21
 covers:
   - manage.sh
   - scripts/_substrate_config.sh

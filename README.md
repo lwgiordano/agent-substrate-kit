@@ -44,7 +44,9 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.15.6)
+## Current status (v3.15.7)
+
+**v3.15.7** finishes the sweep v3.15.5 and v3.15.6 began. `json.loads` raises a recursion error, not a value error, for JSON nested past its limit, and readers that handled only the second ended with a traceback. Five more validators no longer do: the coverage-floor check (which had no handler, so plain bad JSON raised too), the bandit baseline check, the dependency-age check, the guard prover and the agent-context scanner. A test now parses every script, finds its 65 JSON reads and fails on one that nothing handles, so the next reader written the ordinary way cannot repeat it.
 
 **v3.15.6** finishes two things v3.15.5 left open. The task brief removed a placeholder such as `<outcome>` with every tag, so a command example printed with a gap where the placeholder was. 17 of the kit's 106 sections had one, and a lone placeholder now prints as `{outcome}`. A review of that change found that a placeholder in front of a role marker hid the marker from the line check. That was fixed before release: the check reads a placeholder both ways, skipped and as its own words. Four readers of files an agent can edit (the vault index, the sandbox settings, the lesson record and the lessons validator) raised a traceback on JSON nested past the reader's limit. Each now refuses in words and changes nothing.
 

@@ -643,3 +643,5 @@ FINDING P3 scripts/run_substrate_evals.py:1117 — the malicious `release_gate_c
 - [2026-12-21T03:57:22Z] **claude**: RECLAIM v3.8.31 (the lease expired in August and no HEARTBEAT followed; the bus protocol lets any agent take an expired lease). Taken only to close it: the work it named shipped in v3.8.31, and nobody holds it.
 
 - [2026-12-21T03:57:23Z] **claude**: RELEASE v3.8.31. Nothing is in progress under this claim. The earlier RELEASE by this agent was ignored because the lease was not its own; it is now.
+
+- [2026-12-21T06:36:52Z] **claude**: RELEASE v3.15.8 (operator-requested, 2026-12-21: fix what is left to fix). Pull request 70. Code 833cba2 and aaf5c7a; the release gate passed on aaf5c7a with prove 930/930 guards. The prover refuses a removal that leaves its file unparseable; one guard had passed that way since v3.15.1 and is now proven by its test. The lessons report names a command that runs each stale lesson's evidence, and 65 lessons were confirmed by it.

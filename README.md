@@ -44,7 +44,9 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.15.8)
+## Current status (v3.15.9)
+
+**v3.15.9** closes what v3.15.8 left open. The guard prover now knows why a test failed. Reading the 55 guards that fail on an exception other than an assertion, and 31 more, found three that were proven by a crash their own removal caused. Each is a real guard, and each is rewritten and proven by an assertion. A guard is now proven only when its tests fail on an assertion, or on an exception its registry entry names; 72 entries say which. `./manage.sh lessons confirm` takes each verdict from pytest's own report objects, one process per test file, and reads nothing a test prints. Nine commands that need only the standard library (`bus`, `recall`, `memory` and six more) no longer fall back to `uv run`, which wrote a `.venv` and a `uv.lock` into a project with no substrate venv, and a test fails on any command off a short list that can reach uv.
 
 **v3.15.8** fixes two checks that reported more than they had established. `./manage.sh prove` counted any failed test as proof that a guard matters. One of the 886 guards had passed that way since v3.15.1: removing it left a syntax error, the script could not run, and its test failed for that reason alone. The prover now parses each file as the removal leaves it and refuses one that does not parse, and that guard is rewritten and proven by its test. `check_lessons` warned on 61 of 65 lessons at every run and told the reader to re-run their evidence by hand. `./manage.sh lessons confirm` now runs that evidence and moves `last_confirmed` for the lessons that pass; a failed or skipped one keeps its version. A second warning said session start needs the memory chain, which it does not, and now says what recording a lesson does.
 

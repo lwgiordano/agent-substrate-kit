@@ -49,7 +49,11 @@ def _get(path, token):
                  "X-GitHub-Api-Version": "2022-11-28",
                  "User-Agent": "substrate-governance-check"})
     with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310 (fixed host)
-        return r.status, json.loads(r.read().decode("utf-8"))
+        status, body = r.status, r.read().decode("utf-8")
+    try:
+        return status, json.loads(body)
+    except RecursionError:  # nested past the reader
+        raise ValueError("the API's answer is nested too deep to read") from None
 
 
 def _skip(msg: str, require: bool) -> int:

@@ -1,6 +1,6 @@
 ---
 purpose: Deterministic validator layers, pinned copies, and append-only gates.
-last_human_reviewed: 2026-12-19
+last_human_reviewed: 2026-12-21
 covers:
   - extras/check_license_headers.py
   - extras/check_stale_phrases.py
@@ -26,10 +26,16 @@ beside these layers is in [evals and assurance](05_evals_assurance.md).
 
 Syntax checks, configuration validation, secret scanning, policy AST pins,
 coverage floors, import-shadowing detection, doc assertions, hook smoke tests,
-and the real agent-context scanner form separate layers. The harness smoke uses
+and the real agent-context scanner form separate layers. The scanner's smoke test uses
 randomized encoded families and runs the actual scanner against disposable
 context. Each governed surface must block independently so a working root scan
 cannot mask an ignored sibling.
+
+A validator that reads JSON handles both ways the reader fails: text that is
+not JSON raises a value error, and nesting past the reader's limit raises a
+recursion error. Each says so in one line and exits non-zero. A test reads
+every script and fails on a JSON read that nothing handles
+([postmortem](../postmortems/2026-12-21-json-readers-handled-one-of-two-errors.md)).
 
 The credential-pattern scanner is `check_leaks.py`. A name matching the
 substrate's own read deny rule or the exfil guard's sensitive-path pattern would
@@ -88,7 +94,7 @@ the gate refuses to judge at all (exit 2, naming `git fetch --unshallow`): every
 SHA older than the fetch boundary is an absent object, not drift, and printing the
 append-a-Correction remedy there would corrupt HISTORY permanently once a full
 clone resolved those SHAs. The same shape is handled for `AGENT_BUS.md` by
-the harness scanner's legacy line-and-content-hash evidence pairs.
+the agent-context scanner's legacy line-and-content-hash evidence pairs.
 
 Deep security scanners and dependency cooldown require explicit availability and
 configuration. Advisory tools cannot upgrade missing evidence into a pass.
@@ -175,5 +181,5 @@ the scan, while the entry can still be reworded. They do this only where the
 suite is present: a consumer install strips it, so nothing there would fail
 afterwards. The interpreter-pin scan does not read the records. An entry states
 which interpreter a gate ran on, which is a fact about that run and not a pin,
-the same reason `BENCHMARK.md` is left out. The agent-harness scanner and the
+the same reason `BENCHMARK.md` is left out. The agent-context scanner and the
 leak scanner also read these records, and neither is applied before recording.

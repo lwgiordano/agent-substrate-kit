@@ -60,12 +60,28 @@ _STATIC = [
 ]
 
 
+def _exit_status(code) -> tuple[int, str]:
+    """What sys.exit was given: nothing is 0, a number is that number, and anything
+    else is 1 with its text, as the interpreter itself treats it."""
+    if code is None:
+        return 0, ""
+    if isinstance(code, int):
+        return code, ""
+    return 1, str(code)
+
+
 def _call_main(modname: str, argv: list[str]) -> int:
     # check_import_shadowing scrubs the scripts dir from sys.path to self-harden;
     # re-assert it so subsequent in-process imports still resolve local modules.
     if _SCRIPTS_DIR not in sys.path:
         sys.path.insert(0, _SCRIPTS_DIR)
-    mod = importlib.import_module(modname)
+    try:
+        mod = importlib.import_module(modname)
+    except SystemExit as e:
+        # A check that cannot load says why and exits. That is this check's failure:
+        # the checks after it still run, and the summary is still printed.
+        rc, said = _exit_status(e.code)
+        return rc or 1, said
     main = getattr(mod, "main", None)
     if main is None:
         raise RuntimeError(f"{modname} has no main()")
@@ -77,7 +93,8 @@ def _call_main(modname: str, argv: list[str]) -> int:
             # some mains take argv, others read sys.argv / take none
             rc = main([modname, *argv]) if len(inspect.signature(main).parameters) >= 1 else main()
     except SystemExit as e:  # argparse / explicit sys.exit
-        rc = int(e.code or 0)
+        rc, said = _exit_status(e.code)
+        buf.write(said)
     finally:
         sys.argv = old_argv
     return int(rc or 0), buf.getvalue()

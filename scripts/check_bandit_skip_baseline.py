@@ -103,9 +103,12 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             report = json.loads(out_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
+            if not isinstance(report, dict):
+                raise ValueError("the report is not a JSON object")
+        except (ValueError, RecursionError) as e:  # RecursionError: nested past the reader
             print(
-                f"check-bandit-skip-baseline: bandit JSON parse failed: {e}",
+                f"check-bandit-skip-baseline: bandit JSON parse failed: "
+                f"{type(e).__name__}: {str(e)[:200]}",
                 file=sys.stderr,
             )
             return 2

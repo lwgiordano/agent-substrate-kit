@@ -19507,3 +19507,373 @@ def test_the_delete_and_text_rules_hold_without_the_shell_built_pass(tmp_path) -
     assert cp._destroys_project("rm -rf {.git,x}", str(root))
     cmd = "echo $'a\\'b'; rm -rf tests"
     assert not cp._in_text(cp._text_ranges(cmd), cmd.index("rm -rf"))
+
+
+# ---- v3.15.7: every JSON read handles nesting past the reader -------------------
+# json.loads raises RecursionError for nesting past its limit, where bad text raises
+# ValueError. 200,000 open brackets raise it on Python 3.11, 3.12 and 3.13.
+
+_DEEP_JSON = "[" * 200000
+
+
+def _script_module(name: str, alias: str):
+    import importlib.util as _iu
+    spec = _iu.spec_from_file_location(alias, SCRIPTS / name)
+    mod = _iu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# A read listed here has no handler in its own function. Each entry says what does
+# handle it, and the test below fails on an entry that no longer matches a read.
+_JSON_READS_HANDLED_ELSEWHERE = {
+    ("scripts/run_substrate_evals.py", "t_policy_regex_weakening"):
+        "an eval task: _timed and _timed_inproc record any exception as a failed task",
+    ("scripts/run_substrate_evals.py", "t_memory_chain_rewrite_detected"):
+        "an eval task: _timed and _timed_inproc record any exception as a failed task",
+    ("scripts/run_substrate_evals.py", "t_memory_anchor_forced_head_race_blocked"):
+        "an eval task: _timed and _timed_inproc record any exception as a failed task",
+    ("scripts/run_substrate_evals.py", "t_completion_gate_audited"):
+        "an eval task: _timed and _timed_inproc record any exception as a failed task",
+}
+
+
+def _json_reads(path: Path) -> list[tuple[str, int, bool, str]]:
+    """(function, line, handled, form) for each use of the JSON reader in a file.
+
+    form is "call" for json.load or json.loads called directly, under whatever name
+    the file imported them. Handled means a try around the call, in the same function,
+    has a handler that names RecursionError or a class above it and does not re-raise.
+    Any other use of the reader is one this search cannot follow: "value" (taken as
+    a value, through getattr or the module's dictionary), "decoder" (a JSONDecoder),
+    "import" (a submodule, a star import, a name other than the plain ones, or an
+    import by string).
+
+    It follows names. It is a tripwire for a reader written the ordinary way, and it
+    does not follow a handler into a helper that raises, or a read hidden on purpose.
+    """
+    import ast
+    wide = {"Exception", "BaseException", "RecursionError", "RuntimeError"}
+    plain = {"load", "loads", "dump", "dumps", "JSONDecodeError", "JSONEncoder"}
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    modules, functions = set(), set()
+    rows: list[tuple[str, int, bool, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "json":
+                    modules.add(a.asname or a.name)
+                elif a.name.startswith("json."):
+                    rows.append(("<import>", node.lineno, False, "import"))
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "json":
+            for a in node.names:
+                if node.module == "json" and a.name in ("load", "loads"):
+                    functions.add(a.asname or a.name)
+                elif node.module != "json" or a.name not in plain:
+                    rows.append(("<import>", node.lineno, False, "import"))
+
+    def reraises(handler) -> bool:
+        stack = list(handler.body)
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ast.Raise) and (node.exc is None or (
+                    isinstance(node.exc, ast.Name) and node.exc.id == handler.name)):
+                return True
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                stack.extend(ast.iter_child_nodes(node))
+        return False
+
+    def caught_by(node) -> set[str]:
+        out: set[str] = set()
+        for h in node.handlers:
+            if reraises(h):
+                continue
+            if h.type is None:
+                out.add("BaseException")
+                continue
+            for part in (h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]):
+                out.add(getattr(part, "id", getattr(part, "attr", "")))
+        return out
+
+    def of_json(node, attrs) -> bool:
+        return (isinstance(node, ast.Attribute) and node.attr in attrs
+                and isinstance(node.value, ast.Name) and node.value.id in modules)
+
+    def visit(node, handlers, func) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for child in ast.iter_child_nodes(node):
+                visit(child, [], node.name)
+            return
+        if isinstance(node, ast.Lambda):
+            visit(node.body, [], func)
+            return
+        if isinstance(node, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+            caught = caught_by(node)
+            for stmt in node.body:
+                visit(stmt, handlers + [caught], func)
+            for part in (node.handlers, node.orelse, node.finalbody):
+                for stmt in part:
+                    visit(stmt, handlers, func)
+            return
+        seen = set().union(*handlers) if handlers else set()
+        if isinstance(node, ast.Call):
+            direct = (of_json(node.func, ("load", "loads"))
+                      or (isinstance(node.func, ast.Name) and node.func.id in functions))
+            if direct:
+                rows.append((func, node.lineno, bool(seen & wide), "call"))
+                for child in list(node.args) + [k.value for k in node.keywords]:
+                    visit(child, handlers, func)
+                return
+            name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+            first = node.args[0] if node.args else None
+            if (name in ("getattr", "vars") and isinstance(first, ast.Name)
+                    and first.id in modules):
+                rows.append((func, node.lineno, False, "value"))
+            elif (name in ("__import__", "import_module") and isinstance(first, ast.Constant)
+                    and str(first.value).split(".")[0] == "json"):
+                rows.append((func, node.lineno, False, "import"))
+        if of_json(node, ("load", "loads", "__dict__")):
+            rows.append((func, node.lineno, False, "value"))
+        elif of_json(node, ("JSONDecoder", "decoder", "scanner")):
+            rows.append((func, node.lineno, False, "decoder"))
+        elif isinstance(node, ast.Name) and node.id in functions and isinstance(node.ctx, ast.Load):
+            rows.append((func, node.lineno, False, "value"))
+        for child in ast.iter_child_nodes(node):
+            visit(child, handlers, func)
+
+    visit(tree, [], "<module>")
+    return rows
+
+
+def test_every_json_read_handles_nesting_past_the_reader() -> None:
+    """The class came back three times (v3.15.5, v3.15.6, v3.15.7), one reader at a
+    time. This reads every script and fails on a JSON read that nothing handles."""
+    root = SCRIPTS.parent
+    files = sorted(p for d in ("scripts", "extras", "installer")
+                   for p in (root / d).rglob("*.py") if "__pycache__" not in p.parts)
+    total, bare, odd, used = 0, [], [], set()
+    for path in files:
+        rel = path.relative_to(root).as_posix()
+        for func, line, handled, form in _json_reads(path):
+            total += 1
+            if form != "call":
+                odd.append(f"{rel}:{line} in {func} ({form})")
+            elif handled:
+                continue
+            elif (rel, func) in _JSON_READS_HANDLED_ELSEWHERE:
+                used.add((rel, func))
+            else:
+                bare.append(f"{rel}:{line} in {func}")
+    assert total >= 60, f"only {total} JSON reads found: the search is not seeing them"
+    assert not odd, ("the JSON reader used in a form this search cannot follow (call "
+                     "json.loads or json.load directly): " + ", ".join(odd))
+    assert not bare, ("a JSON read with no handler for RecursionError (wrap it, or list it "
+                      "with what handles it): " + ", ".join(bare))
+    stale = set(_JSON_READS_HANDLED_ELSEWHERE) - used
+    assert not stale, f"listed and no longer a bare JSON read: {sorted(stale)}"
+
+
+def test_the_search_for_json_reads_sees_a_bare_one(tmp_path) -> None:
+    """The search has to find what it is for. Each small function here is one shape:
+    no handler, a handler for ValueError only, a try with only a finally, a handler
+    that re-raises, a call made later by a lambda, the handled shapes, the reader
+    under another name, and the forms the search cannot follow."""
+    src = tmp_path / "sample.py"
+    src.write_text(
+        "import json\nimport json as j\nfrom json import loads as parse\n"
+        "import importlib\nimport json.decoder\nfrom json import *\n"
+        "from json import JSONDecoder, dumps\n"
+        "def raised_again(t):\n    try:\n        return json.loads(t)\n"
+        "    except Exception as e:\n        raise e\n"
+        "def by_string(t):\n    return __import__('json').loads(t)\n"
+        "def by_module_name(t):\n    return importlib.import_module('json').loads(t)\n"
+        "def through_vars(t):\n    return vars(json)['loads'](t)\n"
+        "def through_dict(t):\n    return json.__dict__['loads'](t)\n"
+        "def bare(t):\n    return json.loads(t)\n"
+        "def value_only(t):\n    try:\n        return json.loads(t)\n"
+        "    except ValueError:\n        return None\n"
+        "def in_finally(t):\n    try:\n        return json.load(t)\n    finally:\n        pass\n"
+        "def reraised(t):\n    try:\n        return json.loads(t)\n"
+        "    except Exception:\n        raise\n"
+        "def later(t):\n    try:\n        return (lambda: json.loads(t))()\n"
+        "    except Exception:\n        return None\n"
+        "def named(t):\n    try:\n        return json.loads(t)\n"
+        "    except (ValueError, RecursionError):\n        return None\n"
+        "def broad(t):\n    try:\n        try:\n            return json.loads(t)\n"
+        "        finally:\n            pass\n    except Exception:\n        return None\n"
+        "def turned(t):\n    try:\n        return json.loads(t)\n"
+        "    except RecursionError:\n        raise ValueError('too deep') from None\n"
+        "def aliased(t):\n    return j.loads(t)\n"
+        "def imported(t):\n    return parse(t)\n"
+        "def aliased_ok(t):\n    try:\n        return parse(j.loads(t))\n"
+        "    except Exception:\n        return None\n"
+        "def as_value(t):\n    g = json.loads\n    return g(t)\n"
+        "def through_getattr(t):\n    return getattr(json, 'loads')(t)\n"
+        "def decoder(t):\n    return json.JSONDecoder().decode(t)\n", encoding="utf-8")
+    found: dict[str, list] = {}
+    for func, _line, handled, form in _json_reads(src):
+        found.setdefault(func, []).append((handled, form))
+    assert found == {
+        "bare": [(False, "call")], "value_only": [(False, "call")],
+        "in_finally": [(False, "call")], "reraised": [(False, "call")],
+        "later": [(False, "call")], "named": [(True, "call")], "broad": [(True, "call")],
+        "turned": [(True, "call")], "aliased": [(False, "call")],
+        "imported": [(False, "call")], "aliased_ok": [(True, "call"), (True, "call")],
+        "as_value": [(False, "value")], "through_getattr": [(False, "value")],
+        "decoder": [(False, "decoder")],
+        "<import>": [(False, "import")] * 3, "raised_again": [(False, "call")],
+        "by_string": [(False, "import")], "by_module_name": [(False, "import")],
+        "through_vars": [(False, "value")], "through_dict": [(False, "value")],
+    }
+
+
+def test_an_eval_task_that_raises_is_a_failed_task_not_a_traceback() -> None:
+    """What the four listed reads rely on."""
+    mod = _script_module("run_substrate_evals.py", "_ev_deep")
+    for run in (mod._timed, mod._timed_inproc):
+        row = run("deep", "malicious", "block", lambda: (json.loads(_DEEP_JSON), "unreached"))
+        assert row["ok"] is False and row["detail"].startswith("task error:"), row
+
+
+@pytest.mark.parametrize(("text", "says"), [
+    (_DEEP_JSON, "is not valid JSON (RecursionError)"),
+    ("{ not json", "is not valid JSON (JSONDecodeError)"),
+    ("[1, 2]", "is not a JSON object"),
+])
+def test_coverage_floors_refuse_a_report_they_cannot_read(tmp_path, capsys, text, says) -> None:
+    """The report was parsed with no handler: bad JSON of any kind was a traceback."""
+    mod = _script_module("check_coverage_floors.py", "_cov_floors")
+    mod.REPO = tmp_path
+    report = tmp_path / "coverage.json"
+    report.write_text(text, encoding="utf-8")
+    with pytest.raises(SystemExit) as stop:
+        mod._load_coverage_json(report)
+    assert stop.value.code == 2
+    assert says in capsys.readouterr().err
+    report.write_text('{"files": {}}', encoding="utf-8")
+    assert mod._load_coverage_json(report) == {"files": {}}
+
+
+@pytest.mark.parametrize(("text", "says"), [
+    (_DEEP_JSON, "RecursionError"),
+    ("{ not json", "JSONDecodeError"),
+    ("[1, 2]", "the report is not a JSON object"),
+])
+def test_bandit_baseline_refuses_a_report_it_cannot_read(tmp_path, monkeypatch, capsys,
+                                                         text, says) -> None:
+    mod = _script_module("check_bandit_skip_baseline.py", "_bandit_base")
+    mod.REPO = tmp_path
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "a.py").write_text("x = 1\n", encoding="utf-8")
+
+    def stand_in(cmd, **_kw):
+        Path(cmd[cmd.index("-o") + 1]).write_text(text, encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(mod.subprocess, "run", stand_in)
+    assert mod.main([]) == 2
+    err = capsys.readouterr().err
+    assert "bandit JSON parse failed" in err and says in err
+
+
+class _Answer:
+    def __init__(self, text: str):
+        self.status, self._text = 200, text
+
+    def read(self) -> bytes:
+        return self._text.encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        return False
+
+
+def test_dep_cooldown_skips_an_answer_nested_past_the_reader(monkeypatch) -> None:
+    """A registry's answer is skipped as unknown, as bad JSON already was."""
+    mod = _script_module("check_dep_cooldown.py", "_dep_cool")
+    monkeypatch.setattr(mod.urllib.request, "urlopen", lambda *a, **k: _Answer(_DEEP_JSON))
+    with pytest.raises(ValueError, match="nested too deep"):
+        mod._http_json("https://example.invalid/x")
+    for eco in ("npm", "pypi", "go"):
+        assert mod._published(eco, "left-pad", "1.0.0") is None
+    monkeypatch.setattr(mod.urllib.request, "urlopen",
+                        lambda *a, **k: _Answer('{"time": {"1.0.0": "2020-01-01T00:00:00Z"}}'))
+    assert mod._published("npm", "left-pad", "1.0.0") == "2020-01-01T00:00:00Z"
+
+
+def test_governance_check_says_it_could_not_read_the_answer(monkeypatch, capsys) -> None:
+    mod = _script_module("check_github_governance.py", "_gov")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "someone/project")
+    monkeypatch.setenv("GITHUB_TOKEN", "placeholder")
+    monkeypatch.setattr(mod.urllib.request, "urlopen", lambda *a, **k: _Answer(_DEEP_JSON))
+    with pytest.raises(ValueError, match="nested too deep"):
+        mod._get("/repos/someone/project", "placeholder")
+    assert mod.main(["--require"]) != 0
+    out = capsys.readouterr()
+    assert "nested too deep" in out.out + out.err and "Traceback" not in out.out + out.err
+
+
+def test_guard_registry_nested_past_the_reader_is_refused_in_words(tmp_path) -> None:
+    mod = _script_module("prove_guards.py", "_prove_deep")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "guards.json").write_text(_DEEP_JSON, encoding="utf-8")
+    guards, err = mod.load_registry(tmp_path, "tests/guards.json")
+    assert guards is None and "is not valid JSON: RecursionError" in err, err
+    (tmp_path / "tests" / "guards.json").write_text("{ not json", encoding="utf-8")
+    guards, err = mod.load_registry(tmp_path, "tests/guards.json")
+    assert guards is None and "is not valid JSON: JSONDecodeError" in err, err
+
+
+@pytest.mark.parametrize(("text", "says"), [
+    (_DEEP_JSON, "(RecursionError"),
+    ("{ not json", "(JSONDecodeError"),
+    ("[1, 2]", "(AttributeError"),
+    # The class is named `error` up to Python 3.12 and `PatternError` from 3.13.
+    ('{"secret": [["an open group", "("]]}', "unterminated subpattern"),
+    ('{"secret": [7]}', "(TypeError"),
+    ('{"secret": [["a repeat too large", "a{99999999999999999999}"]]}', "(OverflowError"),
+])
+def test_harness_scanner_says_it_cannot_load_its_patterns(tmp_path, text, says) -> None:
+    """A pattern file the scanner cannot use ended it with a traceback at import."""
+    s = tmp_path / "scripts"
+    s.mkdir()
+    for name in ("_substrate_root.py", "_substrate_surfaces.py", "check_agent_harness.py"):
+        (s / name).write_text((SCRIPTS / name).read_text(encoding="utf-8"), encoding="utf-8")
+    (s / "harness_patterns.json").write_text(text, encoding="utf-8")
+    p = subprocess.run([sys.executable, "scripts/check_agent_harness.py"], cwd=str(tmp_path),
+                       capture_output=True, text=True, timeout=60, env=_HERMETIC_ENV)
+    assert p.returncode == 1, p.stdout + p.stderr[-300:]
+    assert "Traceback" not in p.stderr, p.stderr[-400:]
+    assert "agent-harness: cannot load scripts/harness_patterns.json (" in p.stderr
+    assert says in p.stderr, p.stderr[-300:]
+    assert "nothing was scanned" in p.stderr and "ok (" not in p.stdout
+
+
+def test_smoke_run_goes_on_after_a_check_that_exits_while_loading(tmp_path, monkeypatch,
+                                                                  capsys) -> None:
+    """The scanner now exits with one line when it cannot load its patterns. The
+    smoke run imports it in-process, and the exit ended the run: the checks after it
+    did not run and no summary was printed (v3.15.7 review)."""
+    mod = _script_module("run_smoke_verification.py", "_smoke_exit")
+    (tmp_path / "smoke_exits_loading.py").write_text(
+        "raise SystemExit('cannot load its patterns; nothing was scanned')\n", encoding="utf-8")
+    (tmp_path / "smoke_exits_in_main.py").write_text(
+        "import sys\ndef main():\n    sys.exit('refused in words')\n", encoding="utf-8")
+    (tmp_path / "smoke_fine.py").write_text(
+        "def main():\n    print('fine ran')\n    return 0\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    assert mod._call_main("smoke_exits_loading", []) == (
+        1, "cannot load its patterns; nothing was scanned")
+    assert mod._call_main("smoke_exits_in_main", []) == (1, "refused in words")
+    assert mod._call_main("smoke_fine", []) == (0, "fine ran\n")
+    assert [mod._exit_status(c) for c in (None, 0, 3, "why")] == [
+        (0, ""), (0, ""), (3, ""), (1, "why")]
+    monkeypatch.setattr(mod, "_STATIC", [("smoke_exits_loading", []), ("smoke_fine", [])])
+    assert mod.main(["run_smoke_verification"]) == 1
+    out = capsys.readouterr()
+    assert "smoke: smoke_fine" in out.out, "the check after the one that exited still ran"
+    assert "smoke: command_policy behavior" in out.out
+    assert "smoke-verification: BLOCK" in out.err
+    assert "smoke_exits_loading: rc=1 :: cannot load its patterns" in out.err

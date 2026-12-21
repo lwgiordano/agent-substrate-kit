@@ -113,9 +113,18 @@ LEGACY_BUS_EVIDENCE_LINE_IDS = frozenset({
 
 def _load_patterns():
     p=SCRIPT_ROOT/'scripts'/'harness_patterns.json'
-    data=json.loads(_guarded_json_bytes(p, root=SCRIPT_ROOT).decode('utf-8'))
-    def comp(key): return [(label,re.compile(rx)) for label,rx in data.get(key,[])]
-    return comp('secret'), comp('shell_danger'), comp('injection')
+    try:
+        data=json.loads(_guarded_json_bytes(p, root=SCRIPT_ROOT).decode('utf-8'))
+        def comp(key): return [(label,re.compile(rx)) for label,rx in data.get(key,[])]
+        return comp('secret'), comp('shell_danger'), comp('injection')
+    except (OSError, ValueError, RecursionError, AttributeError, TypeError, OverflowError,
+            re.error) as e:
+        # One line and a failing exit, where an unreadable or malformed pattern file
+        # used to end the scanner with a traceback (RecursionError: JSON nested past
+        # the reader; OverflowError: a repeat count too large to compile). Nothing is
+        # scanned without the patterns.
+        raise SystemExit(f"agent-harness: cannot load scripts/harness_patterns.json "
+                         f"({type(e).__name__}: {str(e)[:200]}); nothing was scanned") from None
 SECRET, SHELL_DANGER, INJECTION = _load_patterns()
 
 

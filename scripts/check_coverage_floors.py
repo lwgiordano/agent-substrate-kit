@@ -83,7 +83,17 @@ def _load_coverage_json(path: Path) -> dict:  # type: ignore[type-arg]
               "(symlink/hard link/FIFO) — refusing to enforce floors from it.",
               file=sys.stderr)
         sys.exit(2)
-    return json.loads(raw)
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError) as e:  # RecursionError: nested past the reader
+        print(f"check-coverage-floors: {path} is not valid JSON ({type(e).__name__}); "
+              "refusing to enforce floors from it.", file=sys.stderr)
+        sys.exit(2)
+    if not isinstance(data, dict):
+        print(f"check-coverage-floors: {path} is not a JSON object; refusing to enforce "
+              "floors from it.", file=sys.stderr)
+        sys.exit(2)
+    return data
 
 
 def main(argv: list[str] | None = None) -> int:

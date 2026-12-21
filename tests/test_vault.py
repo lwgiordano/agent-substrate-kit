@@ -1786,3 +1786,20 @@ def test_an_index_with_values_of_the_wrong_type_still_lists(project, capsys) -> 
     assert code == 0 and row["hosts"] == ["api.stripe.com"] and "note" not in row
     answers.append(KEY2)
     assert _run(["replace", "K"], capsys)[0] == 0
+
+
+def test_an_index_nested_past_the_json_reader_is_refused_in_words(project, capsys) -> None:
+    """200,000 open brackets raise RecursionError from the JSON reader, and every
+    vault command printed a traceback (v3.15.6)."""
+    root, home, answers, asked = project
+    answers.append(KEY)
+    assert _run(["add", "K"], capsys)[0] == 0
+    index = root / ".substrate" / "vault-index.json"
+    good = index.read_text()
+    index.write_text("[" * 200000)
+    for argv in (["list"], ["add", "OTHER"], ["forget", "K"]):
+        code, out = _run(argv, capsys)
+        assert code == 1 and "not valid JSON" in out and "Traceback" not in out, (argv, out[:200])
+    assert vault.value_of((root / DOTENV).read_text(), "K") == KEY
+    index.write_text(good)
+    assert _run(["list"], capsys)[0] == 0

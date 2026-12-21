@@ -821,7 +821,10 @@ def main(argv: list[str] | None = None) -> int:
               "nothing was changed", file=sys.stderr)
         return 2
     try:
-        settings = json.loads(raw) if raw is not None else {}
+        try:
+            settings = json.loads(raw) if raw is not None else {}
+        except RecursionError:
+            raise ValueError("its JSON is nested too deep to read") from None
         if not isinstance(settings, dict):
             raise ValueError("it is not a JSON object")
         have = settings.get("sandbox", {})
@@ -830,6 +833,10 @@ def main(argv: list[str] | None = None) -> int:
         merged = merge(have, wanted(root, strict, a.allow_write, a.unattended))
         policy = _policy(root)
         skipped = uncompared(policy["deny_read"], root) if a.allow_write else []
+    except RecursionError:  # it parsed, and a value in it or in the policy nests past the merge
+        print(f"host sandbox: cannot merge into {LOCAL} (a value is nested too deep to "
+              "merge); nothing was changed", file=sys.stderr)
+        return 2
     except ValueError as e:
         print(f"host sandbox: cannot merge into {LOCAL} ({e}); nothing was changed",
               file=sys.stderr)

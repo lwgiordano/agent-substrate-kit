@@ -11,7 +11,7 @@ asserts:
   - scripts/vault.py::def shared_values() -> Path:
   - scripts/sandbox_detect.py::VAULT_STORE = "~/.agent-substrate/vault"
   - templates/claude/settings.json.template::Read(~/.agent-substrate/vault/**)
-last_human_reviewed: 2026-12-18
+last_human_reviewed: 2026-12-20
 covers:
   - scripts/vault.py
   - tests/test_vault_readers.py

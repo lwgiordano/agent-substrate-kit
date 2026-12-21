@@ -294,7 +294,7 @@ def record_units(relpath: str, text: str) -> list[str]:
             continue
         try:
             d = json.loads(ln)
-        except ValueError:
+        except (ValueError, RecursionError):  # nested past what the JSON reader allows
             d = None
         if isinstance(d, dict) and isinstance(d.get("id"), str) and isinstance(d.get("rule"), str):
             units.append(d["id"] + "\x1f" + " ".join(d["rule"].split()))

@@ -844,7 +844,7 @@ def _load_index(path: Path) -> dict:
         return {"version": 1, "keys": {}}
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: nested past what the reader allows
         raise VaultError(f"{path} is not valid JSON; fix or remove it") from None
     if not isinstance(data, dict) or not isinstance(data.get("keys"), dict):
         raise VaultError(f"{path} is not a vault index; fix or remove it")

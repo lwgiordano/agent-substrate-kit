@@ -4,7 +4,7 @@ asserts:
   - scripts/substrate_upgrade.py::_exec_module_from_source
   - scripts/substrate_upgrade.py::_apply_capability_floor
   - scripts/substrate_upgrade.py::NEVER_OVERWRITTEN
-last_human_reviewed: 2026-12-18
+last_human_reviewed: 2026-12-21
 covers:
   - bootstrap.sh
   - manage.sh
@@ -85,8 +85,8 @@ install-owned and optional inventories so an import failure cannot silently
 shrink the provenance baseline.
 
 After a successful write, and only then, the upgrade runs the kit's
-`host_sandbox.py --auto` on the target (v3.15.0), not the copy beside the
-target's engine, which is the target's own: Claude Code's sandbox is
+`host_sandbox.py --auto` on the target, not the copy beside the target's
+engine, which is the target's own: Claude Code's sandbox is
 switched on where the machine has the tool unless `SUBSTRATE_HOST_SANDBOX` is
 `off`, and the one line it prints is passed on. It never changes the
 upgrade's exit code ([install](01_install_adoption.md)). The render itself is

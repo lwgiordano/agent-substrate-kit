@@ -20,10 +20,13 @@ evidence does not exist (the `asserts:` rule for knowledge docs, applied to
 lessons — a lesson whose test was deleted is a belief nobody re-checks);
 superseded_by naming no lesson; an evidence sha that does not resolve.
 WARNS (rc 0): status `prose` — a rule nothing enforces is itself a finding,
-the promotion path is prose -> test -> gate; last_confirmed three or more
-releases behind VERSION; a lesson not yet recorded in the memory chain
-(`./manage.sh memory record docs/lessons.jsonl`), which SessionStart will not
-inject.
+the promotion path is prose -> test -> gate; test and gate lessons whose
+last_confirmed is three or more releases behind VERSION, in one line that
+names the command which re-runs their evidence (`./manage.sh lessons confirm`);
+lessons not yet recorded in this clone's memory chain
+(`./manage.sh memory record docs/lessons.jsonl`), whose wording `memory verify`
+cannot watch until they are. SessionStart reads the committed file and injects
+a lesson recorded or not.
 
 An absent docs/lessons.jsonl is valid (a fresh install has no lessons yet).
 Exit codes: 0 ok (warnings allowed) | 1 finding | 2 environment error.
@@ -109,6 +112,7 @@ def check(root: Path, current_version: str) -> tuple[list[str], list[str], list[
     text = safe_read_text(root / LESSONS, root, max_bytes=4 << 20)
     lessons, findings = parse(text or "")
     warns: list[str] = []
+    stale: list[str] = []
     ids = [d["id"] for d in lessons]
     for d in lessons:
         at = f"{LESSONS}:{d['_line']} ({d.get('id')})"
@@ -156,11 +160,19 @@ def check(root: Path, current_version: str) -> tuple[list[str], list[str], list[
         sup = d["superseded_by"]
         if sup is not None and sup not in ids:
             findings.append(f"{at}: superseded_by {sup!r} names no lesson")
+        # A prose lesson has no evidence to re-run and already warns above.
         if (_VERSION.match(current_version) and isinstance(d["last_confirmed"], str)
                 and _VERSION.match(d["last_confirmed"]) and sup is None
+                and status in ("test", "gate")
                 and _releases_behind(current_version, d["last_confirmed"]) >= 3):
-            warns.append(f"{at}: last_confirmed {d['last_confirmed']} is 3+ releases behind "
-                         f"{current_version} — re-run its evidence and bump it, or supersede it")
+            stale.append(str(d["id"]))
+    if stale:
+        # One line, with the command. One line per lesson and no command was
+        # 61 lines at v3.15.7, on every run, which nobody read.
+        warns.append(f"{len(stale)} lesson(s) have last_confirmed 3+ releases behind "
+                     f"{current_version} ({', '.join(stale[:8])}{'…' if len(stale) > 8 else ''}) "
+                     "— `./manage.sh lessons confirm` re-runs their evidence and moves the "
+                     "ones that pass; supersede a lesson that no longer holds")
     return findings, warns, lessons
 
 
@@ -197,10 +209,12 @@ def main() -> int:
     findings, warns, lessons = check(root, version)
     unrec = _unrecorded(root, lessons)
     if unrec:
-        warns.append(f"{len(unrec)} lesson(s) not recorded in the memory chain "
-                     f"({', '.join(unrec[:5])}{'…' if len(unrec) > 5 else ''}) — SessionStart "
-                     "injects only recorded lessons: "
-                     "`./manage.sh memory record docs/lessons.jsonl`")
+        # What recording buys is a watch on the wording. SessionStart reads the
+        # committed file and never asked the chain; this line said it did.
+        warns.append(f"{len(unrec)} lesson(s) not recorded in this clone's memory chain "
+                     f"({', '.join(unrec[:5])}{'…' if len(unrec) > 5 else ''}) — "
+                     "`./manage.sh memory verify` cannot notice a later edit to their wording "
+                     "until they are: `./manage.sh memory record docs/lessons.jsonl`")
     for w in warns:
         print(f"check-lessons: WARN {w}")
     if findings:

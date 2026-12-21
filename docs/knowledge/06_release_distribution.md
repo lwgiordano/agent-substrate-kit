@@ -1,6 +1,6 @@
 ---
 purpose: Release packaging, signing, manifests, and artifact verification.
-last_human_reviewed: 2026-12-18
+last_human_reviewed: 2026-12-21
 covers:
   - manage.sh
   - package_release.sh
@@ -50,11 +50,11 @@ signed, and `published` is always false.
 ## What the archive holds
 
 The zip is the files Git tracks, as they stand in the working tree, and nothing
-else (`scripts/release_inventory.py`, v3.15.2). It used to be a walk of the
-folder minus a list of cache paths, so a file nobody had committed went in
-whenever it was not on that list: a dotenv file, the machine's own
-`.claude/settings.local.json`, the vault's index. The hygiene check looked for
-cache paths and passed, and the manifest named a clean commit. Now:
+else (`scripts/release_inventory.py`, v3.15.2). A walk of the folder minus a
+list of cache paths takes in whatever nobody committed and the list does not
+name: a dotenv file, the machine's own `.claude/settings.local.json`, the
+vault's index. A hygiene check that looks for cache paths passes that archive,
+and its manifest names a clean commit. So:
 
 - A file Git does not track cannot enter. Packaging a folder that is not the top
   of a Git checkout is refused: there is no reviewed list of files.

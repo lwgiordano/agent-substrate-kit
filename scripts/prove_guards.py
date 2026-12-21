@@ -28,19 +28,29 @@ interrupted run must not leave a guard neutralized in place):
   1. every `find` must occur EXACTLY once. Zero means the registry is stale (a
      refactor moved the guard); more than one means the snippet does not
      identify one guard. Either is a failure, not a skip.
-  2. The mapped tests must PASS unmodified (one baseline run for all guards):
+  2. With the snippet neutralized, every edited file must still PARSE: Python
+     compiles, a shell script passes `bash -n`, JSON loads, YAML loads where
+     PyYAML is importable. Most tests here run a script as a subprocess, and a
+     script that cannot be read fails every one of them, with the guard or
+     without it. A removal that breaks its file is refused before any test
+     runs (v3.15.8: one registered guard had been proven that way).
+  3. The mapped tests must PASS unmodified (one baseline run for all guards):
      a test that already fails proves nothing when it fails again.
-  3. With the snippet neutralized they must FAIL — pytest rc 1 with a failed
+  4. With the snippet neutralized they must FAIL — pytest rc 1 with a failed
      test. rc 2/3/4/5 (collection error, internal error, usage, nothing
      collected) is NOT proof: a nonzero exit is not evidence of the failure you
      meant, and a typo'd node id is the most common way to get one.
-  4. A guard whose mapped tests were all SKIPPED here is reported as NOT RUN,
+  5. A guard whose mapped tests were all SKIPPED here is reported as NOT RUN,
      with each skip reason: a skipped test exits 0 with the guard and without
      it, so it is neither proof nor a survival. It still fails the run.
 
+What step 2 does not show: a removal can leave a file that parses and still
+fails for a reason of its own, such as a name that is no longer bound when the
+code runs. The parse check closes the commonest wrong reason, not every one.
+
 Exit codes: 0 every guard proven | 1 a guard survived its removal, none of its
-tests ran on this host, a snippet is stale/ambiguous, or the baseline failed |
-2 usage / environment error.
+tests ran on this host, a snippet is stale/ambiguous, a removal leaves a file
+that does not parse, or the baseline failed | 2 usage / environment error.
 """
 from __future__ import annotations
 
@@ -52,6 +62,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -105,6 +116,83 @@ def load_registry(root: Path, rel: str) -> tuple[list[dict] | None, str]:
             return None, f"{rel}: duplicate guard id {gd['id']!r}"
         seen.add(gd["id"])
     return guards, ""
+
+
+def _removed(gd: dict, originals: dict[str, str]) -> dict[str, str]:
+    """Each file a guard edits, as it reads with the guard neutralized."""
+    mutated: dict[str, str] = {}
+    for e in _edits(gd) or []:
+        cur = mutated.get(e["file"], originals[e["file"]])
+        mutated[e["file"]] = cur.replace(e["find"], e["replace"], 1)
+    return mutated
+
+
+_PARSED_KINDS = (".py", ".sh", ".json", ".yml", ".yaml")
+
+
+def _kind(rel: str) -> str:
+    """The suffix that says how a file is read, in lower case; a `.template`
+    wears its target's."""
+    name = rel.lower()
+    return Path(name[:-len(".template")] if name.endswith(".template") else name).suffix
+
+
+def _parse_error(rel: str, text: str) -> str | None:
+    """Why `text` cannot be read as the kind of file `rel` names; None when it
+    can, or when this has no reader for that kind. Nothing in `text` is run."""
+    kind = _kind(rel)
+    try:
+        if kind == ".py":
+            with warnings.catch_warnings():     # an odd escape is a warning, not a break
+                warnings.simplefilter("ignore")
+                compile(text, rel, "exec", dont_inherit=True)
+        elif kind == ".json":
+            json.loads(text)
+        elif kind in (".yml", ".yaml"):
+            try:
+                import yaml
+            except ImportError:
+                return None
+            try:
+                yaml.safe_load(text)
+            except yaml.YAMLError as e:
+                return f"YAML: {str(e).splitlines()[0][:160]}"
+        elif kind == ".sh":
+            try:        # -n reads the script and runs none of it
+                p = subprocess.run(["bash", "-n"], input=text, capture_output=True,
+                                   text=True, timeout=60)
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if p.returncode != 0:
+                return f"bash -n: {(p.stderr.strip().splitlines() or ['syntax error'])[-1][:160]}"
+    except SyntaxError as e:
+        return f"{type(e).__name__}: {e.msg} (line {e.lineno})"
+    except (ValueError, RecursionError, MemoryError, OverflowError) as e:
+        return f"{type(e).__name__}: {str(e)[:160]}"
+    return None
+
+
+def broken_removals(guards: list[dict], originals: dict[str, str]) -> list[str]:
+    """Guards whose removal leaves a file that no longer parses.
+
+    A file is judged only when it parses as it stands: a template that holds
+    placeholders is not valid JSON or YAML before the edit either, and says
+    nothing about the edit."""
+    stands: dict[str, bool] = {}
+    out: list[str] = []
+    for gd in guards:
+        for f, text in _removed(gd, originals).items():
+            if _kind(f) not in _PARSED_KINDS:
+                continue
+            if f not in stands:
+                stands[f] = _parse_error(f, originals[f]) is None
+            why = _parse_error(f, text) if stands[f] else None
+            if why:
+                out.append(f"{gd['id']}: with the guard removed {f} no longer parses ({why}). "
+                           "Its tests would fail because the file is broken, with the guard "
+                           "or without it, which proves nothing about the guard — give a "
+                           "`replace` that still parses")
+    return out
 
 
 def _tracked(root: Path) -> list[str]:
@@ -241,6 +329,9 @@ def prove(root: Path, guards: list[dict]) -> int:
                     problems.append(f"{gd['id']}: snippet occurs {n} times in {e['file']} — "
                                     + ("the registry is STALE (was the guard moved or renamed?)"
                                        if n == 0 else "it does not identify one guard"))
+        # Only once every snippet is known to sit in its file exactly once: a
+        # stale one has no removal to judge.
+        problems = problems or broken_removals(guards, originals)
         if problems:
             for p in problems:
                 print(f"prove: FAIL {p}", file=sys.stderr)
@@ -254,10 +345,7 @@ def prove(root: Path, guards: list[dict]) -> int:
             return 1
         proven, survived, not_run = 0, [], []
         for gd in guards:
-            mutated: dict[str, str] = {}
-            for e in _edits(gd) or []:
-                cur = mutated.get(e["file"], originals[e["file"]])
-                mutated[e["file"]] = cur.replace(e["find"], e["replace"], 1)
+            mutated = _removed(gd, originals)
             try:
                 for f, txt in mutated.items():
                     (copy / f).write_text(txt, encoding="utf-8")

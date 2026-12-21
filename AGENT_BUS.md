@@ -639,3 +639,7 @@ FINDING P3 scripts/run_substrate_evals.py:1117 — the malicious `release_gate_c
 - [2026-12-20T23:43:34Z] **claude**: RELEASE v3.15.6 (operator-requested, 2026-12-20: the two follow-ups of the brief fix). Pull request 68. Code 39d9fdf and e2a56c5; the release gate passed on e2a56c5 with prove 871/871 guards. The brief prints a lone placeholder as its name in braces, and four readers refuse JSON nested past the reader in words. A review before release found and closed a hole the placeholder change had opened in the line check.
 
 - [2026-12-21T02:13:54Z] **claude**: RELEASE v3.15.7 (operator-requested, 2026-12-21: the JSON readers v3.15.6 left). Pull request 69. Code e949fc5 and 74f948c; the release gate passed on 74f948c with prove 886/886 guards. Every JSON read handles input nested past the reader, and a test that parses every script fails on a read that nothing handles. The scanner's pin moved with its source.
+
+- [2026-12-21T03:57:22Z] **claude**: RECLAIM v3.8.31 (the lease expired in August and no HEARTBEAT followed; the bus protocol lets any agent take an expired lease). Taken only to close it: the work it named shipped in v3.8.31, and nobody holds it.
+
+- [2026-12-21T03:57:23Z] **claude**: RELEASE v3.8.31. Nothing is in progress under this claim. The earlier RELEASE by this agent was ignored because the lease was not its own; it is now.

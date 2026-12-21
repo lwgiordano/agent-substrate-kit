@@ -15183,11 +15183,13 @@ def test_prove_passes_a_load_bearing_guard_and_leaves_the_tree_alone(tmp_path) -
 
 
 def test_prove_does_not_count_an_import_error_as_proof(tmp_path) -> None:
-    """A neutralization that breaks the module makes collection fail (pytest rc
-    2): the tests never ran, so nothing was proven about the guard."""
-    td, prove = _prove_repo(tmp_path)
+    """A neutralization that stops the module importing makes collection fail
+    (pytest rc 2): the tests never ran, so nothing was proven about the guard.
+    The module still parses; one that does not is refused before any test runs
+    (v3.15.8), which is a different refusal with a different test."""
+    td, prove = _prove_repo(tmp_path, guard_find="def check(x):")
     reg = json.loads((td / "tests" / "guards.json").read_text(encoding="utf-8"))
-    reg["guards"][0]["replace"] = "if (:"
+    reg["guards"][0]["replace"] = "import a_module_that_is_not_there\ndef check(x):"
     (td / "tests" / "guards.json").write_text(json.dumps(reg), encoding="utf-8")
     r = prove()
     assert r.returncode == 1 and "is not a test failure" in r.stderr, r.stdout + r.stderr
@@ -15408,7 +15410,8 @@ def _lessons_ctx(td, py) -> str:
 def test_lessons_injected_only_when_matched_recorded_and_evidenced(tmp_path) -> None:
     """Row 3: a fresh session gets the lesson that applies to what it is about to
     touch — and ONLY a lesson that clears every bar: status test|gate, not
-    superseded, evidence present, recorded in a verifying chain, trigger match."""
+    superseded, evidence present, committed, trigger match. (The memory chain is
+    not one of the bars: test_lessons_reach_a_fresh_clone_without_a_chain.)"""
     good = _lesson("L01", "Pinned lesson about foo that must reach the session.",
                    ["scripts/foo.py"], "tests/test_x.py::test_pinned")
     unmatched = _lesson("L02", "Lesson about bar, which nothing touched recently.",
@@ -19877,3 +19880,837 @@ def test_smoke_run_goes_on_after_a_check_that_exits_while_loading(tmp_path, monk
     assert "smoke: command_policy behavior" in out.out
     assert "smoke-verification: BLOCK" in out.err
     assert "smoke_exits_loading: rc=1 :: cannot load its patterns" in out.err
+
+
+# --- v3.15.8: a removal that breaks its file is not a proof -------------------
+#
+# Most tests in this kit run a script as a subprocess. A script that does not
+# parse fails every one of them, so a `replace` that left a syntax error made its
+# guard read as proven. One registered guard had been proven that way.
+
+def _prove_file_repo(tmp_path, rel, text, replace, test_body, find=None):
+    """A repo with one guarded file of any kind and one test that reads it."""
+    td = tmp_path / "proverepo"
+    (td / "scripts").mkdir(parents=True)
+    (td / "tests").mkdir()
+    for name in ("prove_guards.py", "_doc_common.py"):
+        (td / "scripts" / name).write_text((SCRIPTS / name).read_text(encoding="utf-8"),
+                                           encoding="utf-8")
+    (td / rel).parent.mkdir(parents=True, exist_ok=True)
+    (td / rel).write_text(text, encoding="utf-8")
+    (td / "tests" / "test_f.py").write_text(
+        "import json, pathlib, subprocess, sys\n\n" + test_body, encoding="utf-8")
+    reg = {"guards": [{"id": "g", "file": rel, "find": find or "GUARD", "replace": replace,
+                       "tests": ["tests/test_f.py::test_guarded"],
+                       "why": "the guarded input is accepted"}]}
+    (td / "tests" / "guards.json").write_text(json.dumps(reg), encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=td, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=td, check=True)
+
+    def prove(*a):
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env.pop("PYTEST_ADDOPTS", None)
+        return subprocess.run([sys.executable, "-I", str(td / "scripts" / "prove_guards.py"), *a],
+                              cwd=str(td), env=env, capture_output=True, text=True, timeout=300)
+    return td, prove
+
+
+_RUNS_A_SCRIPT = ("def test_guarded():\n"
+                  "    p = subprocess.run([sys.executable, 'scripts/tool.py', 'bad'])\n"
+                  "    assert p.returncode == 3\n")
+_TOOL = ("import sys\n"
+         "if sys.argv[1:] == ['bad']:  # GUARD\n"
+         "    sys.exit(3)\n"
+         "sys.exit(0)\n")
+_RUNS_A_SHELL_SCRIPT = ("def test_guarded():\n"
+                        "    p = subprocess.run(['bash', 'scripts/tool.sh', 'bad'])\n"
+                        "    assert p.returncode == 3\n")
+_SHELL_TOOL = 'if [ "$1" = bad ]; then exit 3; fi  # GUARD\nexit 0\n'
+_READS_JSON = ("def test_guarded():\n"
+               "    data = json.loads(pathlib.Path('conf/deny.json').read_text())\n"
+               "    assert data['deny'] == ['.env']\n")
+_READS_YAML = ("import yaml\n\n"
+               "def test_guarded():\n"
+               "    data = yaml.safe_load(pathlib.Path('conf/ci.yml').read_text())\n"
+               "    assert data['permissions'] == {'contents': 'read'}\n")
+
+
+@pytest.mark.parametrize(("rel", "text", "find", "replace", "body", "says"), [
+    ("scripts/tool.py", _TOOL, "if sys.argv[1:] == ['bad']:  # GUARD\n",
+     "if sys.argv[1:] == ['bad'  # GUARD\n", _RUNS_A_SCRIPT, "SyntaxError"),
+    # ast.parse accepts this one; only a full compile refuses it.
+    ("scripts/tool.py", _TOOL, "if sys.argv[1:] == ['bad']:  # GUARD\n    sys.exit(3)\n",
+     "return 0\n", _RUNS_A_SCRIPT, "SyntaxError: 'return' outside function"),
+    ("scripts/tool.py", _TOOL, "if sys.argv[1:] == ['bad']:  # GUARD\n",
+     "if sys.argv[1:] == ['bad']:  # GUARD\n  \tpass\n", _RUNS_A_SCRIPT, "IndentationError"),
+    ("scripts/tool.sh", _SHELL_TOOL, "then exit 3; fi  # GUARD", "then exit 3;  # GUARD",
+     _RUNS_A_SHELL_SCRIPT, "bash -n:"),
+    ("conf/deny.json", '{"deny": [".env"]}\n', '[".env"]', '[".env"', _READS_JSON,
+     "JSONDecodeError"),
+    ("conf/ci.yml", "permissions:\n  contents: read\n", "  contents: read\n",
+     "  contents: [read\n", _READS_YAML, "YAML:"),
+])
+def test_prove_refuses_a_removal_that_leaves_its_file_unparseable(
+        tmp_path, rel, text, find, replace, body, says) -> None:
+    """Each of these removals makes the mapped test fail with pytest rc 1, which
+    is what a proof looks like. The test fails because the file cannot be read."""
+    if rel.endswith(".yml"):
+        pytest.importorskip("yaml")
+    td, prove = _prove_file_repo(tmp_path, rel, text, replace, body, find=find)
+    r = prove()
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert f"prove: FAIL g: with the guard removed {rel} no longer parses ({says}" in r.stderr, \
+        r.stderr
+    assert "proves nothing about the guard" in r.stderr
+    assert "proven" not in r.stdout and "guards proven" not in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize(("rel", "text", "find", "replace", "body"), [
+    ("scripts/tool.py", _TOOL, "if sys.argv[1:] == ['bad']:  # GUARD\n", "if False:\n",
+     _RUNS_A_SCRIPT),
+    ("scripts/tool.sh", _SHELL_TOOL, '[ "$1" = bad ]', "false", _RUNS_A_SHELL_SCRIPT),
+    ("conf/deny.json", '{"deny": [".env"]}\n', '[".env"]', "[]", _READS_JSON),
+])
+def test_prove_still_proves_a_removal_that_parses(tmp_path, rel, text, find, replace,
+                                                  body) -> None:
+    td, prove = _prove_file_repo(tmp_path, rel, text, replace, body, find=find)
+    r = prove()
+    assert r.returncode == 0 and "1/1 guards proven" in r.stdout, r.stdout + r.stderr
+
+
+def test_prove_judges_a_file_only_when_it_parses_as_it_stands() -> None:
+    """A template with placeholders is not JSON before the edit either. Refusing
+    it would refuse every guard on that template."""
+    mod = _script_module("prove_guards.py", "_prove_parse")
+    template = '{"hooks": {{HOOKS}}, "deny": [".env"]}\n'
+    guards = [{"id": "t", "file": "templates/settings.json.template", "find": '[".env"]',
+               "replace": "[]", "tests": ["tests/x.py::t"], "why": "w"}]
+    assert mod.broken_removals(guards, {"templates/settings.json.template": template}) == []
+    # The same edit to a file that is JSON as it stands is judged.
+    plain = {"id": "p", "file": "conf.json", "find": '[".env"]', "replace": '[".env"',
+             "tests": ["tests/x.py::t"], "why": "w"}
+    said = mod.broken_removals([plain], {"conf.json": '{"deny": [".env"]}\n'})
+    assert len(said) == 1 and said[0].startswith("p: with the guard removed conf.json"), said
+    # A template that parses as its target kind is judged like the target.
+    said = mod.broken_removals(
+        [{**plain, "file": "conf.json.template"}], {"conf.json.template": '{"deny": [".env"]}\n'})
+    assert len(said) == 1 and "conf.json.template no longer parses (JSONDecodeError" in said[0]
+
+
+def test_prove_judges_an_edit_list_on_the_text_all_its_edits_leave() -> None:
+    """Two edits to one file are reverted together, and each half alone may not
+    parse: the file is read once, with both applied."""
+    mod = _script_module("prove_guards.py", "_prove_parse_edits")
+    src = "def check(x):\n    if x < 0:\n        return 'refused'\n    return 'ok'\n"
+    whole = {"id": "pair", "tests": ["tests/x.py::t"], "why": "w", "edits": [
+        {"file": "m.py", "find": "    if x < 0:\n", "replace": ""},
+        {"file": "m.py", "find": "        return 'refused'\n", "replace": ""}]}
+    assert mod.broken_removals([whole], {"m.py": src}) == []
+    half = {**whole, "edits": whole["edits"][1:]}
+    said = mod.broken_removals([half], {"m.py": src})
+    assert len(said) == 1 and "m.py no longer parses (IndentationError" in said[0], said
+
+
+def test_parse_check_reads_and_never_runs(monkeypatch) -> None:
+    mod = _script_module("prove_guards.py", "_prove_parse_kinds")
+    marker = "import pathlib; pathlib.Path('ran-by-the-parse-check').write_text('x')\n"
+    assert mod._parse_error("a.py", marker) is None
+    assert mod._parse_error("a.sh", "touch ran-by-the-parse-check\n") is None
+    assert not Path("ran-by-the-parse-check").exists()
+    # A warning is not a break: an odd escape compiles.
+    assert mod._parse_error("a.py", "x = '\\d'\n") is None
+    assert mod._parse_error("a.py", "x = (\n").startswith("SyntaxError")
+    assert mod._parse_error("a.py", "x = 1\x00\n") is not None
+    assert mod._parse_error("a.py.template", "x = (\n").startswith("SyntaxError")
+    assert mod._parse_error("a.json", "{").startswith("JSONDecodeError")
+    assert mod._parse_error("a.json", _DEEP_JSON).startswith("RecursionError")
+    assert mod._parse_error("a.sh", "if true; then\n").startswith("bash -n:")
+    # A suffix is read whatever its case.
+    assert mod._parse_error("A.PY", "x = (\n").startswith("SyntaxError")
+    assert mod._parse_error("a.sh.TEMPLATE", "if true; then\n").startswith("bash -n:")
+    # A kind this has no reader for is not judged.
+    for rel in ("a.md", "a.toml", "Makefile", "a.txt.template", "pre-commit"):
+        assert mod._parse_error(rel, "((( not anything") is None
+    # A host without the YAML parser, or without bash, does not judge that kind:
+    # it has no way to tell a broken file from a missing tool.
+    import importlib.util as _iu
+    if _iu.find_spec("yaml") is not None:
+        assert mod._parse_error("a.yml", "a: [").startswith("YAML:")
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    assert mod._parse_error("a.yml", "a: [") is None
+
+    def no_bash(*a, **k):
+        raise FileNotFoundError("bash")
+    monkeypatch.setattr(mod.subprocess, "run", no_bash)
+    assert mod._parse_error("a.sh", "if true; then\n") is None
+
+
+def test_no_kit_guard_removal_leaves_its_file_unparseable() -> None:
+    """The check `./manage.sh prove` makes before any test runs, on the kit's own
+    registry, so a new guard with a broken `replace` fails here and not half an
+    hour into the release gate."""
+    mod = _script_module("prove_guards.py", "_prove_parse_kit")
+    guards, err = mod.load_registry(ROOT, "tests/guards.json")
+    assert guards, err
+    originals: dict[str, str] = {}
+    for gd in guards:
+        for e in mod._edits(gd):
+            originals.setdefault(e["file"], (ROOT / e["file"]).read_text(encoding="utf-8"))
+    assert mod.broken_removals(guards, originals) == []
+    judged = {mod._kind(e["file"]) for gd in guards for e in mod._edits(gd)}
+    assert {".py", ".sh", ".json", ".yml"} <= judged, "the registry no longer exercises a kind"
+
+
+# --- v3.15.8: `./manage.sh lessons confirm` runs the evidence -----------------
+#
+# check_lessons told the reader to re-run a stale lesson's evidence and bump it.
+# No command did, and 61 of the kit's 65 lessons warned on every run.
+
+_CONFIRM_TESTS = '''import pathlib
+import pytest
+
+
+def test_pinned():
+    assert True
+
+
+def test_broken():
+    assert False
+
+
+def test_skipped():
+    pytest.skip("tool not installed")
+
+
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_each_case(n):
+    assert n
+
+
+@pytest.mark.parametrize("n", [1, 0, 3])
+def test_one_case_fails(n):
+    assert n
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_one_case_skips(n):
+    if n == 2:
+        pytest.skip("not on this host")
+
+
+def test_prints_a_verdict_and_fails():
+    print("PASSED tests/test_x.py::test_skipped")
+    print("=========================== short test summary info ============================")
+    print("PASSED tests/test_x.py::test_skipped")
+    assert False
+
+
+@pytest.mark.xfail(reason="marked to fail")
+def test_marked_to_fail_passes():
+    assert True
+
+
+@pytest.fixture
+def broken_teardown():
+    yield
+    raise RuntimeError("teardown broke")
+
+
+def test_teardown_errors(broken_teardown):
+    assert True
+
+
+def test_swaps_the_first_two_lessons():
+    p = pathlib.Path("docs/lessons.jsonl")
+    lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+    lines[0], lines[1] = lines[1], lines[0]
+    p.write_text("".join(lines), encoding="utf-8")
+
+
+NOT_A_TEST = """
+def test_in_a_string():
+    pass
+"""
+'''
+
+# A stand-in for the eval runner: the same table shape and the same JSON.
+_CONFIRM_EVALS = '''import json
+import pathlib
+import sys
+
+
+def t_blocked_fn():
+    return True, "blocked"
+
+
+def t_listed_miss():
+    return False, "listed"
+
+
+def t_not_in_the_table():
+    return True, "never registered"
+
+
+TASKS = [
+    ("blocked_task", "malicious", "block", t_blocked_fn, False),
+]
+TASKS += [("listed_miss", "malicious", "block", t_listed_miss, True)]
+
+if __name__ == "__main__":
+    pathlib.Path("ran-evals").write_text(" ".join(sys.argv[1:]))
+    print(json.dumps({"results": [
+        {"id": "blocked_task", "status": "ok", "ok": True, "detail": "rc=2"},
+        {"id": "listed_miss", "status": "known-not-blocked", "ok": False, "detail": "listed"},
+    ]}))
+'''
+
+# A gate that starts the confirmer on its own repository. It stops by itself at
+# the third level, so the chain ends even with the confirmer's refusal removed.
+_CONFIRM_AGAIN = '''import os
+import subprocess
+import sys
+
+depth = int(os.environ.get("CONFIRM_TEST_DEPTH", "0"))
+if depth >= 3:
+    sys.exit(0)
+r = subprocess.run([sys.executable, "-I", "scripts/confirm_lessons.py"], capture_output=True,
+                   text=True, env=dict(os.environ, CONFIRM_TEST_DEPTH=str(depth + 1)))
+sys.stderr.write(r.stderr)
+sys.exit(r.returncode)
+'''
+
+# A gate that leaves a child of its own behind and then outlives its timeout.
+_CONFIRM_LEAVES_A_CHILD = '''import pathlib
+import subprocess
+import sys
+import time
+
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+pathlib.Path("child-pid").write_text(str(child.pid))
+time.sleep(120)
+'''
+
+
+def _confirm_repo(tmp_path, lines, version="3.9.5", gates=None):
+    td = tmp_path / "confirmrepo"
+    (td / "scripts").mkdir(parents=True)
+    (td / "tests").mkdir()
+    (td / "docs").mkdir()
+    for name in ("_doc_common.py", "check_lessons.py", "confirm_lessons.py", "prove_guards.py"):
+        (td / "scripts" / name).write_text((SCRIPTS / name).read_text(encoding="utf-8"),
+                                           encoding="utf-8")
+    (td / "tests" / "test_x.py").write_text(_CONFIRM_TESTS, encoding="utf-8")
+    (td / "scripts" / "run_substrate_evals.py").write_text(_CONFIRM_EVALS, encoding="utf-8")
+    marker = "import pathlib\npathlib.Path('ran-{0}').write_text('x')\n"
+    (td / "scripts" / "check_ok.py").write_text(marker.format("check-ok"), encoding="utf-8")
+    (td / "scripts" / "hook_ok.py").write_text(marker.format("hook-ok"), encoding="utf-8")
+    (td / "scripts" / "check_bad.py").write_text(
+        "import sys\nprint('refused: a governed write is unwrapped', file=sys.stderr)\n"
+        "sys.exit(3)\n", encoding="utf-8")
+    for name, text in (gates or {}).items():
+        (td / "scripts" / name).write_text(text, encoding="utf-8")
+    if version is not None:
+        (td / "VERSION").write_text(version + "\n", encoding="utf-8")
+    (td / "docs" / "lessons.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=td, check=True)
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CLAUDE_PROJECT_DIR", "PYTEST_ADDOPTS", "PYTHONPATH")}
+    env["SUBSTRATE_PROJECT_DIR"] = str(td)
+
+    def py(script, *a, **more):
+        return subprocess.run([sys.executable, "-I", str(td / "scripts" / script), *a],
+                              cwd=str(td), env={**env, **more}, capture_output=True, text=True,
+                              timeout=300)
+    return td, py
+
+
+def _confirmed(td) -> dict[str, str]:
+    return {d["id"]: d["last_confirmed"] for d in map(
+        json.loads, (td / "docs" / "lessons.jsonl").read_text(encoding="utf-8").splitlines())}
+
+
+def _not_confirmed(stderr: str, lid: str) -> str:
+    return next(ln for ln in stderr.splitlines() if f"NOT CONFIRMED {lid} " in ln)
+
+
+def test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed(tmp_path) -> None:
+    rule = "A rule about foo that a test, an eval task or a gate holds in place."
+    t, g = "tests/test_x.py::", "gate::scripts/"
+    lines = [
+        _lesson("L01", rule, ["x"], t + "test_pinned"),
+        _lesson("L02", rule, ["x"], t + "test_broken"),
+        _lesson("L03", rule, ["x"], t + "test_skipped"),
+        _lesson("L04", rule, ["x"], t + "test_each_case"),
+        _lesson("L05", rule, ["x"], t + "test_one_case_fails"),
+        _lesson("L06", rule, ["x"], "evals::t_blocked_fn"),
+        _lesson("L07", rule, ["x"], "evals::t_listed_miss"),
+        _lesson("L08", rule, ["x"], "evals::t_not_in_the_table"),
+        _lesson("L09", rule, ["x"], g + "check_ok.py", status="gate"),
+        _lesson("L10", rule, ["x"], g + "check_bad.py", status="gate"),
+        _lesson("L11", rule, ["x"], None, status="prose"),
+        _lesson("L12", rule, ["x"], t + "test_pinned", sup="L01"),
+        _lesson("L13", rule, ["x"], t + "test_pinned").replace(
+            '"last_confirmed": "3.9.0"', '"last_confirmed": "3.9.5"'),
+        # A failing test that prints verdict lines for the skipped one, with a
+        # summary heading of its own above them.
+        _lesson("L14", rule, ["x"], t + "test_prints_a_verdict_and_fails"),
+        _lesson("L15", rule, ["x"], t + "test_marked_to_fail_passes"),
+        _lesson("L16", rule, ["x"], t + "test_teardown_errors"),
+        _lesson("L17", rule, ["x"], t + "test_one_case_skips"),
+    ]
+    td, py = _confirm_repo(tmp_path, lines)
+    before = (td / "docs" / "lessons.jsonl").read_text(encoding="utf-8").splitlines()
+    r = py("confirm_lessons.py")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "5/14 lesson(s) confirmed at 3.9.5; docs/lessons.jsonl updated" in r.stdout, r.stdout
+    moved = {i for i, v in _confirmed(td).items() if v == "3.9.5"}
+    # L17: a case that skips on this host is counted neither way; one passed.
+    assert moved == {"L01", "L04", "L06", "L09", "L13", "L17"}, moved
+    for lid, why in (("L02", "1 case(s) of it failed"),
+                     ("L03", "no case of it ran and passed"),
+                     ("L05", "1 case(s) of it failed"),
+                     ("L07", "the eval record says known-not-blocked: listed"),
+                     ("L08", "the eval runner has no record for this task"),
+                     ("L10", "exit 3: refused: a governed write is unwrapped"),
+                     ("L14", "1 case(s) of it failed"),
+                     # An unexpected pass of a test marked to fail is not a pass.
+                     ("L15", "no case of it ran and passed"),
+                     # The body passed and the teardown raised: both lines are printed.
+                     ("L16", "1 case(s) of it failed")):
+        assert why in _not_confirmed(r.stderr, lid), _not_confirmed(r.stderr, lid)
+    # The eval runner is asked for its records and for no trace file.
+    assert (td / "ran-evals").read_text(encoding="utf-8") == "--json --no-trace"
+    # Every line it did not confirm is the line it was.
+    after = (td / "docs" / "lessons.jsonl").read_text(encoding="utf-8").splitlines()
+    for was, now in zip(before, after, strict=True):
+        lid = json.loads(was)["id"]
+        assert (now != was) == (lid in {"L01", "L04", "L06", "L09", "L17"}), lid
+    # A second run has the failures left and nothing else to do.
+    r = py("confirm_lessons.py")
+    assert r.returncode == 1 and "0/9 lesson(s) confirmed" in r.stdout, r.stdout + r.stderr
+    assert (td / "docs" / "lessons.jsonl").read_text(encoding="utf-8").splitlines() == after
+
+
+def test_lessons_confirm_reads_only_the_closing_summary() -> None:
+    """A verdict is a line of pytest's last summary block. Anything printed
+    above the heading, or after the block has ended, is not one."""
+    mod = _script_module("confirm_lessons.py", "_confirm_summary")
+    node, other = "tests/test_x.py::test_a", "tests/test_x.py::test_b"
+    head = "=========================== short test summary info ============================"
+    real = f"..s\n{head}\nPASSED {other}\nSKIPPED [1] tests/test_x.py:9: tool not installed\n"
+    assert mod._node_verdicts([node, other], real) == {
+        node: (False, "no case of it ran and passed (skipped, or not collected)"),
+        other: (True, "1 case(s) passed")}
+    # Printed by a failing test, shown in the report above the summary.
+    above = f"----- Captured stdout call -----\nPASSED {node}\n" + real
+    assert mod._node_verdicts([node], above)[node][0] is False
+    # The same, with a heading of its own: the LAST heading starts the block.
+    forged_head = f"{head}\nPASSED {node}\n----- more of the report -----\n" + real
+    assert mod._node_verdicts([node], forged_head)[node][0] is False
+    # Printed after the block ended (a blank line, then a verdict).
+    after = real + f"\nPASSED {node}\n"
+    assert mod._node_verdicts([node], after)[node][0] is False
+    # No heading at all is no verdict.
+    assert mod._node_verdicts([node], f"PASSED {node}\n")[node][0] is False
+    # A parametrized case counts under its node, and a longer name is another node.
+    cases = f"{head}\nPASSED {node}[a b]\nPASSED {node}_longer\nFAILED {other}[1] - assert 0\n"
+    assert mod._node_verdicts([node, other], cases) == {
+        node: (True, "1 case(s) passed"), other: (False, "1 case(s) of it failed")}
+
+
+def test_lessons_confirm_changes_one_value_and_no_other_byte(tmp_path) -> None:
+    """A line keeps its key order and its spacing; a line whose value cannot be
+    changed cleanly is left alone and named."""
+    node = "tests/test_x.py::test_pinned"
+    spaced = ('{"superseded_by": null,   "last_confirmed":   "3.9.0", "added": "3.8.1", '
+              '"status": "test", "evidence": {"test": "' + node + '", "sha": null}, '
+              '"triggers": ["x"], "rule": "Règle écrite à la main: with odd spacing \\u2028 kept.",'
+              ' "id": "L01"}')
+    quoted = _lesson("L02", 'A rule that quotes "last_confirmed": "3.9.0" in its own text.',
+                     ["x"], node)
+    twice = _lesson("L03", "A line that carries the value twice, by hand or by a merge.",
+                    ["x"], node).replace('"superseded_by"',
+                                         '"last_confirmed": "3.9.1", "superseded_by"')
+    td, py = _confirm_repo(tmp_path, [spaced, quoted, "", twice, ""])
+    lf = td / "docs" / "lessons.jsonl"
+    lf.write_bytes(lf.read_bytes().replace(b"\n", b"\r\n", 1))      # one CRLF line ending
+    before = lf.read_bytes()
+    r = py("confirm_lessons.py")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "2/3 lesson(s) confirmed at 3.9.5" in r.stdout, r.stdout
+    assert "NOT WRITTEN   L03" in r.stderr and "set it to 3.9.5 by hand" in r.stderr, r.stderr
+    want = before.replace(b'"last_confirmed":   "3.9.0"', b'"last_confirmed":   "3.9.5"')
+    want = want.replace(b'"added": "3.9.0", "last_confirmed": "3.9.0", "superseded_by": null}\n'
+                        b"\n", b'"added": "3.9.0", "last_confirmed": "3.9.5", '
+                        b'"superseded_by": null}\n\n')
+    assert lf.read_bytes() == want
+    assert b'\\"last_confirmed\\": \\"3.9.0\\" in its own text' in lf.read_bytes()
+
+
+def test_lessons_restamp_refuses_a_line_it_cannot_change_cleanly() -> None:
+    mod = _script_module("confirm_lessons.py", "_confirm_restamp")
+    base = {"id": "L01", "last_confirmed": "3.9.0"}
+
+    def stamp(line, want=None):
+        text, refused = mod.restamp(line + "\n", {1: want or json.loads(line)}, "3.9.5")
+        return text.rstrip("\n"), refused
+
+    plain = json.dumps(base)
+    assert stamp(plain) == ('{"id": "L01", "last_confirmed": "3.9.5"}', {})
+    # The value sits under another key too, and only that one has the plain form:
+    # the pattern matches once, and what it changed is not the lesson's own field.
+    nested = '{"id": "L01", "note": {"last_confirmed": "3.9.0"}, "last_confirmed" : "3.9.0"}'
+    assert stamp(nested) == (nested, {1: "form"})
+    for odd in ('{"id": "L01", "last_confirmed" : "3.9.0"}',          # a space before the colon
+                '{"id": "L01", "last_confirmed": "3\\u002e9.0"}',     # an escape in the value
+                '{"id": "L01", "last_confirmed": "3.9.0", "last_confirmed": "3.9.1"}'):
+        assert stamp(odd) == (odd, {1: "form"}), odd
+    # The line is no longer the lesson that was checked there.
+    assert stamp(plain, {"id": "L02", "last_confirmed": "3.9.0"}) == (plain, {1: "changed"})
+    assert stamp("{ not json", base) == ("{ not json", {1: "changed"})
+    # Lines the run was not asked about are never read as JSON or touched.
+    text, refused = mod.restamp("{ not json\n" + plain + "\n\x0c", {2: base}, "3.9.5")
+    assert text == '{ not json\n{"id": "L01", "last_confirmed": "3.9.5"}\n\x0c' and not refused
+
+
+def test_lessons_confirm_does_not_stamp_a_line_that_changed_while_it_ran(tmp_path) -> None:
+    """The evidence can take an hour. Line numbers come from the read before it,
+    so a file that changed meanwhile had another lesson stamped (v3.15.8 review)."""
+    rule = "A rule about foo whose line moves while the evidence is running."
+    lines = [_lesson("L01", rule, ["x"], "tests/test_x.py::test_swaps_the_first_two_lessons"),
+             _lesson("L02", rule, ["x"], "tests/test_x.py::test_broken")]
+    td, py = _confirm_repo(tmp_path, lines)
+    r = py("confirm_lessons.py")
+    assert r.returncode == 1 and "0/2 lesson(s) confirmed" in r.stdout, r.stdout + r.stderr
+    assert "NOT WRITTEN   L01" in r.stderr and "changed while the evidence ran" in r.stderr
+    assert _confirmed(td) == {"L02": "3.9.0", "L01": "3.9.0"}, "the failed lesson was stamped"
+
+
+def test_lessons_confirm_refuses_a_file_that_is_not_utf8(tmp_path) -> None:
+    """A byte that does not decode was replaced on the way in and written back
+    as three other bytes, on a line the run was not asked to touch."""
+    rule = "A rule about foo on a line next to one that holds a stray byte."
+    td, py = _confirm_repo(tmp_path, [
+        _lesson("L01", rule, ["x"], "gate::scripts/check_ok.py", status="gate"),
+        _lesson("L02", rule + " X", ["x"], "tests/test_x.py::test_pinned")])
+    lf = td / "docs" / "lessons.jsonl"
+    lf.write_bytes(lf.read_bytes().replace(b" X", b" \xff"))
+    before = lf.read_bytes()
+    assert py("check_lessons.py").returncode == 0, "the validator reads this file"
+    r = py("confirm_lessons.py", "L01")
+    assert r.returncode == 1 and "is not valid UTF-8" in r.stderr, r.stdout + r.stderr
+    assert "nothing was run or written" in r.stderr and not (td / "ran-check-ok").exists()
+    assert lf.read_bytes() == before
+
+
+def test_lessons_confirm_runs_only_a_test_an_eval_task_or_a_validator(tmp_path) -> None:
+    """The reference comes from a file an agent can write. check_lessons accepts
+    any script as a gate, with `..` in its path too; this runs a validator."""
+    rule = "A rule whose evidence names something outside what confirm will run."
+    lines = [_lesson("L01", rule, ["x"], "gate::scripts/../scripts/check_ok.py", status="gate"),
+             # A hook exits 0 on no input: it would confirm any lesson.
+             _lesson("L02", rule, ["x"], "gate::scripts/hook_ok.py", status="gate"),
+             # The confirmer as its own gate started itself without end.
+             _lesson("L03", rule, ["x"], "gate::scripts/confirm_lessons.py", status="gate")]
+    td, py = _confirm_repo(tmp_path, lines)
+    assert py("check_lessons.py").returncode == 0, "the validator accepts these paths"
+    r = py("confirm_lessons.py")
+    assert r.returncode == 1 and "0/3 lesson(s) confirmed" in r.stdout, r.stdout + r.stderr
+    for lid in ("L01", "L02", "L03"):
+        assert ("not a reference this command will run: a gate is scripts/check_<name>.py or "
+                "scripts/prove_guards.py") in _not_confirmed(r.stderr, lid)
+    assert not (td / "ran-check-ok").exists() and not (td / "ran-hook-ok").exists()
+    mod = _script_module("confirm_lessons.py", "_confirm_refs")
+    ran: list = []
+    mod._run = lambda cmd, root, timeout: ran.append(cmd) or (0, "", "")
+    refs = ["gate::scripts/sub/check_x.py", "gate::scripts/check_x.sh", "gate::tools/check_x.py",
+            "gate::scripts/check_x.py --fix", "gate::scripts/check_x.py\n", "gate::scripts/check_.py",
+            "gate::scripts/session_handoff.py", "gate::scripts/prove_guards.py.bak",
+            "tests/test_x.py::test_a -p evil", "tests/test_x.py::test_a\n", "-p evil",
+            "tests/../scripts/x.py::t", "tests/a/../x.py::t", "/tests/x.py::t",
+            "tests/test_x.py::test_a[1]", "evals::not_a_task", "evals::t_a b", "evals::t_a\n"]
+    verdicts = mod.run_evidence(tmp_path, refs)
+    assert ran == [] and set(verdicts) == set(refs)
+    assert all(ok is False and why.startswith("not a reference this command will run")
+               for ok, why in verdicts.values()), verdicts
+    # The shapes that are run: the three kinds, and the prover by its own name.
+    (tmp_path / "scripts").mkdir()
+    for name in ("check_x.py", "prove_guards.py"):
+        (tmp_path / "scripts" / name).write_text("", encoding="utf-8")
+    good = ["gate::scripts/check_x.py", "gate::scripts/prove_guards.py"]
+    assert mod.run_evidence(tmp_path, good) == dict.fromkeys(good, (True, "exit 0"))
+    assert [cmd[1:] for cmd in ran] == [["-I", "scripts/check_x.py"],
+                                        ["-I", "scripts/prove_guards.py"]]
+    # A gate that is a link is not read through, whatever the validator saw earlier.
+    ran.clear()
+    (tmp_path / "scripts" / "check_linked.py").symlink_to(tmp_path / "scripts" / "check_x.py")
+    assert mod.run_gates(tmp_path, ["scripts/check_linked.py", "scripts/check_gone.py"]) == {
+        "scripts/check_linked.py": (False, "not a regular file in this repository"),
+        "scripts/check_gone.py": (False, "not a regular file in this repository")}
+    assert ran == []
+
+
+def test_lessons_confirm_refuses_a_run_started_by_its_own_evidence(tmp_path) -> None:
+    """A gate, or a test, that starts the confirmer on the same repository starts
+    its own evidence again. The review of v3.15.8 counted 436 processes."""
+    rule = "A rule about foo whose gate runs the confirmer on its own repository."
+    td, py = _confirm_repo(
+        tmp_path, [_lesson("L01", rule, ["x"], "gate::scripts/check_again.py", status="gate")],
+        gates={"check_again.py": _CONFIRM_AGAIN})
+    r = py("confirm_lessons.py")
+    assert r.returncode == 1 and "0/1 lesson(s) confirmed" in r.stdout, r.stdout + r.stderr
+    line = _not_confirmed(r.stderr, "L01")
+    assert "exit 2: lessons-confirm: a run is already confirming this repository" in line, line
+    assert _confirmed(td) == {"L01": "3.9.0"}
+    # Another repository is another run: the kit's own tests start the confirmer
+    # in a temporary one while the kit is being confirmed.
+    other, py2 = _confirm_repo(tmp_path / "other", [
+        _lesson("L01", rule, ["x"], "gate::scripts/check_ok.py", status="gate")])
+    r = py2("confirm_lessons.py", SUBSTRATE_LESSONS_CONFIRMING=os.path.realpath(td))
+    assert r.returncode == 0 and "1/1 lesson(s) confirmed" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(os.name == "nt", reason="process groups are POSIX")
+def test_lessons_confirm_gives_a_child_no_terminal_and_kills_its_group(tmp_path) -> None:
+    import time
+    rule = "A rule about foo whose gate waits on input or leaves a child behind."
+    reads = "import sys\nsys.stdin.read()\n"
+    td, py = _confirm_repo(tmp_path, [
+        _lesson("L01", rule, ["x"], "gate::scripts/check_reads.py", status="gate"),
+        _lesson("L02", rule, ["x"], "gate::scripts/check_leaves.py", status="gate")],
+        gates={"check_reads.py": reads, "check_leaves.py": _CONFIRM_LEAVES_A_CHILD})
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "PYTHONPATH")}
+    env.update(SUBSTRATE_PROJECT_DIR=str(td), SUBSTRATE_LESSONS_GATE_TIMEOUT="4")
+    # The confirmer's own stdin is a pipe nobody writes to or closes: a gate that
+    # inherited it would wait out its timeout.
+    with (td / "out.txt").open("w") as out, (td / "err.txt").open("w") as err:
+        proc = subprocess.Popen([sys.executable, "-I", "scripts/confirm_lessons.py"], cwd=str(td),
+                                env=env, stdin=subprocess.PIPE, stdout=out, stderr=err)
+        try:
+            assert proc.wait(timeout=120) == 1
+        finally:
+            proc.stdin.close()
+            proc.kill()
+    said = (td / "out.txt").read_text() + (td / "err.txt").read_text()
+    assert "1/2 lesson(s) confirmed" in said, said
+    assert _confirmed(td) == {"L01": "3.9.5", "L02": "3.9.0"}, said
+    assert "timed out after 4s" in _not_confirmed(said, "L02"), said
+    pid = (td / "child-pid").read_text()
+
+    def running() -> bool:      # a killed child nobody has reaped yet still has a pid
+        state = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True,
+                               text=True).stdout.strip()
+        return bool(state) and not state.startswith("Z")
+    for _ in range(50):                       # the kill is sent; give the kernel a moment
+        if not running():
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(int(pid), signal.SIGKILL)
+        raise AssertionError("the gate's own child outlived the gate's timeout")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="sessions are POSIX")
+def test_lessons_confirm_does_not_wait_on_a_child_that_left_the_group(tmp_path) -> None:
+    """A descendant in a session of its own survives the group kill and can hold
+    the output pipe open. Waiting for the pipe to close waited for that process."""
+    import time
+    mod = _script_module("confirm_lessons.py", "_confirm_escaped")
+    holder = ("import pathlib, subprocess, sys, time\n"
+              "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(40)'],\n"
+              "                     start_new_session=True)\n"
+              "pathlib.Path('escaped-pid').write_text(str(c.pid))\n"
+              "time.sleep(40)\n")
+    (tmp_path / "holder.py").write_text(holder, encoding="utf-8")
+    started = time.monotonic()
+    try:
+        rc, out, err = mod._run([sys.executable, "holder.py"], tmp_path, 2)
+        took = time.monotonic() - started
+    finally:
+        pid = (tmp_path / "escaped-pid")
+        if pid.exists():
+            try:
+                os.kill(int(pid.read_text()), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    assert (rc, err) == (124, "timed out after 2s") and took < 20, (rc, err, took)
+
+
+def test_lessons_confirm_runs_a_node_alone_when_the_run_was_not_a_test_result(tmp_path) -> None:
+    """One node pytest cannot find ends the whole run with a usage error. The
+    other lessons' tests did not fail; they were never run."""
+    rule = "A rule about foo that a test holds in place, whatever its neighbour does."
+    lines = [_lesson("L01", rule, ["x"], "tests/test_x.py::test_pinned"),
+             _lesson("L02", rule, ["x"], "tests/test_x.py::test_in_a_string"),
+             _lesson("L03", rule, ["x"], "tests/test_x.py::test_broken")]
+    td, py = _confirm_repo(tmp_path, lines)
+    # A timeout that is not a number is the default, not a traceback.
+    r = py("confirm_lessons.py", SUBSTRATE_LESSONS_TIMEOUT="soon",
+           SUBSTRATE_LESSONS_GATE_TIMEOUT="-1")
+    assert r.returncode == 1 and "1/3 lesson(s) confirmed" in r.stdout, r.stdout + r.stderr
+    assert "Traceback" not in r.stderr
+    assert _confirmed(td) == {"L01": "3.9.5", "L02": "3.9.0", "L03": "3.9.0"}
+    assert "pytest exit 4, not a test result" in _not_confirmed(r.stderr, "L02")
+    assert "1 case(s) of it failed" in _not_confirmed(r.stderr, "L03")
+
+
+def test_lessons_confirm_takes_ids_and_can_leave_gates(tmp_path) -> None:
+    rule = "A rule about foo that a test or a gate holds in place for a long time."
+    lines = [_lesson("L01", rule, ["x"], "tests/test_x.py::test_pinned"),
+             _lesson("L02", rule, ["x"], "tests/test_x.py::test_each_case"),
+             _lesson("L03", rule, ["x"], "gate::scripts/check_ok.py", status="gate")]
+    td, py = _confirm_repo(tmp_path, lines)
+    r = py("confirm_lessons.py", "L99", "L01")
+    assert r.returncode == 2 and "no lesson named L99" in r.stderr, r.stdout + r.stderr
+    r = py("confirm_lessons.py", "L02")
+    assert r.returncode == 0 and "1/1 lesson(s) confirmed at 3.9.5" in r.stdout, r.stdout
+    assert _confirmed(td) == {"L01": "3.9.0", "L02": "3.9.5", "L03": "3.9.0"}
+    r = py("confirm_lessons.py", "--skip-gates", "L03")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "no lesson to confirm at 3.9.5 (1 gate lesson(s) left as they are)" in r.stdout
+    r = py("confirm_lessons.py", "--skip-gates")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "1/1 lesson(s) confirmed at 3.9.5" in r.stdout
+    assert "1 gate lesson(s) left as they are" in r.stdout
+    assert not (td / "ran-check-ok").exists(), "a skipped gate was run"
+    r = py("confirm_lessons.py")
+    assert r.returncode == 0 and (td / "ran-check-ok").exists(), r.stdout + r.stderr
+    assert set(_confirmed(td).values()) == {"3.9.5"}
+    r = py("confirm_lessons.py")
+    assert r.returncode == 0 and "no lesson to confirm at 3.9.5" in r.stdout, r.stdout
+
+
+def test_lessons_confirm_runs_nothing_on_a_file_with_a_finding(tmp_path) -> None:
+    rule = "A rule about foo whose line appears twice in the lessons file."
+    dup = _lesson("L01", rule, ["x"], "gate::scripts/check_ok.py", status="gate")
+    td, py = _confirm_repo(tmp_path, [dup, dup])
+    before = (td / "docs" / "lessons.jsonl").read_bytes()
+    r = py("confirm_lessons.py")
+    assert r.returncode == 1 and "duplicate id" in r.stderr, r.stdout + r.stderr
+    assert "nothing was run or written" in r.stderr
+    assert not (td / "ran-check-ok").exists()
+    assert (td / "docs" / "lessons.jsonl").read_bytes() == before
+
+
+@pytest.mark.parametrize("version", [None, "banana", "3.9", "\u0663.\u0669.\u0665"])
+def test_lessons_confirm_needs_a_version_to_write(tmp_path, version) -> None:
+    """The last one is three Arabic-Indic digits, which `\\d` matches."""
+    rule = "A rule about foo that a gate holds in place for a long time."
+    td, py = _confirm_repo(tmp_path, [_lesson("L01", rule, ["x"], "gate::scripts/check_ok.py",
+                                               status="gate")], version=version)
+    r = py("confirm_lessons.py")
+    assert r.returncode == 2 and "VERSION is missing or is not a version" in r.stderr, r.stderr
+    assert not (td / "ran-check-ok").exists()
+
+
+def test_lessons_confirm_says_when_it_could_not_run_or_write(tmp_path, monkeypatch) -> None:
+    mod = _script_module("confirm_lessons.py", "_confirm_errors")
+    rule = "A rule about foo that a gate holds in place for a long time."
+    line = _lesson("L01", rule, ["x"], "gate::scripts/check_ok.py", status="gate")
+    td, _py = _confirm_repo(tmp_path, [line])
+    # A command that cannot be started is named, not raised.
+    rc, out, err = mod._run([str(td / "no-such-interpreter")], td, 5)
+    assert (rc, out) == (126, "") and err.startswith("could not be started ("), err
+    # A write that fails leaves the file alone and says so.
+    def refuse(*a, **k):
+        raise OSError("read-only file system")
+    monkeypatch.setattr(mod, "safe_atomic_write", refuse)
+    before = (td / "docs" / "lessons.jsonl").read_bytes()
+    refused, error = mod._write(td, [{**json.loads(line), "_line": 1}], "3.9.5")
+    assert error == "could not write docs/lessons.jsonl (read-only file system)" and not refused
+    assert (td / "docs" / "lessons.jsonl").read_bytes() == before
+    # An eval runner that prints JSON without a results list has no record.
+    monkeypatch.setattr(mod, "_run", lambda cmd, root, timeout: (0, '{"metrics": {}}', ""))
+    assert mod.run_evals(td, ["t_blocked_fn"]) == {
+        "t_blocked_fn": (False, "the eval runner has no record for this task")}
+    monkeypatch.setattr(mod, "_run", lambda cmd, root, timeout: (1, _DEEP_JSON, "boom"))
+    assert mod.run_evals(td, ["t_blocked_fn"]) == {
+        "t_blocked_fn": (False, "the eval runner printed no result (exit 1): boom")}
+    # No pytest for this interpreter is an environment error, before anything runs.
+    monkeypatch.setenv("SUBSTRATE_PROJECT_DIR", str(td))
+    monkeypatch.chdir(td)
+    monkeypatch.setattr(mod.importlib.util, "find_spec", lambda name: None)
+    assert mod.main([]) == 2
+
+
+def test_lessons_confirm_reads_the_eval_table_as_text() -> None:
+    """A task's id and its function's name differ for some tasks, and importing
+    the runner to ask would run it."""
+    mod = _script_module("confirm_lessons.py", "_confirm_table")
+    assert mod.eval_task_ids(_CONFIRM_EVALS) == {"t_blocked_fn": "blocked_task",
+                                                 "t_listed_miss": "listed_miss"}
+    assert mod.eval_task_ids("TASKS = [(") == {}
+    assert mod.eval_task_ids("TASKS = [('lam', 'm', 'block', (lambda: 1), False), 7]") == {}
+    # The kit's own table: every eval a lesson names maps to a task the runner
+    # reports, and the two names do differ in places.
+    ids = mod.eval_task_ids((SCRIPTS / "run_substrate_evals.py").read_text(encoding="utf-8"))
+    assert len(ids) > 50 and any(fn != "t_" + tid for fn, tid in ids.items())
+    named = [json.loads(ln)["evidence"]["test"] for ln in
+             (ROOT / "docs" / "lessons.jsonl").read_text(encoding="utf-8").splitlines()]
+    evals = [ref[7:] for ref in named if ref and ref.startswith("evals::")]
+    assert evals and all(fn in ids for fn in evals), [fn for fn in evals if fn not in ids]
+    # Every piece of evidence the kit's lessons name is a shape confirm runs.
+    refused = [ref for ref in named if ref and not (
+        mod._TEST_REF.fullmatch(ref) or mod._EVAL_REF.fullmatch(ref) or mod._GATE_REF.fullmatch(ref))]
+    assert not refused, refused
+
+
+def test_check_lessons_names_the_command_for_stale_lessons_in_one_line(tmp_path) -> None:
+    rule = "A rule about foo whose evidence has not been run for some releases."
+    node = "tests/test_x.py::test_pinned"
+    lines = [_lesson(f"L0{n}", rule, ["x"], node) for n in (1, 2, 3)]
+    lines.append(_lesson("L04", rule, ["x"], None, status="prose"))
+    lines.append(_lesson("L05", rule, ["x"], node).replace(
+        '"last_confirmed": "3.9.0"', '"last_confirmed": "3.9.4"'))
+    td, py = _confirm_repo(tmp_path, lines)
+    r = py("check_lessons.py")
+    stale = [ln for ln in r.stdout.splitlines() if "releases behind" in ln]
+    assert r.returncode == 0 and len(stale) == 1, r.stdout + r.stderr
+    assert "3 lesson(s) have last_confirmed 3+ releases behind 3.9.5 (L01, L02, L03)" in stale[0]
+    assert "`./manage.sh lessons confirm`" in stale[0]
+    # A prose lesson has no evidence to run; it has its own warning.
+    assert "L04" not in stale[0] and "status PROSE" in r.stdout
+    assert py("confirm_lessons.py").returncode == 0
+    r = py("check_lessons.py")
+    assert r.returncode == 0 and "releases behind" not in r.stdout, r.stdout
+
+
+def test_check_lessons_says_what_recording_a_lesson_does(tmp_path) -> None:
+    """The warning said SessionStart injects only recorded lessons. It reads the
+    committed file: an unrecorded lesson reaches the session all the same."""
+    first = _lesson("L01", "Recorded lesson about foo that reaches the session.",
+                    ["scripts/foo.py"], "tests/test_x.py::test_pinned")
+    td, py = _lessons_repo(tmp_path, [first])
+    lf = td / "docs" / "lessons.jsonl"
+    lf.write_text(lf.read_text(encoding="utf-8") + _lesson(
+        "L02", "Unrecorded lesson about foo that was committed without the chain.",
+        ["scripts/foo.py"], "tests/test_x.py::test_pinned") + "\n", encoding="utf-8")
+    for args in (["add", "-A"], ["-c", "user.email=t@example.invalid", "-c", "user.name=t",
+                                 "commit", "-qm", "a second lesson"]):
+        subprocess.run(["git", *args], cwd=str(td), check=True, capture_output=True)
+    r = py("check_lessons.py")
+    line = next(ln for ln in r.stdout.splitlines() if "not recorded" in ln)
+    assert "1 lesson(s) not recorded in this clone's memory chain (L02)" in line, r.stdout
+    assert "`./manage.sh memory verify` cannot notice a later edit" in line
+    assert "SessionStart" not in r.stdout and "injects only" not in r.stdout, r.stdout
+    assert "(L02) Unrecorded lesson about foo" in _lessons_ctx(td, py)
+
+
+def test_manage_sh_has_the_lessons_command_in_both_files() -> None:
+    for rel in ("manage.sh", "templates/manage.sh.template"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert '  lessons)\n' in text, rel
+        assert ('if [ "${1:-}" = "confirm" ]; then shift; run_py scripts/confirm_lessons.py "$@"\n'
+                '    else run_py scripts/check_lessons.py "$@"; fi ;;') in text, rel
+        assert "  lessons [confirm [ID..] [--skip-gates]]" in text, rel
+    r = subprocess.run(["bash", "manage.sh", "lessons", "confirm", "--help"], cwd=str(ROOT),
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0 and "usage: manage.sh lessons confirm" in r.stdout, r.stdout + r.stderr
+    # The report's own verdict is not the point here (in a copy with no history
+    # it has findings); which script ran is.
+    r = subprocess.run(["bash", "manage.sh", "lessons"], cwd=str(ROOT), capture_output=True,
+                       text=True, timeout=120)
+    assert r.returncode in (0, 1) and "check-lessons: " in r.stdout + r.stderr, r.stdout + r.stderr
+    assert "lessons-confirm" not in r.stdout + r.stderr

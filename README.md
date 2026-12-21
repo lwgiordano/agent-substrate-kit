@@ -44,7 +44,9 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.15.7)
+## Current status (v3.15.8)
+
+**v3.15.8** fixes two checks that reported more than they had established. `./manage.sh prove` counted any failed test as proof that a guard matters. One of the 886 guards had passed that way since v3.15.1: removing it left a syntax error, the script could not run, and its test failed for that reason alone. The prover now parses each file as the removal leaves it and refuses one that does not parse, and that guard is rewritten and proven by its test. `check_lessons` warned on 61 of 65 lessons at every run and told the reader to re-run their evidence by hand. `./manage.sh lessons confirm` now runs that evidence and moves `last_confirmed` for the lessons that pass; a failed or skipped one keeps its version. A second warning said session start needs the memory chain, which it does not, and now says what recording a lesson does.
 
 **v3.15.7** finishes the sweep v3.15.5 and v3.15.6 began. `json.loads` raises a recursion error, not a value error, for JSON nested past its limit, and readers that handled only the second ended with a traceback. Five more validators no longer do: the coverage-floor check (which had no handler, so plain bad JSON raised too), the bandit baseline check, the dependency-age check, the guard prover and the agent-context scanner. A test now parses every script, finds its 65 JSON reads and fails on one that nothing handles, so the next reader written the ordinary way cannot repeat it.
 

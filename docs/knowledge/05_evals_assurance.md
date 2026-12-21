@@ -17,6 +17,7 @@ covers:
   - scripts/prove_guards.py
   - scripts/substrate_audit.py
 asserts:
+  - scripts/prove_guards.py::broken_removals
   - scripts/substrate_audit.py::SUBSTRATE_AUDIT_PYTEST_TIMEOUT
   - scripts/substrate_audit.py::'TIMEOUT'
   - scripts/substrate_audit.py::_redact(out)
@@ -151,9 +152,8 @@ attacks are in the malicious corpus for the same reason a bypass is: an eval
 covers the gate that reads forged evidence, not only the gate that writes it.
 
 A NONZERO exit is not evidence of the failure a task means: by exit code alone, a
-missing file, a typo, or an unbound variable scores as a block. Two release-gate
-tasks did exactly that: one referencing a variable defined above its split, one
-running a script never staged. Assert the REASON the refusal prints. The sandbox
+missing file, a typo, or an unbound variable scores as a block. Assert the
+REASON the refusal prints. The sandbox
 containment task runs a positive control, then connects to a listener on this
 machine outside the sandbox and inside it: reachable outside, refused inside. An
 outbound address cannot tell a refusal from an offline host. Only the probe's
@@ -172,11 +172,13 @@ source snippet, its neutralized form, and the pytest node ids that must catch
 it. In a private copy of the working tree, never the live one, every snippet
 must occur exactly once, the mapped tests must pass unmodified, and with each
 guard neutralized its tests must fail with pytest rc 1. A collection error, a
-typo'd node id, or a broken import is not proof. Nor is a skip: a guard whose
-tests were all skipped is reported as not run, with each reason, and fails
-the run. Tests run without a bytecode
-cache: a neutralization the guard's own length reused a stale `.pyc` and
-credited one guard's failure to another. A redundant guard is registered as an
+typo'd node id, or a broken import is not proof. Nor is a removal that leaves
+its file unparseable (Python, shell, JSON, YAML): a script that cannot be read
+fails every test that runs it, so `broken_removals` refuses it before any test
+runs. Nor is a skip: a guard whose tests were all skipped is reported as not
+run, with each reason, and fails the run. Tests run without a bytecode cache:
+a stale `.pyc` credits one guard's failure to another. A redundant guard is
+registered as an
 `edits` pair, reverted together, because reverting one proves nothing. The copy
 holds tracked files only, so its tests get the proven tree's tool directories
 (`.venv/bin`, `.substrate/venv/bin`) appended to `PATH`. Without that, a test

@@ -6824,8 +6824,8 @@
     {
       "id": "history-outcome-before-knowledge",
       "file": "scripts/append_history.py",
-      "find": "        + (f\"**Outcome:** {outcome}\\n\" if outcome is not None else \"\")\n        + f\"**Knowledge:** {knowledge}\\n\"\n",
-      "replace": "        + f\"**Knowledge:** {knowledge}\\n\"\n        + (f\"**Outcome:** {outcome}\\n\" if outcome is not None else \"\")\n",
+      "find": "        + (f\"**Outcome:** {outcome}\\n\" if outcome is not None else \"\")\n        + f\"**Knowledge:** {knowledge}\\n\"\n        \"\\n\"\n",
+      "replace": "        + f\"**Knowledge:** {knowledge}\\n\"\n        + (f\"**Outcome:** {outcome}\\n\" if outcome is not None else \"\")\n        + \"\\n\"\n",
       "tests": [
         "tests/test_history_evidence_portability.py::test_entries_append_history_writes_survive_a_union_merge_whole"
       ],
@@ -8991,6 +8991,450 @@
         "tests/test_hook_scripts.py::test_smoke_run_goes_on_after_a_check_that_exits_while_loading"
       ],
       "why": "an exit given text is status 1 with that text, not a crash on converting it"
+    },
+    {
+      "id": "prove-refuses-a-removal-that-does-not-parse",
+      "file": "scripts/prove_guards.py",
+      "find": "        problems = problems or broken_removals(guards, originals)\n",
+      "replace": "        problems = problems or []\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_refuses_a_removal_that_leaves_its_file_unparseable"
+      ],
+      "why": "a guard whose removal breaks its file is reported as proven: every test that runs the file fails, with the guard or without it"
+    },
+    {
+      "id": "prove-parse-check-is-a-full-compile",
+      "file": "scripts/prove_guards.py",
+      "find": "                compile(text, rel, \"exec\", dont_inherit=True)\n",
+      "replace": "                __import__(\"ast\").parse(text)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_refuses_a_removal_that_leaves_its_file_unparseable"
+      ],
+      "why": "a removal that leaves a return outside any function parses as a tree and cannot run, so its guard reads as proven"
+    },
+    {
+      "id": "prove-parse-check-reads-shell",
+      "file": "scripts/prove_guards.py",
+      "find": "            if p.returncode != 0:\n                return f\"bash -n: ",
+      "replace": "            if False:\n                return f\"bash -n: ",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_refuses_a_removal_that_leaves_its_file_unparseable"
+      ],
+      "why": "a removal that leaves a shell script with a syntax error counts as proof"
+    },
+    {
+      "id": "prove-parse-check-reads-json",
+      "file": "scripts/prove_guards.py",
+      "find": "        elif kind == \".json\":\n            json.loads(text)\n",
+      "replace": "        elif kind == \".json\":\n            pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_refuses_a_removal_that_leaves_its_file_unparseable"
+      ],
+      "why": "a removal that leaves a settings file that is not JSON counts as proof"
+    },
+    {
+      "id": "prove-parse-check-reads-yaml",
+      "file": "scripts/prove_guards.py",
+      "find": "                yaml.safe_load(text)\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_refuses_a_removal_that_leaves_its_file_unparseable"
+      ],
+      "why": "a removal that leaves a workflow file that is not YAML counts as proof"
+    },
+    {
+      "id": "prove-parse-check-needs-the-file-to-parse-first",
+      "file": "scripts/prove_guards.py",
+      "find": "            why = _parse_error(f, text) if stands[f] else None\n",
+      "replace": "            why = _parse_error(f, text)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_judges_a_file_only_when_it_parses_as_it_stands"
+      ],
+      "why": "every guard on a template with placeholders is refused, and the registry cannot be proven at all"
+    },
+    {
+      "id": "prove-parse-check-reads-a-template-as-its-target",
+      "file": "scripts/prove_guards.py",
+      "find": "    return Path(name[:-len(\".template\")] if name.endswith(\".template\") else name).suffix\n",
+      "replace": "    return Path(name).suffix\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_parse_check_reads_and_never_runs",
+        "tests/test_hook_scripts.py::test_prove_judges_a_file_only_when_it_parses_as_it_stands"
+      ],
+      "why": "a broken removal in a template of a script or a settings file is not seen"
+    },
+    {
+      "id": "prove-parse-check-reads-a-suffix-in-any-case",
+      "file": "scripts/prove_guards.py",
+      "find": "    name = rel.lower()\n",
+      "replace": "    name = rel\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_parse_check_reads_and_never_runs"
+      ],
+      "why": "a broken removal in a file whose suffix is written in capitals is not seen"
+    },
+    {
+      "id": "prove-removal-applies-every-edit-of-a-guard",
+      "file": "scripts/prove_guards.py",
+      "find": "        cur = mutated.get(e[\"file\"], originals[e[\"file\"]])\n",
+      "replace": "        cur = originals[e[\"file\"]]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_judges_an_edit_list_on_the_text_all_its_edits_leave"
+      ],
+      "why": "a guard made of two edits to one file is removed by half, and judged on that half"
+    },
+    {
+      "id": "lessons-confirm-a-failed-case-does-not-confirm",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        if failed.get(node):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson whose test fails for one case is marked confirmed because another case passed"
+    },
+    {
+      "id": "lessons-confirm-a-skipped-test-does-not-confirm",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        elif passed.get(node):\n            verdicts[node] = (True, f\"{passed[node]} case(s) passed\")\n",
+      "replace": "        elif True:\n            verdicts[node] = (True, f\"{passed.get(node, 0)} case(s) passed\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson whose test was skipped on this host is marked confirmed"
+    },
+    {
+      "id": "lessons-confirm-an-unexpected-pass-is-not-a-pass",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        if word == \"PASSED\":\n",
+      "replace": "        if word in (\"PASSED\", \"XPASS\"):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson whose test is marked to fail is confirmed when the test happens to pass"
+    },
+    {
+      "id": "lessons-confirm-a-teardown-error-does-not-confirm",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        elif word in (\"FAILED\", \"ERROR\"):\n",
+      "replace": "        elif word == \"FAILED\":\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson whose test body passed and whose teardown raised is marked confirmed"
+    },
+    {
+      "id": "lessons-confirm-reads-the-last-summary-block",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    for ln in out[heads[-1].end():].split(\"\\n\")[1:]:\n",
+      "replace": "    for ln in out[heads[0].end():].split(\"\\n\")[1:]:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_reads_only_the_closing_summary",
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a failing test that prints a summary heading and a PASSED line confirms a lesson whose own test was skipped"
+    },
+    {
+      "id": "lessons-confirm-a-verdict-is-inside-the-summary",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        if m is None:\n            break\n",
+      "replace": "        if m is None:\n            continue\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_reads_only_the_closing_summary"
+      ],
+      "why": "a line printed after pytest's summary ended is read as a verdict"
+    },
+    {
+      "id": "lessons-confirm-an-eval-record-must-say-ok",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        elif rec.get(\"status\") == \"ok\":\n",
+      "replace": "        elif rec.get(\"status\"):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson bound to an eval task that is a listed miss is marked confirmed"
+    },
+    {
+      "id": "lessons-confirm-a-gate-must-exit-zero",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        verdicts[rel] = ((True, \"exit 0\") if rc == 0 else\n",
+      "replace": "        verdicts[rel] = ((True, \"exit 0\") if True else\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson bound to a gate that refuses this tree is marked confirmed"
+    },
+    {
+      "id": "lessons-confirm-a-gate-is-a-validator-by-name",
+      "file": "scripts/confirm_lessons.py",
+      "find": "_GATE_REF = re.compile(r\"gate::(scripts/(?:check_[A-Za-z0-9_]+|prove_guards)\\.py)\")\n",
+      "replace": "_GATE_REF = re.compile(r\"gate::(scripts/[A-Za-z0-9_]+\\.py)\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_only_a_test_an_eval_task_or_a_validator"
+      ],
+      "why": "a hook, which exits 0 on no input, confirms any lesson that names it as its gate"
+    },
+    {
+      "id": "lessons-confirm-takes-the-whole-test-reference",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        if _TEST_REF.fullmatch(ref):\n",
+      "replace": "        if _TEST_REF.match(ref):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_only_a_test_an_eval_task_or_a_validator"
+      ],
+      "why": "a test reference with a pytest option after it is handed to pytest"
+    },
+    {
+      "id": "lessons-confirm-takes-the-whole-eval-reference",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        elif m := _EVAL_REF.fullmatch(ref):\n",
+      "replace": "        elif m := _EVAL_REF.match(ref):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_only_a_test_an_eval_task_or_a_validator"
+      ],
+      "why": "an eval reference with text after the task name is accepted as that task"
+    },
+    {
+      "id": "lessons-confirm-takes-the-whole-gate-reference",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        elif m := _GATE_REF.fullmatch(ref):\n",
+      "replace": "        elif m := _GATE_REF.match(ref):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_only_a_test_an_eval_task_or_a_validator"
+      ],
+      "why": "a gate reference with an option after the path is accepted as that validator"
+    },
+    {
+      "id": "lessons-confirm-a-link-is-not-a-gate",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        if path.is_symlink() or not path.is_file():\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_only_a_test_an_eval_task_or_a_validator"
+      ],
+      "why": "a gate swapped for a link after the validator looked runs whatever the link names"
+    },
+    {
+      "id": "lessons-confirm-refuses-to-start-again",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    if os.environ.get(_RUNNING) == os.path.realpath(root):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_refuses_a_run_started_by_its_own_evidence"
+      ],
+      "why": "evidence that starts the confirmer on its own repository runs without end"
+    },
+    {
+      "id": "lessons-confirm-tells-its-children-what-is-running",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    env[_RUNNING] = os.path.realpath(root)\n",
+      "replace": "    env.pop(_RUNNING, None)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_refuses_a_run_started_by_its_own_evidence"
+      ],
+      "why": "a confirmer started by its own evidence cannot tell, and starts that evidence again"
+    },
+    {
+      "id": "lessons-confirm-children-read-from-nowhere",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        proc = subprocess.Popen(cmd, cwd=root, env=_env(root), stdin=subprocess.DEVNULL,\n",
+      "replace": "        proc = subprocess.Popen(cmd, cwd=root, env=_env(root), stdin=None,\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_gives_a_child_no_terminal_and_kills_its_group"
+      ],
+      "why": "a gate that reads stdin waits on the caller's terminal until its timeout, two hours"
+    },
+    {
+      "id": "lessons-confirm-kills-the-group-on-timeout",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        _kill_group(proc)\n",
+      "replace": "        proc.kill()\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_gives_a_child_no_terminal_and_kills_its_group"
+      ],
+      "why": "a gate killed on its timeout leaves the processes it started running"
+    },
+    {
+      "id": "lessons-confirm-children-have-their-own-group",
+      "file": "scripts/confirm_lessons.py",
+      "find": "encoding=\"utf-8\", errors=\"replace\", start_new_session=True)\n",
+      "replace": "encoding=\"utf-8\", errors=\"replace\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_gives_a_child_no_terminal_and_kills_its_group"
+      ],
+      "why": "a child shares this run's process group, so its own children cannot be killed with it"
+    },
+    {
+      "id": "lessons-confirm-writes-the-value-once",
+      "file": "scripts/confirm_lessons.py",
+      "find": "            elif count == 1 and now == {**was, \"last_confirmed\": version}:\n",
+      "replace": "            elif count >= 1 and now == {**was, \"last_confirmed\": version}:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_changes_one_value_and_no_other_byte",
+        "tests/test_hook_scripts.py::test_lessons_restamp_refuses_a_line_it_cannot_change_cleanly"
+      ],
+      "why": "a line that holds the value twice is rewritten in both places"
+    },
+    {
+      "id": "lessons-confirm-checks-what-the-rewrite-changed",
+      "file": "scripts/confirm_lessons.py",
+      "find": "            elif count == 1 and now == {**was, \"last_confirmed\": version}:\n",
+      "replace": "            elif count == 1:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_restamp_refuses_a_line_it_cannot_change_cleanly"
+      ],
+      "why": "a value of the same name under another key is rewritten and the lesson's own is not"
+    },
+    {
+      "id": "lessons-confirm-stamps-the-lesson-it-checked",
+      "file": "scripts/confirm_lessons.py",
+      "find": "            if was != want:\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_does_not_stamp_a_line_that_changed_while_it_ran",
+        "tests/test_hook_scripts.py::test_lessons_restamp_refuses_a_line_it_cannot_change_cleanly"
+      ],
+      "why": "a file that changes while the evidence runs has another lesson's line stamped"
+    },
+    {
+      "id": "lessons-confirm-reads-the-file-strictly",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        return raw.decode(\"utf-8\"), \"\"\n",
+      "replace": "        return raw.decode(\"utf-8\", \"replace\"), \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_refuses_a_file_that_is_not_utf8"
+      ],
+      "why": "a stray byte on a line the run never touched is written back as three other bytes"
+    },
+    {
+      "id": "lessons-confirm-runs-nothing-on-a-finding",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    if findings:\n        for f in findings:\n            print(f\"lessons-confirm: {f}\", file=sys.stderr)\n",
+      "replace": "    if False:\n        for f in findings:\n            print(f\"lessons-confirm: {f}\", file=sys.stderr)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_nothing_on_a_file_with_a_finding"
+      ],
+      "why": "evidence is run and the file rewritten from lessons the validator refuses"
+    },
+    {
+      "id": "lessons-confirm-one-bad-node-does-not-unconfirm-the-rest",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    if rc in (0, 1):\n        return _node_verdicts(nodes, out)\n",
+      "replace": "    if True:\n        return _node_verdicts(nodes, out)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_a_node_alone_when_the_run_was_not_a_test_result"
+      ],
+      "why": "one test pytest cannot find leaves every other lesson unconfirmed, with the wrong reason"
+    },
+    {
+      "id": "lessons-confirm-a-timeout-that-is-not-a-number",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    except ValueError:\n        return default\n",
+      "replace": "    except ValueError:\n        raise\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_a_node_alone_when_the_run_was_not_a_test_result"
+      ],
+      "why": "a mistyped timeout in the environment ends the command with a traceback"
+    },
+    {
+      "id": "lessons-confirm-skip-gates-runs-no-gate",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    left = [d for d in todo if skip_gates and d[\"status\"] == \"gate\"]\n",
+      "replace": "    left = []\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_takes_ids_and_can_leave_gates"
+      ],
+      "why": "--skip-gates runs the gates it was asked to leave, which for the prover is half an hour"
+    },
+    {
+      "id": "lessons-confirm-needs-a-version",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    if not (_VERSION.match(version) and version.isascii()):   # \\d matches other scripts' digits\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_needs_a_version_to_write"
+      ],
+      "why": "without a VERSION, confirm runs the evidence and has nothing valid to write"
+    },
+    {
+      "id": "lessons-confirm-version-is-ascii-digits",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    if not (_VERSION.match(version) and version.isascii()):   # \\d matches other scripts' digits\n",
+      "replace": "    if not _VERSION.match(version):\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_needs_a_version_to_write"
+      ],
+      "why": "a VERSION written in another script's digits is copied into every confirmed lesson"
+    },
+    {
+      "id": "lessons-stale-warning-names-the-command",
+      "file": "scripts/check_lessons.py",
+      "find": "                     \"— `./manage.sh lessons confirm` re-runs their evidence and moves the \"\n",
+      "replace": "                     \"— re-run their evidence and move the \"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_check_lessons_names_the_command_for_stale_lessons_in_one_line"
+      ],
+      "why": "the warning tells the reader to do by hand what no command did, and goes unread"
+    },
+    {
+      "id": "lessons-stale-warning-is-one-line",
+      "file": "scripts/check_lessons.py",
+      "find": "            stale.append(str(d[\"id\"]))\n",
+      "replace": "            warns.append(f\"{at}: last_confirmed is 3+ releases behind\")\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_check_lessons_names_the_command_for_stale_lessons_in_one_line"
+      ],
+      "why": "one warning per stale lesson: 61 lines on every run of the kit's own check"
+    },
+    {
+      "id": "lessons-stale-warning-leaves-prose-out",
+      "file": "scripts/check_lessons.py",
+      "find": "                and status in (\"test\", \"gate\")\n",
+      "replace": "                and status in STATUSES\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_check_lessons_names_the_command_for_stale_lessons_in_one_line"
+      ],
+      "why": "a prose lesson is listed for a command that has no evidence of it to run"
+    },
+    {
+      "id": "lessons-unrecorded-warning-says-what-recording-does",
+      "file": "scripts/check_lessons.py",
+      "find": "                     \"`./manage.sh memory verify` cannot notice a later edit to their wording \"\n",
+      "replace": "                     \"SessionStart injects only recorded lessons \"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_check_lessons_says_what_recording_a_lesson_does"
+      ],
+      "why": "the warning states that a session only receives recorded lessons, which is false"
+    },
+    {
+      "id": "manage-sh-lessons-confirm-reaches-the-command",
+      "file": "manage.sh",
+      "find": "    if [ \"${1:-}\" = \"confirm\" ]; then shift; run_py scripts/confirm_lessons.py \"$@\"\n",
+      "replace": "    if false; then shift; run_py scripts/confirm_lessons.py \"$@\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_manage_sh_has_the_lessons_command_in_both_files"
+      ],
+      "why": "`./manage.sh lessons confirm` runs the report and confirms nothing"
+    },
+    {
+      "id": "manage-template-lessons-confirm-reaches-the-command",
+      "file": "templates/manage.sh.template",
+      "find": "    if [ \"${1:-}\" = \"confirm\" ]; then shift; run_py scripts/confirm_lessons.py \"$@\"\n",
+      "replace": "    if false; then shift; run_py scripts/confirm_lessons.py \"$@\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_manage_sh_has_the_lessons_command_in_both_files"
+      ],
+      "why": "an installed project's `./manage.sh lessons confirm` runs the report and confirms nothing"
+    },
+    {
+      "id": "lessons-confirm-does-not-wait-on-an-escaped-child",
+      "file": "scripts/confirm_lessons.py",
+      "find": "            proc.communicate(timeout=5)\n",
+      "replace": "            proc.communicate()\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_does_not_wait_on_a_child_that_left_the_group"
+      ],
+      "why": "a process that left the killed group holds the output pipe, and the command waits for it to exit"
     }
   ]
 }

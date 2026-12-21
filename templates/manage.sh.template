@@ -307,6 +307,11 @@ case "$cmd" in
   memory) run_py scripts/memory_log.py "$@" ;;
   reject) run_py scripts/append_rejected.py "$@" ;;
   prove) run_py scripts/prove_guards.py "$@" ;;
+  lessons)
+    # `lessons` reports; `lessons confirm` runs each lesson's evidence and
+    # moves last_confirmed for the ones that passed.
+    if [ "${1:-}" = "confirm" ]; then shift; run_py scripts/confirm_lessons.py "$@"
+    else run_py scripts/check_lessons.py "$@"; fi ;;
   recall) run_py scripts/recall.py "$@" ;;
   sync-pins) run_py scripts/sync_action_pins.py "$@" ;;
   brief) run_py_system scripts/task_brief.py "$@" ;;
@@ -330,6 +335,7 @@ Usage: ./manage.sh setup|doctor|go-live|context-report|instructions|code-shape|v
                                               switch on Claude Code's own OS sandbox for shell commands, from .substrate/sandbox.json
   memory [verify|tail|tasks|record <file>]    append-only event log (records HISTORY/REJECTED/lessons entries)
   prove [--only ID..|--list]                  remove each registered guard in a copy; its tests must then FAIL
+  lessons [confirm [ID..] [--skip-gates]]     report on docs/lessons.jsonl; `confirm` re-runs each stale lesson's evidence
   sync-pins [--check]                         copy the kit's action pins into workflows/*.template (kit source only)
   recall "<query>" [--budget N] [--k N]       ranked section search over knowledge/ADRs/postmortems/HISTORY/lessons
   brief "<task>" [--path PATH] [--budget N] [--json]  current task evidence; no checks run

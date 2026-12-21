@@ -1,8 +1,9 @@
 ---
 purpose: Lessons with evidence, the record the chain attests, outcome labels, and recall.
-last_human_reviewed: 2026-12-20
+last_human_reviewed: 2026-12-21
 covers:
   - scripts/check_lessons.py
+  - scripts/confirm_lessons.py
   - scripts/recall.py
   - scripts/task_brief.py
   - scripts/_task_evidence.py
@@ -17,6 +18,7 @@ asserts:
   - scripts/_doc_common.py::history_outcome_problem
   - scripts/_doc_common.py::release_evidence_status
   - scripts/check_lessons.py::evidence_exists
+  - scripts/confirm_lessons.py::run_evidence
   - scripts/task_brief.py::build
   - scripts/task_brief.py::_covering
   - scripts/_task_evidence.py::safe_prose
@@ -40,10 +42,13 @@ line: `id`, `rule` (one line, ≤200 characters), `triggers` (path globs),
 
 `check_lessons.py` fails when a `test` or `gate` lesson's evidence no longer
 exists: a lesson whose proof was deleted is a belief nobody re-checks. It warns
-on `prose` (nothing enforces the rule; promote it), on `last_confirmed` three or
-more releases behind, and on lessons not yet recorded in the chain. The
-promotion path is prose → test → gate, because a rule written down as prose
-recurred three times in one session and stopped only when it became a test.
+on `prose` (nothing enforces the rule; promote it), in one line on evidenced
+lessons whose `last_confirmed` is three or more releases behind, and on lessons
+not yet recorded in the chain. `./manage.sh lessons confirm` runs that evidence
+and writes VERSION into `last_confirmed` for each lesson that passed; one that
+failed or was skipped keeps its version. It shows the evidence ran, not that
+the rule is still right. The promotion path is prose → test → gate: a prose
+rule recurred three times in one session until it became a test.
 
 ## Only lessons that clear every bar reach a session
 
@@ -57,9 +62,8 @@ clone has no chain and would otherwise never see a lesson. A lesson is shown
 only if its status is `test` or `gate`, it is not superseded, and its evidence
 exists; the text then passes the same sanitizer as every injected line, and an
 instruction-shaped rule is dropped. The binding proves EXISTENCE, not
-relevance: nothing deterministic can tell that a named test actually exercises
-the rule it is attached to, so a misleading committed lesson pointing at an
-unrelated real test is caught by review of the commit, not by this check.
+relevance: a misleading lesson pointing at an unrelated real test is caught by
+review of the commit, not here.
 
 ## The chain attests the record
 
@@ -105,11 +109,10 @@ nothing and reads as `unverified` through `_doc_common.history_entry_outcome`,
 the one reader of outcomes, and the gate reports it without failing. A line that
 looks like a label but is not one (`**outcome:** shipped-green`, a list marker, a
 Cyrillic `О`, checked on the confusable-folded line) is drift in any entry, since a
-human would read a claim the gate reads as silence. v3.9.0
-failed every unlabelled entry after the first labelled one, and that could not
-survive a union merge: a branch forked before an upgrade appends old-tool entries
-below the first labelled one, entries are never edited, and nothing appended
-could clear it (domain-lookup, 2026-09-28). Leaving a label off gains nothing,
+human would read a claim the gate reads as silence. An unlabelled entry
+cannot be a failure: a branch forked before an upgrade appends old-tool entries
+below labelled ones, entries are never edited, and nothing appended could clear
+it. Leaving a label off gains nothing,
 since only a label can claim success; `append_history` still writes one on every
 entry, and refuses one the [stale-text scans](09_deterministic_validators.md)
 would fail on. The order-bound rules (`reverts:`/`supersedes:` and `Correction-of-`

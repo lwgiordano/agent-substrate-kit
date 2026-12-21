@@ -18,6 +18,7 @@ covers:
   - scripts/substrate_audit.py
 asserts:
   - scripts/prove_guards.py::broken_removals
+  - scripts/prove_guards.py::unexplained
   - scripts/substrate_audit.py::SUBSTRATE_AUDIT_PYTEST_TIMEOUT
   - scripts/substrate_audit.py::'TIMEOUT'
   - scripts/substrate_audit.py::_redact(out)
@@ -175,27 +176,28 @@ guard neutralized its tests must fail with pytest rc 1. A collection error, a
 typo'd node id, or a broken import is not proof. Nor is a removal that leaves
 its file unparseable (Python, shell, JSON, YAML): a script that cannot be read
 fails every test that runs it, so `broken_removals` refuses it before any test
-runs. Nor is a skip: a guard whose tests were all skipped is reported as not
-run, with each reason, and fails the run. Tests run without a bytecode cache:
+runs. Nor is a crash the removal caused: a failed test must fail on an
+assertion or raise what its entry names in `raises` (a traceback from the code
+under test needs `traceback: true`), or the guard is UNEXPLAINED (`unexplained`)
+and the run fails. Nor is a skip: a guard whose tests were all skipped is
+reported as not run, with each reason, and fails the run. Tests run without a
+bytecode cache:
 a stale `.pyc` credits one guard's failure to another. A redundant guard is
 registered as an
 `edits` pair, reverted together, because reverting one proves nothing. The copy
 holds tracked files only, so its tests get the proven tree's tool directories
 (`.venv/bin`, `.substrate/venv/bin`) appended to `PATH`. Without that, a test
-that needs a tool living only in the tree's environment (the linter, under
-`uv`) skips with the guard and without it, and the guard is not run for want
-of the tool. Appended, so no name the caller's `PATH` resolves is shadowed.
+that needs the tree's linter skips with the guard and without it. Appended, so
+nothing on the caller's `PATH` is shadowed.
 
-Generated shell must quote what it interpolates: a gate fragment built around a
-bare interpreter path split on the first space, so under a directory with a space
-every invocation returned 127 and the task measured that. A space-free path cannot
-test this.
+Generated shell must quote what it interpolates: a bare interpreter path under
+a directory with a space splits, every invocation returns 127, and the task
+measures that. A space-free path cannot test this.
 
 A task that SKIPS has left the denominator. Skips exist for absent backends, so a
 task whose setup stops reproducing its own baseline reports exactly as a missing
-sandbox does and measures nothing without failing, which happened when narrowing
-the anchor-conflict semantics turned one setup into a non-conflict. Read the skip
-lines on any release that changes a semantic the corpus depends on.
+sandbox does and measures nothing without failing. Read the skip lines on any
+release that changes a semantic the corpus depends on.
 
 A detection task needs a companion asking whether the detection can be ERASED.
 `memory_anchor_mismatch_detected` proves a replaced memory chain is caught, and

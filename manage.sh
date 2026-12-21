@@ -24,8 +24,12 @@ have_uv=false; [ "$SUBSTRATE_LANG" = python ] && command -v uv >/dev/null 2>&1 &
 # (run first) is the belt to this `-I` suspenders.
 run_py(){ if [ -x "$SUBPY" ]; then "$SUBPY" -I "$@"; elif $have_uv; then uv run python -I "$@"; else python3 -I "$@"; fi; }
 # Side-effect-light runner: substrate venv if present, else system python3 — NO
-# `uv run` fallback, so read-only inspection commands (doctor, go-live, context-report)
-# never create a project .venv or print installer noise (v3.3.13 reviewer). NOTE: `-I`
+# `uv run` fallback, so a command that needs only the standard library never
+# creates a project .venv or a uv.lock, or prints installer noise (v3.3.13
+# reviewer, for doctor and go-live). v3.15.9: every such command uses it. A
+# stray uv.lock from `./manage.sh bus` made the tree dirty, and an upgrade then
+# skipped the project. run_py is for what runs the project's own tools (the
+# check chain, the test suite, the evals, the guard proof). NOTE: `-I`
 # (isolated) ignores PYTHON* env vars, so PYTHONDONTWRITEBYTECODE here would be a no-op —
 # the no-__pycache__ guarantee is set IN-SCRIPT via sys.dont_write_bytecode (context_report.py).
 run_py_system(){ if [ -x "$SUBPY" ]; then "$SUBPY" -I "$@"; else python3 -I "$@"; fi; }
@@ -311,26 +315,26 @@ case "$cmd" in
       --setup-key) shift || true; bash scripts/setup_release_key.sh "$@" ;;
       *) bash scripts/release_gate.sh ;;
     esac ;;
-  manifest) run_py scripts/update_manifest.py --fix ;;
+  manifest) run_py_system scripts/update_manifest.py --fix ;;
   agent-system-audit) bash scripts/agent_system_audit.sh ;;
-  handoff) run_py scripts/session_handoff.py capture ;;
-  memory) run_py scripts/memory_log.py "$@" ;;
-  reject) run_py scripts/append_rejected.py "$@" ;;
+  handoff) run_py_system scripts/session_handoff.py capture ;;
+  memory) run_py_system scripts/memory_log.py "$@" ;;
+  reject) run_py_system scripts/append_rejected.py "$@" ;;
   prove) run_py scripts/prove_guards.py "$@" ;;
   lessons)
     # `lessons` reports; `lessons confirm` runs each lesson's evidence and
     # moves last_confirmed for the ones that passed.
     if [ "${1:-}" = "confirm" ]; then shift; run_py scripts/confirm_lessons.py "$@"
-    else run_py scripts/check_lessons.py "$@"; fi ;;
-  recall) run_py scripts/recall.py "$@" ;;
-  sync-pins) run_py scripts/sync_action_pins.py "$@" ;;
+    else run_py_system scripts/check_lessons.py "$@"; fi ;;
+  recall) run_py_system scripts/recall.py "$@" ;;
+  sync-pins) run_py_system scripts/sync_action_pins.py "$@" ;;
   brief) run_py_system scripts/task_brief.py "$@" ;;
   receipt) run_py_system scripts/task_receipt.py "$@" ;;
   projects) run_py_system scripts/project_status.py "$@" ;;
   usage) run_py_system scripts/harness_usage.py "$@" ;;
   vault) run_py_system scripts/vault.py "$@" ;;
-  bus) run_py scripts/bus_claims.py "$@" ;;
-  new-validator) run_py scripts/new_validator.py "$@" ;;
+  bus) run_py_system scripts/bus_claims.py "$@" ;;
+  new-validator) run_py_system scripts/new_validator.py "$@" ;;
   design-init) mkdir -p design-system/pages design-system/tokens; echo "design-system/ scaffolded" ;;
   *) cat <<'HELP'
 Usage: ./manage.sh setup|doctor|go-live|context-report|instructions|code-shape|verify-release|upgrade|enable|security|check|evals|audit|full-audit|release|manifest|agent-system-audit|handoff|memory|reject|prove|recall|sync-pins|brief|receipt|projects|usage|vault|bus|design-init|new-validator

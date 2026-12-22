@@ -128,6 +128,18 @@ def test_a_payload_that_is_no_object_is_malformed_and_not_a_crash(folder, raw) -
     assert r.returncode == 2 and "hook input was not an object" in r.stderr
 
 
+@pytest.mark.parametrize("deep", [1200, 3000, 200_000])
+def test_a_payload_nested_past_the_reader_is_refused_and_not_malformed(folder, deep) -> None:
+    """Python's JSON reader gives up on deep nesting: 3.11 at about a thousand levels, later
+    versions at more. That error was taken for a malformed payload, which is let through."""
+    nest = "[" * deep + "]" * deep
+    args = f'{{"command": "cat {DOTENV}", "x": {nest}}}'
+    r = hook("check_exfil_guard.py", folder, None, f'{{"tool_name": "Bash", "tool_input": {args}}}')
+    assert r.returncode == 2, r.stderr
+    assert copilot(folder, None, raw=f'{{"toolName": "bash", "toolArgs": {args}}}') == "deny"
+    assert copilot(folder, None, raw=json.dumps({"toolName": "bash", "toolArgs": args})) == "deny"
+
+
 # --- Copilot ----------------------------------------------------------------------------------------------------
 
 

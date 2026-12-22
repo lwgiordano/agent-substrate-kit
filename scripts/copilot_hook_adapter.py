@@ -102,6 +102,8 @@ def _coerce_args(v):
         if s.startswith("{"):
             try:
                 return json.loads(s)
+            except RecursionError:
+                raise           # not read, so main() denies it
             except Exception:
                 return {"command": s}
         return {"command": s} if s else {}
@@ -187,6 +189,8 @@ def _judge() -> int:
     try:
         raw = sys.stdin.read()
         data = json.loads(raw) if raw.strip() else {}
+    except RecursionError:      # nested past what this reader takes, and the host may have read it:
+        raise                   # not judged, so main() denies it
     except Exception:
         return _deny_if_required("substrate: containment REQUIRED but Copilot hook input was malformed")
     if not isinstance(data, dict):

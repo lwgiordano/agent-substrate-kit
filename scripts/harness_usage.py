@@ -64,7 +64,8 @@ RULES = {
         "containment required: hook input was not an object",
         "containment required: the Bash payload was missing or malformed",
         "containment required: no command was provided",
-        "containment required: not provably sandboxed"}),
+        "containment required: not provably sandboxed",
+        "payload nested past the reader"}),
     "lint-on-write": frozenset({"ruff", "eslint", "gofmt", "unlinted"}),
     "completion-gate": frozenset({
         "gate off", "no project change", "verified self-audit after the change",

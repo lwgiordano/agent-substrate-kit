@@ -13,6 +13,7 @@ gates_added:
   - tests/test_guard_hosts.py::test_copilot_judges_a_command_under_any_name_and_shape
   - tests/test_guard_hosts.py::test_copilot_denies_a_payload_that_ends_the_hook
   - tests/test_guard_hosts.py::test_a_payload_that_is_no_object_is_malformed_and_not_a_crash
+  - tests/test_guard_hosts.py::test_a_payload_nested_past_the_reader_is_refused_and_not_malformed
 ---
 
 # The guard knew one spelling of an interpreter, and one tool
@@ -36,6 +37,12 @@ allowed on Copilot. It also judged only tools whose name was on a short list.
 A payload that was JSON and not an object ended both hooks with a traceback.
 An exit code of 1 is an error the host proceeds past, so in a project that
 requires the sandbox that command would have run.
+
+A payload nested past Python's JSON reader was taken for a malformed one, and
+that is let through. A host that could read it would have run its command
+unjudged. How deep the reader goes differs by version: 3,000 levels end it on
+Python 3.11 and not on 3.13. The first test here used 3,000 on 3.13 and passed,
+and CI, which runs 3.11, failed it.
 
 ## Why it happened
 
@@ -62,6 +69,8 @@ the hook covers.
   the same answer.
 - The Copilot adapter judges any tool that carries a command, whatever it is
   called, and denies when it fails itself.
+- Both hosts refuse a payload nested past the reader, tested at 1,200 levels,
+  3,000 and 200,000.
 
 What this does not close. The guard reads command text. A program that opens
 the file itself, or an interpreter that puts the name together, still passes;

@@ -303,7 +303,9 @@ _note(){ local h="-"
   printf '%s %s\n' "$h" "${1#./}" >> "$INSTALL_MARK"; }
 # A re-run fills this folder again. On a first install with --force nothing is kept beside.
 if [ "$FORCE" = "yes" ] && [ -d "$KIT_VERSION_DIR" ]; then _safe_dest "$KIT_VERSION_DIR/x"; rm -rf "$KIT_VERSION_DIR"; fi
-_shown(){ case "$1" in *[!\ -~]*) printf '%q' "$1";; *) printf '%s' "$1";; esac; }   # an older engine reads this as UTF-8
+# A file name as it is printed: plain ASCII, because an older engine reads this output as UTF-8.
+# Under a UTF-8 locale the bash of a Mac quotes half the bytes of a character and leaves the rest.
+_shown(){ ( LC_ALL=C; case "$1" in *[!\ -~]*) printf '%q' "$1" | LC_ALL=C tr -c ' -~' '?';; *) printf '%s' "$1";; esac ); }
 # Whether the file that is here stays.
 _keep(){ _here "$1" || return 1
   if _listed "$1" leave; then return 0; fi

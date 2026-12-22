@@ -10221,8 +10221,8 @@
     {
       "id": "install-prints-names-an-older-engine-can-read",
       "file": "bootstrap.sh",
-      "find": "_shown(){ case \"$1\" in *[!\\ -~]*) printf '%q' \"$1\";;",
-      "replace": "_shown(){ case \"$1\" in *[!\\ -~]*) printf '%s' \"$1\";;",
+      "find": "_shown(){ ( LC_ALL=C; case ",
+      "replace": "_shown(){ ( LC_ALL=C; printf '%s' \"$1\"; exit; case ",
       "tests": [
         "tests/test_existing_projects.py::test_a_file_name_in_a_skill_folder_can_be_anything"
       ],
@@ -11052,6 +11052,26 @@
         "tests/test_session_gates.py::test_a_suite_stopped_by_its_time_bound_says_so"
       ],
       "why": "a failed test is reported as a run past its time bound, from a file an older run left"
+    },
+    {
+      "id": "guard-refuses-a-payload-nested-past-the-reader",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    except RecursionError:\n        # Nested past",
+      "replace": "    except ZeroDivisionError:\n        # Nested past",
+      "tests": [
+        "tests/test_guard_hosts.py::test_a_payload_nested_past_the_reader_is_refused_and_not_malformed"
+      ],
+      "why": "a command in a payload too deep to read runs unjudged, as if the payload had been empty"
+    },
+    {
+      "id": "copilot-refuses-a-payload-nested-past-the-reader",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "    except RecursionError:      # nested past",
+      "replace": "    except ZeroDivisionError:      # nested past",
+      "tests": [
+        "tests/test_guard_hosts.py::test_a_payload_nested_past_the_reader_is_refused_and_not_malformed"
+      ],
+      "why": "under Copilot a command in a payload too deep to read runs unjudged"
     },
     {
       "id": "manage-upgrade-runs-the-engine-beside-it",

@@ -82,11 +82,12 @@ of reading, copying or searching them that the [shell guard](12_shell_guard.md)
 page lists; `.env.example` and a copy's destination pass.
 
 Claude, Codex, and Copilot adapters normalize their host payloads into the same
-decision. On Claude Code the guard is wired to each tool that runs a command
+decision. On Claude Code it guards each tool that runs a command
 (`SHELL_TOOLS`: Bash, Monitor, PowerShell). The Copilot adapter judges any tool
 that carries a command, in the folder its payload names, and denies when it
 fails. Malformed or missing shell payloads fail closed when containment is
-required. Hook smoke tests exercise denial, not only parsing. A runner that times out stops its process group before
+required; one nested past the JSON reader always does. Hook smoke tests exercise
+denial, not only parsing. A runner that times out stops its process group before
 it kills it, as the [receipt](11_receipts_projects.md) timeout does: on macOS a
 group signal lands member by member, and a stopped parent cannot act between
 a child's kill and its own. A scan of `scripts/` fails on any group kill that

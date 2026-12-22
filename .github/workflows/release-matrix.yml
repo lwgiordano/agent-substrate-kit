@@ -104,6 +104,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m pip install -q -c scripts/substrate-requirements.txt uv
+          # What follows is a person's own computer, not a pull request's check: with this
+          # set, the commit hooks compare HISTORY with a base branch this project has not got.
+          unset GITHUB_ACTIONS
           repo="$(mktemp -d)"; cd "$repo"; git init -q
           git config user.name ci; git config user.email ci@example.invalid
           mkdir -p src/app tests .claude .github/workflows

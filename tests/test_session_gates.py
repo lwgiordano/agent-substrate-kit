@@ -285,8 +285,9 @@ def test_a_history_with_only_its_own_header_has_no_entries_yet(repo) -> None:
     (repo / "docs").mkdir()
     shutil.copytree(SCRIPTS, repo / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
 
-    def check():
-        return run(repo, sys.executable, "-I", "scripts/check_history_sha.py")
+    def check():      # as on a person's machine: in CI it asks for a base branch first
+        return run(repo, "env", "-u", "GITHUB_ACTIONS", sys.executable, "-I",
+                   "scripts/check_history_sha.py")
     (repo / "docs/HISTORY.md").write_text(HISTORY_HEADER)
     r = check()
     assert r.returncode == 0 and "no entries yet" in r.stdout, r.stdout + r.stderr

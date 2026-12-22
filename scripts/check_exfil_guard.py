@@ -266,6 +266,13 @@ def main() -> int:
     try:
         raw = sys.stdin.read()
         hook = json.loads(raw) if raw.strip() else {}
+    except RecursionError:
+        # Nested past what this reader takes, and not malformed: the host has read it and
+        # would run the command. Letting it go is an allow nobody decided (v3.15.10).
+        print("exfil-guard: BLOCKED. The tool call is nested too deeply to be read, so it was "
+              "not judged.", file=sys.stderr)
+        _usage(_r, "deny", "payload nested past the reader", started)
+        return 2
     except Exception:
         return _block_required("hook input was malformed") if required else 0
     # A list or a string raised here, the hook exited 1, and a host does not read

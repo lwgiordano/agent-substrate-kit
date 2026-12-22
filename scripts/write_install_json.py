@@ -182,10 +182,16 @@ def written(root: Path, wrote, before: dict, first: bool) -> dict[str, str]:
     kept = {} if first else {rel: before[rel] for rel in _plain_names(before)
                              if isinstance(before[rel], str) and rel not in now and _vouched(root, rel)
                              and (root / rel).is_file()}
-    if first:       # a script of the project's in scripts/ is vouched for as it is, and named below
-        kits = _plain_names(wrote)
-        kept = {rel: h for rel, h in hash_owned(root).items() if rel.startswith("scripts/") and rel not in kits}
     return {**kept, **now}
+
+
+def _kits_scripts() -> set[str] | None:
+    """What this kit has in scripts/, for every profile. None when this file is a project's
+    copy, which has the project's own scripts beside it."""
+    kit = Path(__file__).resolve().parent.parent
+    if not (kit / "templates" / "manage.sh.template").is_file() or not (kit / "extras").is_dir():
+        return None
+    return {f"scripts/{p.name}" for d in ("scripts", "extras") for p in (kit / d).iterdir() if p.is_file()}
 
 
 def _kit_versions(root: Path, project_files) -> dict[str, str]:
@@ -220,6 +226,11 @@ def build(root: Path, version: str, commit: str, source: str, answers: dict,
     # What the kit wrote is the kit's; of the rest, what is the project's has no hash here.
     wrote_now = set(wrote or ())
     owned = {r: h for r, h in owned.items() if r in wrote_now or r not in (project_files or ())}
+    # A script the kit does not have is the project's too (v3.15.11). Hashed, a change to it was
+    # a change to the kit, and a later kit's script of that name replaced it without a word.
+    kits = _kits_scripts()
+    if kits is not None:
+        owned = {r: h for r, h in owned.items() if not r.startswith("scripts/") or r in kits}
     data = {
         # 2: `owned_file_sha256` names what the kit wrote and nothing else (v3.15.10).
         "schema": 2 if precise else 1,
@@ -233,12 +244,6 @@ def build(root: Path, version: str, commit: str, source: str, answers: dict,
     if wrote is not None and not how and old.get("kit_version"):
         # Files that were here were left as they are, so this is still the older version.
         data.update({k: old[k] for k in ("kit_version", "kit_commit", "source") if k in old})
-    # scripts/ is the kit's by name, and one the project has there already may stay. A later kit
-    # may bring a script of that name: then the upgrade stops and names it.
-    had = [r for r in owned if r.startswith("scripts/")] if how == "first" else old.get("project_scripts")
-    had = sorted(r for r in _plain_names(had) if r in owned and r not in wrote_now)
-    if had:
-        data["project_scripts"] = had
     if project_files is not None:
         # Files that were the project's before the kit (v3.15.10): not in the
         # baseline above, and never replaced by an upgrade.

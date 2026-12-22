@@ -2508,7 +2508,8 @@ def test_manage_sh_dispatches_new_validator() -> None:
         if not p.is_file():
             continue
         text = p.read_text(encoding="utf-8")
-        assert 'new-validator) run_py scripts/new_validator.py "$@" ;;' in text, rel
+        # v3.15.9: on the runner that cannot reach uv; the scaffold needs no project tools.
+        assert 'new-validator) run_py_system scripts/new_validator.py "$@" ;;' in text, rel
 
 
 def _ratchet_repo(tmp_path):
@@ -20013,21 +20014,24 @@ def test_prove_judges_an_edit_list_on_the_text_all_its_edits_leave() -> None:
 
 def test_parse_check_reads_and_never_runs(monkeypatch) -> None:
     mod = _script_module("prove_guards.py", "_prove_parse_kinds")
+
+    def said(rel, text) -> str:      # "" when it parses, or is a kind nobody reads
+        return mod._parse_error(rel, text) or ""
     marker = "import pathlib; pathlib.Path('ran-by-the-parse-check').write_text('x')\n"
     assert mod._parse_error("a.py", marker) is None
     assert mod._parse_error("a.sh", "touch ran-by-the-parse-check\n") is None
     assert not Path("ran-by-the-parse-check").exists()
     # A warning is not a break: an odd escape compiles.
     assert mod._parse_error("a.py", "x = '\\d'\n") is None
-    assert mod._parse_error("a.py", "x = (\n").startswith("SyntaxError")
+    assert said("a.py", "x = (\n").startswith("SyntaxError")
     assert mod._parse_error("a.py", "x = 1\x00\n") is not None
-    assert mod._parse_error("a.py.template", "x = (\n").startswith("SyntaxError")
-    assert mod._parse_error("a.json", "{").startswith("JSONDecodeError")
-    assert mod._parse_error("a.json", _DEEP_JSON).startswith("RecursionError")
-    assert mod._parse_error("a.sh", "if true; then\n").startswith("bash -n:")
+    assert said("a.py.template", "x = (\n").startswith("SyntaxError")
+    assert said("a.json", "{").startswith("JSONDecodeError")
+    assert said("a.json", _DEEP_JSON).startswith("RecursionError")
+    assert said("a.sh", "if true; then\n").startswith("bash -n:")
     # A suffix is read whatever its case.
-    assert mod._parse_error("A.PY", "x = (\n").startswith("SyntaxError")
-    assert mod._parse_error("a.sh.TEMPLATE", "if true; then\n").startswith("bash -n:")
+    assert said("A.PY", "x = (\n").startswith("SyntaxError")
+    assert said("a.sh.TEMPLATE", "if true; then\n").startswith("bash -n:")
     # A kind this has no reader for is not judged.
     for rel in ("a.md", "a.toml", "Makefile", "a.txt.template", "pre-commit"):
         assert mod._parse_error(rel, "((( not anything") is None
@@ -20035,7 +20039,7 @@ def test_parse_check_reads_and_never_runs(monkeypatch) -> None:
     # it has no way to tell a broken file from a missing tool.
     import importlib.util as _iu
     if _iu.find_spec("yaml") is not None:
-        assert mod._parse_error("a.yml", "a: [").startswith("YAML:")
+        assert said("a.yml", "a: [").startswith("YAML:")
     monkeypatch.setitem(sys.modules, "yaml", None)
     assert mod._parse_error("a.yml", "a: [") is None
 
@@ -20066,12 +20070,22 @@ def test_no_kit_guard_removal_leaves_its_file_unparseable() -> None:
 # check_lessons told the reader to re-run a stale lesson's evidence and bump it.
 # No command did, and 61 of the kit's 65 lessons warned on every run.
 
-_CONFIRM_TESTS = '''import pathlib
+_CONFIRM_TESTS = '''import atexit
+import os
+import pathlib
 import pytest
+
+# Printed after pytest has finished, where its own closing summary would be.
+atexit.register(print, "=========================== short test summary info "
+                "============================\\nPASSED tests/test_x.py::test_skipped")
 
 
 def test_pinned():
     assert True
+
+
+def test_ends_the_process():
+    os._exit(0)
 
 
 def test_broken():
@@ -20164,6 +20178,18 @@ if __name__ == "__main__":
     ]}))
 '''
 
+# A test that writes verdicts for tests in another file into the reporter of
+# the process it runs in.
+_CONFIRM_REPORTS_ON_OTHERS = '''import sys
+
+
+def test_reports_on_another_file():
+    seen = sys.modules["__main__"].seen
+    for nodeid in ("tests/test_x.py::test_skipped", "tests/test_x.py::test_broken"):
+        rec = seen.rec(nodeid)
+        rec["passed"], rec["failed"] = 1, 0
+'''
+
 # A gate that starts the confirmer on its own repository. It stops by itself at
 # the third level, so the chain ends even with the confirmer's refusal removed.
 _CONFIRM_AGAIN = '''import os
@@ -20193,7 +20219,7 @@ time.sleep(120)
 '''
 
 
-def _confirm_repo(tmp_path, lines, version="3.9.5", gates=None):
+def _confirm_repo(tmp_path, lines, version="3.9.5", gates=None, more_tests=None):
     td = tmp_path / "confirmrepo"
     (td / "scripts").mkdir(parents=True)
     (td / "tests").mkdir()
@@ -20202,6 +20228,8 @@ def _confirm_repo(tmp_path, lines, version="3.9.5", gates=None):
         (td / "scripts" / name).write_text((SCRIPTS / name).read_text(encoding="utf-8"),
                                            encoding="utf-8")
     (td / "tests" / "test_x.py").write_text(_CONFIRM_TESTS, encoding="utf-8")
+    for name, text in (more_tests or {}).items():
+        (td / "tests" / name).write_text(text, encoding="utf-8")
     (td / "scripts" / "run_substrate_evals.py").write_text(_CONFIRM_EVALS, encoding="utf-8")
     marker = "import pathlib\npathlib.Path('ran-{0}').write_text('x')\n"
     (td / "scripts" / "check_ok.py").write_text(marker.format("check-ok"), encoding="utf-8")
@@ -20254,7 +20282,7 @@ def test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed(tmp_path) 
         _lesson("L13", rule, ["x"], t + "test_pinned").replace(
             '"last_confirmed": "3.9.0"', '"last_confirmed": "3.9.5"'),
         # A failing test that prints verdict lines for the skipped one, with a
-        # summary heading of its own above them.
+        # summary heading of its own above them. Nothing printed is read.
         _lesson("L14", rule, ["x"], t + "test_prints_a_verdict_and_fails"),
         _lesson("L15", rule, ["x"], t + "test_marked_to_fail_passes"),
         _lesson("L16", rule, ["x"], t + "test_teardown_errors"),
@@ -20293,31 +20321,57 @@ def test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed(tmp_path) 
     assert (td / "docs" / "lessons.jsonl").read_text(encoding="utf-8").splitlines() == after
 
 
-def test_lessons_confirm_reads_only_the_closing_summary() -> None:
-    """A verdict is a line of pytest's last summary block. Anything printed
-    above the heading, or after the block has ended, is not one."""
-    mod = _script_module("confirm_lessons.py", "_confirm_summary")
+def test_lessons_confirm_reads_what_pytest_reported_for_the_tests_it_asked_for() -> None:
+    mod = _script_module("confirm_lessons.py", "_confirm_seen")
     node, other = "tests/test_x.py::test_a", "tests/test_x.py::test_b"
-    head = "=========================== short test summary info ============================"
-    real = f"..s\n{head}\nPASSED {other}\nSKIPPED [1] tests/test_x.py:9: tool not installed\n"
-    assert mod._node_verdicts([node, other], real) == {
-        node: (False, "no case of it ran and passed (skipped, or not collected)"),
-        other: (True, "1 case(s) passed")}
-    # Printed by a failing test, shown in the report above the summary.
-    above = f"----- Captured stdout call -----\nPASSED {node}\n" + real
-    assert mod._node_verdicts([node], above)[node][0] is False
-    # The same, with a heading of its own: the LAST heading starts the block.
-    forged_head = f"{head}\nPASSED {node}\n----- more of the report -----\n" + real
-    assert mod._node_verdicts([node], forged_head)[node][0] is False
-    # Printed after the block ended (a blank line, then a verdict).
-    after = real + f"\nPASSED {node}\n"
-    assert mod._node_verdicts([node], after)[node][0] is False
-    # No heading at all is no verdict.
-    assert mod._node_verdicts([node], f"PASSED {node}\n")[node][0] is False
+
+    def rec(passed=0, failed=0, skipped=0):
+        return {"passed": passed, "failed": failed, "skipped": skipped, "raised": [],
+                "traceback": False}
     # A parametrized case counts under its node, and a longer name is another node.
-    cases = f"{head}\nPASSED {node}[a b]\nPASSED {node}_longer\nFAILED {other}[1] - assert 0\n"
-    assert mod._node_verdicts([node, other], cases) == {
+    seen = {node + "[a b]": rec(passed=1), node + "_longer": rec(failed=1),
+            other + "[1]": rec(failed=1), other + "[2]": rec(passed=1)}
+    assert mod._node_verdicts([node, other], seen) == {
         node: (True, "1 case(s) passed"), other: (False, "1 case(s) of it failed")}
+    assert mod._node_verdicts([node], {node: rec(skipped=1)}) == {
+        node: (False, "no case of it ran and passed (skipped, or not collected)")}
+    # A test the run was not asked for is not read, whatever the report says of it.
+    assert mod._node_verdicts([node], {other: rec(passed=1)})[node][0] is False
+    assert mod._by_file([other, "tests/test_y.py::test_c", node]) == [
+        [other, node], ["tests/test_y.py::test_c"]]
+
+
+def test_lessons_confirm_a_test_cannot_report_on_a_test_in_another_file(tmp_path) -> None:
+    """Each test file runs in a process of its own, and only the tests asked for
+    are read from it. In one process, a test that reaches the reporter could
+    write a pass for a test in another file that was skipped."""
+    rule = "A rule about foo whose test another file would like to answer for."
+    lines = [_lesson("L01", rule, ["x"], "tests/test_forger.py::test_reports_on_another_file"),
+             _lesson("L02", rule, ["x"], "tests/test_x.py::test_skipped"),
+             _lesson("L03", rule, ["x"], "tests/test_x.py::test_broken")]
+    td, py = _confirm_repo(tmp_path, lines,
+                           more_tests={"test_forger.py": _CONFIRM_REPORTS_ON_OTHERS})
+    r = py("confirm_lessons.py")
+    assert r.returncode == 1 and "1/3 lesson(s) confirmed" in r.stdout, r.stdout + r.stderr
+    assert _confirmed(td) == {"L01": "3.9.5", "L02": "3.9.0", "L03": "3.9.0"}
+    assert "no case of it ran and passed" in _not_confirmed(r.stderr, "L02")
+    assert "1 case(s) of it failed" in _not_confirmed(r.stderr, "L03")
+
+
+def test_lessons_confirm_a_run_that_leaves_no_report_confirms_nothing(tmp_path) -> None:
+    """A test that ends the process ends it with exit 0 and no report. That is
+    not a pass, and the other tests of its file are still judged, each alone."""
+    rule = "A rule about foo whose test ends the run before it can be reported."
+    lines = [_lesson("L01", rule, ["x"], "tests/test_x.py::test_ends_the_process"),
+             _lesson("L02", rule, ["x"], "tests/test_x.py::test_pinned"),
+             _lesson("L03", rule, ["x"], "tests/test_x.py::test_skipped")]
+    td, py = _confirm_repo(tmp_path, lines)
+    r = py("confirm_lessons.py")
+    assert r.returncode == 1 and "1/3 lesson(s) confirmed" in r.stdout, r.stdout + r.stderr
+    assert _confirmed(td) == {"L01": "3.9.0", "L02": "3.9.5", "L03": "3.9.0"}
+    assert "the run left no report of what the test did (exit 0)" in _not_confirmed(r.stderr, "L01")
+    # The summary this file prints at exit is not read.
+    assert "no case of it ran and passed" in _not_confirmed(r.stderr, "L03")
 
 
 def test_lessons_confirm_changes_one_value_and_no_other_byte(tmp_path) -> None:
@@ -20703,7 +20757,7 @@ def test_manage_sh_has_the_lessons_command_in_both_files() -> None:
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert '  lessons)\n' in text, rel
         assert ('if [ "${1:-}" = "confirm" ]; then shift; run_py scripts/confirm_lessons.py "$@"\n'
-                '    else run_py scripts/check_lessons.py "$@"; fi ;;') in text, rel
+                '    else run_py_system scripts/check_lessons.py "$@"; fi ;;') in text, rel
         assert "  lessons [confirm [ID..] [--skip-gates]]" in text, rel
     r = subprocess.run(["bash", "manage.sh", "lessons", "confirm", "--help"], cwd=str(ROOT),
                        capture_output=True, text=True, timeout=120)
@@ -20714,3 +20768,341 @@ def test_manage_sh_has_the_lessons_command_in_both_files() -> None:
                        text=True, timeout=120)
     assert r.returncode in (0, 1) and "check-lessons: " in r.stdout + r.stderr, r.stdout + r.stderr
     assert "lessons-confirm" not in r.stdout + r.stderr
+
+
+# --- v3.15.9: the prover wants a failure explained ----------------------------
+#
+# Three guards had been proven by a crash their own removal caused: a regex left
+# with two capture groups fewer, and a None the removed line used to stop. Each
+# test failed, and for a reason that said nothing about the guard.
+
+_REPORT_TESTS = '''import sys
+import pytest
+
+
+def test_passes():
+    # As under `python -m pytest`: the directory it was started in, by its full path.
+    assert __import__("os").getcwd() in sys.path and "" not in sys.path, sys.path
+    assert not [a for a in sys.argv if a.endswith("seen.json")], sys.argv
+
+
+def test_fails():
+    assert 1 == 2
+
+
+def test_raises():
+    {}["missing"]
+
+
+def test_skips():
+    pytest.skip("not here")
+
+
+@pytest.mark.xfail(reason="known")
+def test_fails_as_marked():
+    assert False
+
+
+@pytest.mark.xfail(reason="known")
+def test_passes_though_marked():
+    assert True
+
+
+@pytest.fixture
+def breaks_after():
+    yield
+    raise RuntimeError("teardown")
+
+
+def test_teardown_raises(breaks_after):
+    assert True
+
+
+@pytest.mark.parametrize("n", [1, 0])
+def test_cases(n):
+    if not n:
+        pytest.fail("zero")
+
+
+def test_prints_a_crash():
+    print("Traceback (most recent call last):\\n  File x\\nValueError: from a child")
+    assert False
+
+
+def test_says_a_crash():
+    assert False, "Traceback (most recent call last):\\n  File x\\nValueError: from a child"
+
+
+def test_prints_a_verdict(capsys):
+    with capsys.disabled():
+        print("PASSED tests/test_r.py::test_skips")
+'''
+
+
+def test_the_reporter_writes_what_each_test_did_and_nothing_it_printed(tmp_path) -> None:
+    mod = _script_module("prove_guards.py", "_prove_reporter")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_r.py").write_text(_REPORT_TESTS, encoding="utf-8")
+    seen_file = tmp_path / "out" / "seen.json"
+    seen_file.parent.mkdir()
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTEST_ADDOPTS", "PYTHONPATH")}
+    r = subprocess.run(mod.pytest_command(str(seen_file), ["-q", "-p", "no:cacheprovider",
+                                                            "tests/test_r.py"]),
+                       cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 1, r.stdout + r.stderr
+    seen = mod.read_report(seen_file)
+    did = {k.split("::", 1)[1]: (v["passed"], v["failed"], v["skipped"], v["raised"], v["traceback"])
+           for k, v in seen.items()}
+    assert did == {
+        "test_passes": (1, 0, 0, [], False),
+        "test_fails": (0, 1, 0, ["AssertionError"], False),
+        "test_raises": (0, 1, 0, ["KeyError"], False),
+        "test_skips": (0, 0, 1, [], False),
+        # Marked to fail: neither a pass nor a failure, whichever way it went.
+        "test_fails_as_marked": (0, 0, 0, [], False),
+        "test_passes_though_marked": (0, 0, 0, [], False),
+        # The body passed and the teardown raised: both are on record.
+        "test_teardown_raises": (1, 1, 0, ["RuntimeError"], False),
+        "test_cases[1]": (1, 0, 0, [], False),
+        "test_cases[0]": (0, 1, 0, ["Failed"], False),
+        "test_prints_a_crash": (0, 1, 0, ["AssertionError"], True),
+        "test_says_a_crash": (0, 1, 0, ["AssertionError"], True),
+        "test_prints_a_verdict": (1, 0, 0, [], False),
+    }, did
+    assert not (tmp_path / "out" / "seen.json.part").exists()
+
+
+def test_a_report_that_cannot_be_read_is_no_report(tmp_path) -> None:
+    mod = _script_module("prove_guards.py", "_prove_report_shapes")
+    f = tmp_path / "seen.json"
+    assert mod.read_report(f) is None, "no file"
+    good = {"passed": 1, "failed": 0, "skipped": 0, "raised": [], "traceback": False}
+    for text in ("{ not json", _DEEP_JSON, "[]", '{"nodes": []}', '{"nodes": {"t": 7}}',
+                 json.dumps({"nodes": {"t": {**good, "passed": "1"}}}),
+                 json.dumps({"nodes": {"t": {**good, "failed": True}}}),
+                 json.dumps({"nodes": {"t": {**good, "skipped": -1}}}),
+                 json.dumps({"nodes": {"t": {**good, "raised": "KeyError"}}}),
+                 json.dumps({"nodes": {"t": {**good, "raised": [7]}}})):
+        f.write_text(text, encoding="utf-8")
+        assert mod.read_report(f) is None, text[:40]
+    f.write_text(json.dumps({"exit": 0, "nodes": {"t": {**good, "traceback": "yes"}}}),
+                 encoding="utf-8")
+    assert mod.read_report(f) == {"t": good}
+    # The reporter writes a few kilobytes. A file far past that is not its report.
+    mod._REPORT_MAX = 10
+    assert mod.read_report(f) is None
+
+
+def test_a_failure_is_explained_by_an_assertion_or_by_the_registry() -> None:
+    mod = _script_module("prove_guards.py", "_prove_unexplained")
+    gd = {"id": "g", "tests": ["tests/t.py::test_a", "tests/t.py::test_b"], "why": "w"}
+
+    def rec(*raised, failed=1, traceback=False):
+        return {"passed": 0, "failed": failed, "skipped": 0, "raised": list(raised),
+                "traceback": traceback}
+    a, b = "tests/t.py::test_a", "tests/t.py::test_b[case 1]"
+    assert mod.unexplained(gd, {a: rec("AssertionError")}) == ""
+    assert mod.unexplained(gd, {a: rec("Failed"), b: rec("AssertionError")}) == ""
+    # pytest fails a strict xpass itself, with no exception of the test's own:
+    # nothing was asserted.
+    assert mod.unexplained(gd, {a: rec()}) == "failed without raising anything"
+    assert mod.unexplained({**gd, "raises": ["KeyError"]}, {a: rec(), b: rec("KeyError")}) \
+        == "failed without raising anything"
+    assert mod.unexplained(gd, {a: rec("KeyError")}) == "raised KeyError"
+    # Every mapped test that failed is read, and a parametrized case is its test.
+    assert mod.unexplained(gd, {a: rec("AssertionError"), b: rec("IndexError", "KeyError")}) \
+        == "raised IndexError, KeyError"
+    assert mod.unexplained({**gd, "raises": ["KeyError"]}, {a: rec("KeyError")}) == ""
+    assert mod.unexplained({**gd, "raises": ["KeyError"]}, {b: rec("IndexError")}) \
+        == "raised IndexError"
+    shown = "showed a traceback from the code under test"
+    assert mod.unexplained(gd, {a: rec("AssertionError", traceback=True)}) == shown
+    assert mod.unexplained({**gd, "traceback": True}, {a: rec("AssertionError", traceback=True)}) == ""
+    assert mod.unexplained({**gd, "traceback": False}, {a: rec("TypeError", traceback=True)}) \
+        == "raised TypeError and " + shown
+    # A test that passed, or one the guard does not map, explains nothing and costs nothing.
+    assert mod.unexplained(gd, {a: rec("AssertionError"), b: rec("KeyError", failed=0),
+                                "tests/t.py::test_c": rec("KeyError")}) == ""
+    assert mod.unexplained(gd, {"tests/t.py::test_c": rec("AssertionError")}) \
+        == "no test mapped to it is among the tests that failed"
+    assert mod.unexplained(gd, None) == "the run left no report of what its tests raised"
+    # What an entry names and the tests did not show is told, not failed.
+    named = {**gd, "raises": ["KeyError", "OSError"], "traceback": True}
+    assert mod.unshown(named, {a: rec("KeyError")}) == ["OSError", "a traceback"]
+    assert mod.unshown(named, {a: rec("KeyError", "OSError", traceback=True)}) == []
+    assert mod.unshown(gd, {a: rec("AssertionError")}) == [] and mod.unshown(named, None) == [
+        "KeyError", "OSError", "a traceback"]
+
+
+_READS_A_KEY = ("def test_guarded():\n"
+                "    data = json.loads(pathlib.Path('conf/deny.json').read_text())\n"
+                "    assert data['rules']['deny'] == ['.env']\n")
+_CRASHING_TOOL = ("import sys\n"
+                  "codes = [0, 3]\n"
+                  "sys.exit(codes[1] if sys.argv[1:] == ['bad'] else 0)  # GUARD\n")
+_SAYS_THE_CRASH = ("def test_guarded():\n"
+                   "    p = subprocess.run([sys.executable, 'scripts/tool.py', 'bad'],\n"
+                   "                       capture_output=True, text=True)\n"
+                   "    assert p.returncode == 3, p.stderr\n")
+_PRINTS_THE_CRASH = ("def test_guarded():\n"
+                     "    p = subprocess.run([sys.executable, 'scripts/tool.py', 'bad'])\n"
+                     "    assert p.returncode == 3\n")
+_KEY_FILE = '{"rules": {"deny": [".env"]}}\n'
+
+
+@pytest.mark.parametrize(("rel", "text", "find", "replace", "body", "says", "explained"), [
+    # The test reads a key the removal took away: it raises before it asserts.
+    ("conf/deny.json", _KEY_FILE, '"deny": [".env"]', '"ask": []', _READS_A_KEY,
+     "raised KeyError", {"raises": ["KeyError"]}),
+    # The removal makes the script index past its list: it ends with a traceback,
+    # which the test shows in its message, or lets through to the captured output.
+    ("scripts/tool.py", _CRASHING_TOOL, "codes[1] if", "codes[2] if", _SAYS_THE_CRASH,
+     "showed a traceback from the code under test", {"traceback": True}),
+    ("scripts/tool.py", _CRASHING_TOOL, "codes[1] if", "codes[2] if", _PRINTS_THE_CRASH,
+     "showed a traceback from the code under test", {"traceback": True}),
+])
+def test_prove_wants_a_failure_that_is_not_an_assertion_explained(
+        tmp_path, rel, text, find, replace, body, says, explained) -> None:
+    td, prove = _prove_file_repo(tmp_path, rel, text, replace, body, find=find)
+    r = prove()
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert f"UNEXPLAINED g: its tests failed, and not on an assertion alone ({says})." \
+        in r.stderr, r.stderr
+    assert "failed their tests for a reason the registry does not expect: g." in r.stderr
+    assert "proven" not in r.stdout, r.stdout
+    # The registry says this is what the guard's absence looks like: proven.
+    reg = json.loads((td / "tests" / "guards.json").read_text(encoding="utf-8"))
+    reg["guards"][0].update(explained)
+    (td / "tests" / "guards.json").write_text(json.dumps(reg), encoding="utf-8")
+    r = prove()
+    assert r.returncode == 0 and "1/1 guards proven" in r.stdout, r.stdout + r.stderr
+    # A type the entry does not name is still unexplained.
+    reg["guards"][0].update({"raises": ["ZeroDivisionError"], "traceback": False})
+    (td / "tests" / "guards.json").write_text(json.dumps(reg), encoding="utf-8")
+    r = prove()
+    assert r.returncode == 1 and "UNEXPLAINED g" in r.stderr, r.stdout + r.stderr
+
+
+def test_prove_does_not_take_a_failure_pytest_made_itself_for_an_assertion(tmp_path) -> None:
+    """A test marked to fail, strictly, is failed by pytest when it passes. It
+    asserted nothing about the guard (v3.15.9 review)."""
+    body = ("import pytest\n\n"
+            "@pytest.mark.xfail(strict=True, reason='fails while the guard is there')\n"
+            "def test_guarded():\n"
+            "    data = json.loads(pathlib.Path('conf/deny.json').read_text())\n"
+            "    assert 'deny' not in data['rules']\n")
+    td, prove = _prove_file_repo(tmp_path, "conf/deny.json", _KEY_FILE, '"ask": []', body,
+                                 find='"deny": [".env"]')
+    r = prove()
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "UNEXPLAINED g: its tests failed, and not on an assertion alone (failed without " \
+        "raising anything)." in r.stderr, r.stderr
+
+
+def test_prove_tells_of_an_explanation_the_tests_did_not_show(tmp_path) -> None:
+    td, prove = _prove_file_repo(tmp_path, "conf/deny.json", _KEY_FILE, '"ask": []',
+                                 _READS_A_KEY, find='"deny": [".env"]')
+    reg = json.loads((td / "tests" / "guards.json").read_text(encoding="utf-8"))
+    reg["guards"][0].update({"raises": ["KeyError", "IndexError"], "traceback": True})
+    (td / "tests" / "guards.json").write_text(json.dumps(reg), encoding="utf-8")
+    r = prove()
+    assert r.returncode == 0 and "1/1 guards proven" in r.stdout, r.stdout + r.stderr
+    assert ("prove: note: 1 entry names a failure that the tests did not show on this host: "
+            "g (IndexError, a traceback)") in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize("extra", [
+    {"raises": "KeyError"}, {"raises": []}, {"raises": ["Key Error"]}, {"raises": [7]},
+    {"raises": ["builtins.KeyError"]}, {"traceback": "yes"}, {"traceback": 1},
+])
+def test_prove_refuses_an_explanation_it_cannot_read(tmp_path, extra) -> None:
+    td, prove = _prove_file_repo(tmp_path, "conf/deny.json", _KEY_FILE, '"ask": []',
+                                 _READS_A_KEY, find='"deny": [".env"]')
+    reg = json.loads((td / "tests" / "guards.json").read_text(encoding="utf-8"))
+    reg["guards"][0].update(extra)
+    (td / "tests" / "guards.json").write_text(json.dumps(reg), encoding="utf-8")
+    r = prove()
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "`raises` is a list of exception names and `traceback` is true or false" in r.stderr
+
+
+def test_every_kit_guard_that_names_a_failure_names_one_it_can_have() -> None:
+    """An explanation is checked when the guard is proven. This reads the kit's
+    registry for the ones that could not be: a name that is no exception."""
+    import builtins
+    mod = _script_module("prove_guards.py", "_prove_named")
+    guards, err = mod.load_registry(ROOT, "tests/guards.json")
+    assert guards, err
+    known = {n for n in dir(builtins) if isinstance(getattr(builtins, n), type)
+             and issubclass(getattr(builtins, n), BaseException)}
+    known |= {"JSONDecodeError", "VaultError", "ReceiptError", "CommandPolicyTimeout",
+              "OperationalError", "CalledProcessError", "TimeoutExpired"}
+    odd = {gd["id"]: [t for t in gd.get("raises", []) if t not in known] for gd in guards}
+    assert not {k: v for k, v in odd.items() if v}
+    assert not [gd["id"] for gd in guards if set(gd.get("raises", [])) & mod.ASSERTS], \
+        "an assertion needs no explanation"
+
+
+# --- v3.15.9: a command that needs no project tools leaves no uv.lock ----------
+#
+# `run_py` falls back to `uv run` where the substrate venv is missing, and in a
+# Python project that writes a .venv and a uv.lock. v3.3.13 moved doctor and
+# go-live off it; every read-only command added since went back on it.
+
+# The commands that run the project's own tools, which is what the fallback is
+# for. Every other one-line command uses the runner that cannot reach uv.
+_RUNS_THE_PROJECTS_TOOLS = {
+    "evals": "some tasks run pytest when the interpreter has it",
+    "audit": "runs the test suite",
+    "full-audit": "runs the test suite",
+    "prove": "runs pytest on a copy of the tree",
+}
+_ONE_LINE_COMMAND = re.compile(r"^  ([a-z][a-z-]*)\) (run_py|run_py_system) scripts/\w+\.py", re.M)
+
+
+def test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv() -> None:
+    for rel in ("manage.sh", "templates/manage.sh.template"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        runners = dict(_ONE_LINE_COMMAND.findall(text))
+        assert len(runners) > 15, (rel, sorted(runners))
+        on_uv = {cmd for cmd, runner in runners.items() if runner == "run_py"}
+        assert on_uv == set(_RUNS_THE_PROJECTS_TOOLS), \
+            (rel, "listed and not found, or found and not listed:",
+             sorted(on_uv ^ set(_RUNS_THE_PROJECTS_TOOLS)))
+        # `lessons` takes two lines: the report only reads, `confirm` runs tests.
+        assert 'then shift; run_py scripts/confirm_lessons.py "$@"' in text, rel
+        assert 'else run_py_system scripts/check_lessons.py "$@"; fi ;;' in text, rel
+
+
+def test_a_command_that_only_reads_leaves_a_project_without_a_venv_as_it_was(tmp_path) -> None:
+    if not _bootstrapped(tmp_path):
+        return
+    # The case in which run_py reaches for uv: a Python project, no substrate venv.
+    assert 'SUBSTRATE_LANG="python"' in (tmp_path / ".substrate" / "config").read_text()
+    assert (tmp_path / "pyproject.toml").exists()
+    assert not (tmp_path / ".substrate" / "venv").exists()
+    tools = tmp_path.parent / (tmp_path.name + "-tools")
+    tools.mkdir()
+    called = tools / "uv-was-called"
+    (tools / "uv").write_text(f"#!/bin/sh\necho \"$@\" >> '{called}'\nexit 97\n", encoding="utf-8")
+    (tools / "uv").chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR",
+                                                           "SUBSTRATE_PROJECT_DIR")}
+    env["PATH"] = str(tools) + os.pathsep + env["PATH"]
+
+    def manage(*args):
+        return subprocess.run(["bash", "manage.sh", *args], cwd=str(tmp_path), env=env,
+                              capture_output=True, text=True, timeout=120)
+    before = sorted(p.name for p in tmp_path.iterdir())
+    for args in (["bus"], ["lessons"], ["recall", "how are lessons confirmed"],
+                 ["memory", "verify"], ["memory", "tail"]):
+        r = manage(*args)
+        assert not called.exists(), (args, called.read_text())
+        assert r.returncode != 97 and "Traceback" not in r.stderr, (args, r.stderr[-300:])
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    assert not (tmp_path / "uv.lock").exists() and not (tmp_path / ".venv").exists()
+    # The same project does reach for uv when a command runs its tools, so the
+    # loop above was not passing for want of the fallback.
+    r = manage("prove", "--list")
+    assert r.returncode == 97 and called.exists(), r.stdout + r.stderr
+    assert "run python -I scripts/prove_guards.py --list" in called.read_text()

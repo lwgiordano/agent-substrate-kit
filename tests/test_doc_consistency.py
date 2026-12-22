@@ -111,6 +111,7 @@ KNOWLEDGE_ASSERTS = {
     "scripts/check_lessons.py::evidence_exists",
     "scripts/confirm_lessons.py::run_evidence",
     "scripts/prove_guards.py::broken_removals",
+    "scripts/prove_guards.py::unexplained",
     "scripts/memory_log.py::record_units",
     "scripts/memory_log.py::release_pass",
     "bootstrap.sh::wappend",

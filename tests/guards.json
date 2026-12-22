@@ -312,7 +312,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_release_gate_loads_the_config_it_pinned"
       ],
-      "why": "an A-B-A swap of .substrate/config around the load runs the gate on values it never pinned"
+      "why": "an A-B-A swap of .substrate/config around the load runs the gate on values it never pinned",
+      "raises": [
+        "ValueError"
+      ]
     },
     {
       "id": "gate-helper-rehash",
@@ -353,7 +356,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_command_policy_reads_the_profile_like_the_shell_loader"
       ],
-      "why": "the runtime hook boundary reads a different profile than the gate (first-match), downgrading strict-only behaviour"
+      "why": "the runtime hook boundary reads a different profile than the gate (first-match), downgrading strict-only behaviour",
+      "traceback": true
     },
     {
       "id": "doctor-remote-claim-positive",
@@ -565,7 +569,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_history_append_is_recorded_and_an_edit_breaks_verify"
       ],
-      "why": "REDUNDANT pair (either alone suffices): the record lands in whatever repo CLAUDE_PROJECT_DIR names"
+      "why": "REDUNDANT pair (either alone suffices): the record lands in whatever repo CLAUDE_PROJECT_DIR names",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "release-gate-pre-record-config",
@@ -716,7 +723,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_recall_query_never_reaches_fts_grammar_and_builds_no_index"
       ],
-      "why": "raw user text reaches the FTS5 query grammar (column filters, NEAR, syntax errors)"
+      "why": "raw user text reaches the FTS5 query grammar (column filters, NEAR, syntax errors)",
+      "traceback": true
     },
     {
       "id": "recall-guarded-read",
@@ -824,7 +832,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_prove_reports_a_missing_pytest_as_an_environment_error"
       ],
-      "why": "a pytest-less interpreter reads as a failed baseline, sending the operator after a guard that is fine"
+      "why": "a pytest-less interpreter reads as a failed baseline, sending the operator after a guard that is fine",
+      "traceback": true
     },
     {
       "id": "handoff-stripped-lines-dropped",
@@ -1114,7 +1123,10 @@
       "tests": [
         "tests/test_project_status.py::test_inspection_never_runs_or_imports_target_code_and_writes_nothing"
       ],
-      "why": "status inspection imports and runs the target project's own scripts"
+      "why": "status inspection imports and runs the target project's own scripts",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "receipt-reports-harness-changes",
@@ -1155,7 +1167,10 @@
       "tests": [
         "tests/test_project_status.py::test_one_broken_project_never_aborts_or_hides_the_others"
       ],
-      "why": "one malformed project aborts the status report for every other project"
+      "why": "one malformed project aborts the status report for every other project",
+      "raises": [
+        "RuntimeError"
+      ]
     },
     {
       "id": "receipt-state-derived-on-read",
@@ -1562,7 +1577,10 @@
       "tests": [
         "tests/test_task_receipt.py::test_every_record_is_chained_in_the_receipts_own_repository"
       ],
-      "why": "receipt events land in the chain of whichever repository the process started in"
+      "why": "receipt events land in the chain of whichever repository the process started in",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "receipt-chain-read-requires-a-verifying-chain",
@@ -1612,7 +1630,10 @@
       "tests": [
         "tests/test_task_receipt.py::test_a_hostile_chain_is_rejected_without_parsing_all_of_it"
       ],
-      "why": "a JSON line that is not an object crashes the chain walk instead of breaking it"
+      "why": "a JSON line that is not an object crashes the chain walk instead of breaking it",
+      "raises": [
+        "AttributeError"
+      ]
     },
     {
       "id": "at-root-never-half-rebinds",
@@ -1713,7 +1734,10 @@
       "tests": [
         "tests/test_doc_consistency.py::test_dependabot_groups_action_bumps_into_one_pull_request"
       ],
-      "why": "every Python dependency bump opens its own pull request again"
+      "why": "every Python dependency bump opens its own pull request again",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "consumer-dependabot-excludes-scripts",
@@ -1723,7 +1747,10 @@
       "tests": [
         "tests/test_doc_consistency.py::test_consumer_dependabot_never_scans_substrate_scripts"
       ],
-      "why": "consumers' Dependabot proposes bumps to substrate-owned scripts/substrate-requirements.txt"
+      "why": "consumers' Dependabot proposes bumps to substrate-owned scripts/substrate-requirements.txt",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "doctor-warns-when-dependabot-scans-scripts",
@@ -1773,7 +1800,10 @@
       "tests": [
         "tests/test_harness_usage.py::test_override_names_the_rule_it_bypassed"
       ],
-      "why": "an override is the false-positive evidence; without the rule it cannot be attributed"
+      "why": "an override is the false-positive evidence; without the rule it cannot be attributed",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "usage-log-refuses-a-linked-leaf",
@@ -1824,7 +1854,10 @@
         "tests/test_harness_usage.py::test_report_survives_hostile_lines",
         "tests/test_harness_usage.py::test_report_counts_a_line_the_parser_recursed_out_of_as_malformed"
       ],
-      "why": "one forged line of nested brackets crashed the report"
+      "why": "one forged line of nested brackets crashed the report",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "usage-timestamps-are-ascii-digits",
@@ -1946,7 +1979,10 @@
       "tests": [
         "tests/test_task_receipt.py::test_a_group_of_zombies_only_at_a_timeout_is_still_a_timeout"
       ],
-      "why": "on macOS stopping a check whose group holds only zombies raises out of the receipt, and no result is recorded"
+      "why": "on macOS stopping a check whose group holds only zombies raises out of the receipt, and no result is recorded",
+      "raises": [
+        "PermissionError"
+      ]
     },
     {
       "id": "receipt-freezes-the-group-before-killing-it",
@@ -2006,7 +2042,10 @@
       "tests": [
         "tests/test_task_receipt.py::test_a_timeout_whose_leader_was_reaped_for_the_receipt_is_still_a_timeout"
       ],
-      "why": "where SIGCHLD is ignored a timeout raises out of the receipt, and no result is recorded"
+      "why": "where SIGCHLD is ignored a timeout raises out of the receipt, and no result is recorded",
+      "raises": [
+        "ChildProcessError"
+      ]
     },
     {
       "id": "receipt-kill-makes-one-more-pass-after-the-grace-period",
@@ -2353,7 +2392,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_doc_drift_worktree_status_reads_renames_and_every_batch"
       ],
-      "why": "a NUL in one covers entry makes the status call raise and blanks the advisory for every doc"
+      "why": "a NUL in one covers entry makes the status call raise and blanks the advisory for every doc",
+      "raises": [
+        "RuntimeError"
+      ]
     },
     {
       "id": "doc-drift-worktree-advisory-says-not-checked",
@@ -2583,7 +2625,8 @@
       "tests": [
         "tests/test_edit_presence.py::test_garbage_input_is_a_silent_pass"
       ],
-      "why": "input the hook cannot parse makes every edit report a hook failure"
+      "why": "input the hook cannot parse makes every edit report a hook failure",
+      "traceback": true
     },
     {
       "id": "edit-presence-is-wired-after-every-edit-tool",
@@ -2673,7 +2716,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_a_resume_with_no_baseline_records_one"
       ],
-      "why": "a session resumed in a fresh checkout is left with no baseline, so the completion gate has nothing to compare"
+      "why": "a session resumed in a fresh checkout is left with no baseline, so the completion gate has nothing to compare",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "session-start-payload-need-not-be-an-object",
@@ -2683,7 +2729,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_a_new_session_or_an_unnamed_source_records_a_fresh_baseline"
       ],
-      "why": "a hook payload that is a JSON list or string crashes session start"
+      "why": "a hook payload that is a JSON list or string crashes session start",
+      "traceback": true
     },
     {
       "id": "lint-unlinted-write-is-not-a-clean-run",
@@ -2714,7 +2761,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_a_damaged_baseline_does_not_survive_a_resume"
       ],
-      "why": "a baseline holding {} or no head survives every resume, and the completion gate reads it as no baseline and ignores commits"
+      "why": "a baseline holding {} or no head survives every resume, and the completion gate reads it as no baseline and ignores commits",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "session-linked-baseline-is-replaced-on-resume",
@@ -2805,7 +2855,10 @@
         "tests/test_host_sandbox.py::test_the_strict_profile_closes_the_unsandboxed_retry",
         "tests/test_host_sandbox.py::test_a_strict_profile_is_not_satisfied_by_an_open_sandbox"
       ],
-      "why": "a strict install gets a sandbox whose unsandboxed retry is open"
+      "why": "a strict install gets a sandbox whose unsandboxed retry is open",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "instructions-keep-project-section",
@@ -2835,7 +2888,10 @@
       "tests": [
         "tests/test_agent_instructions.py::test_write_keeps_the_file_it_replaced"
       ],
-      "why": "the replaced AGENTS.md is gone after a write"
+      "why": "the replaced AGENTS.md is gone after a write",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "instructions-no-heading-left-alone",
@@ -2855,7 +2911,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_an_install_ships_the_kits_instruction_text_beside_agents_md"
       ],
-      "why": "an install has no copy of the kit's instruction text to compare against"
+      "why": "an install has no copy of the kit's instruction text to compare against",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "doctor-reports-instruction-upkeep",
@@ -2892,7 +2951,7 @@
       "id": "sandbox-proof-unreadable-user-settings",
       "file": "scripts/check_exfil_guard.py",
       "find": "    if user is None:\n        return False\n    blocks.append(user)\n",
-      "replace": "    blocks.append(user or {})\n",
+      "replace": "    if user is None:\n        user = {}\n    blocks.append(user)\n",
       "tests": [
         "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
       ],
@@ -3070,7 +3129,8 @@
       "tests": [
         "tests/test_agent_instructions.py::test_when_every_backup_slot_is_taken_nothing_is_written"
       ],
-      "why": "with every backup slot taken the update crashes or goes ahead with no backup"
+      "why": "with every backup slot taken the update crashes or goes ahead with no backup",
+      "traceback": true
     },
     {
       "id": "host-sandbox-home-path-keeps-the-home-folder",
@@ -3201,7 +3261,8 @@
         "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
         "tests/test_host_sandbox.py::test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback"
       ],
-      "why": "a list or an object where the policy expects a name raises TypeError, which no caller reads as an invalid policy"
+      "why": "a list or an object where the policy expects a name raises TypeError, which no caller reads as an invalid policy",
+      "traceback": true
     },
     {
       "id": "sandbox-detect-env-mode-is-a-string-before-lookup",
@@ -3212,7 +3273,8 @@
         "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
         "tests/test_host_sandbox.py::test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback"
       ],
-      "why": "`env.mode` given as a list raises TypeError where the policy should be refused by name"
+      "why": "`env.mode` given as a list raises TypeError where the policy should be refused by name",
+      "traceback": true
     },
     {
       "id": "sandbox-detect-any-failure-is-a-refusal",
@@ -3222,7 +3284,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_sandbox_detect_turns_any_failure_into_a_refusal"
       ],
-      "why": "a detector that fails for any reason but a bad policy exits 1 with a traceback, which callers that test for 2 read as success"
+      "why": "a detector that fails for any reason but a bad policy exits 1 with a traceback, which callers that test for 2 read as success",
+      "traceback": true
     },
     {
       "id": "sandbox-exec-no-inherit-on-detector-failure",
@@ -3493,7 +3556,11 @@
       "tests": [
         "tests/test_hook_scripts.py::test_the_policy_does_not_raise_on_odd_input"
       ],
-      "why": "a NUL in a wildcard makes the directory listing raise, the hook exits 1, and the command runs unjudged"
+      "why": "a NUL in a wildcard makes the directory listing raise, the hook exits 1, and the command runs unjudged",
+      "raises": [
+        "UnicodeEncodeError",
+        "ValueError"
+      ]
     },
     {
       "id": "policy-recursive-grep-include-must-reach-the-file",
@@ -3563,7 +3630,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_guard_hook_refuses_when_the_policy_itself_fails"
       ],
-      "why": "an exception in the policy leaves the hook with exit 1, which the host does not read as a refusal, so the unjudged command runs"
+      "why": "an exception in the policy leaves the hook with exit 1, which the host does not read as a refusal, so the unjudged command runs",
+      "traceback": true
     },
     {
       "id": "bootstrap-closing-note-runs-the-kits-check",
@@ -4094,7 +4162,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_copilot_denies_when_the_policy_fails_on_a_command"
       ],
-      "why": "a bug in the policy ends the Copilot hook with a traceback and no decision"
+      "why": "a bug in the policy ends the Copilot hook with a traceback and no decision",
+      "traceback": true
     },
     {
       "id": "evals-unmeasured-listed-case-is-not-a-known-miss",
@@ -4134,7 +4203,10 @@
       "tests": [
         "tests/test_host_sandbox.py::test_read_rules_are_read_as_globs_not_as_python_patterns"
       ],
-      "why": "`[a&&b]` and `[!]a]` are read with Python's set syntax, which warns today and will mean something else later"
+      "why": "`[a&&b]` and `[!]a]` are read with Python's set syntax, which warns today and will mean something else later",
+      "raises": [
+        "FutureWarning"
+      ]
     },
     {
       "id": "read-rules-double-star-crosses-a-line-break",
@@ -5625,7 +5697,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_odd_names_in_a_delete_do_not_raise"
       ],
-      "why": "a NUL or a lone surrogate in a delete's path raises in the policy"
+      "why": "a NUL or a lone surrogate in a delete's path raises in the policy",
+      "raises": [
+        "UnicodeEncodeError"
+      ]
     },
     {
       "id": "policy-find-prune-does-not-narrow",
@@ -6068,7 +6143,8 @@
       "tests": [
         "tests/test_vault.py::test_run_refuses_what_can_turn_a_key_into_text"
       ],
-      "why": "`vault run K -- python3 -c ...` turns the key into text past the mask"
+      "why": "`vault run K -- python3 -c ...` turns the key into text past the mask",
+      "traceback": true
     },
     {
       "id": "vault-prompt-text-cleaned",
@@ -6388,7 +6464,10 @@
       "tests": [
         "tests/test_vault.py::test_the_fingerprint_is_keyed_by_this_machine"
       ],
-      "why": "the agent confirms a guessed key against its fingerprint"
+      "why": "the agent confirms a guessed key against its fingerprint",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "vault-masks-encoded-forms",
@@ -6424,7 +6503,7 @@
       "id": "policy-script-echoed-into-a-shell",
       "file": "scripts/command_policy.py",
       "find": "    r\"|(?:echo|printf)[ \\t]+(?:-[A-Za-z]+[ \\t]+)*(?:'([^']*)'|\\\"((?:[^\\\"\\\\]|\\\\.)*)\\\")[ \\t]*\\|[ \\t]*\"\n",
-      "replace": "    r\"|(?!)\"\n",
+      "replace": "    r\"|(?!)(?:echo|printf)[ \\t]+(?:-[A-Za-z]+[ \\t]+)*(?:'([^']*)'|\\\"((?:[^\\\"\\\\]|\\\\.)*)\\\")[ \\t]*\\|[ \\t]*\"\n",
       "tests": [
         "tests/test_hook_scripts.py::test_a_script_a_shell_is_given_is_read_with_the_variables_it_inherits"
       ],
@@ -6548,7 +6627,10 @@
       "tests": [
         "tests/test_vault.py::test_a_window_tool_gets_none_of_the_agents_environment"
       ],
-      "why": "LD_PRELOAD loads the agent's code into the window the key is typed into"
+      "why": "LD_PRELOAD loads the agent's code into the window the key is typed into",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "vault-every-place-shown",
@@ -6598,7 +6680,10 @@
       "tests": [
         "tests/test_vault.py::test_an_index_entry_of_the_wrong_shape_is_ignored"
       ],
-      "why": "an edited index entry of the wrong type crashes every command"
+      "why": "an edited index entry of the wrong type crashes every command",
+      "raises": [
+        "AttributeError"
+      ]
     },
     {
       "id": "settings-store-not-writable-by-file-tools",
@@ -6794,7 +6879,7 @@
       "id": "sandbox-auto-holds-on-unreadable-settings",
       "file": "scripts/host_sandbox.py",
       "find": "        if sb is None:\n            return (f\"{label} cannot be read here",
-      "replace": "        if False:\n            return (f\"{label} cannot be read here",
+      "replace": "        if sb is None:\n            sb = {}\n        if False:\n            return (f\"{label} cannot be read here",
       "tests": [
         "tests/test_host_sandbox.py::test_auto_leaves_the_sandbox_alone_when_a_settings_file_cannot_be_read"
       ],
@@ -6979,7 +7064,8 @@
       "tests": [
         "tests/test_history_evidence_portability.py::test_an_event_payload_nested_too_deep_is_one_more_unreadable_payload"
       ],
-      "why": "a deeply nested event payload ends the check with a traceback"
+      "why": "a deeply nested event payload ends the check with a traceback",
+      "traceback": true
     },
     {
       "id": "history-base-may-be-another-remote",
@@ -7360,7 +7446,10 @@
         "tests/test_vault.py::test_a_value_no_form_carries_is_refused_before_anything_is_saved",
         "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
       ],
-      "why": "a value holding `${NAME}` is saved in single quotes, and python-dotenv hands the program something else"
+      "why": "a value holding `${NAME}` is saved in single quotes, and python-dotenv hands the program something else",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-single-quotes-only-where-every-reader-is-literal",
@@ -7371,7 +7460,10 @@
         "tests/test_vault.py::test_each_form_is_the_one_every_reader_takes_back",
         "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
       ],
-      "why": "a doubled backslash is halved by python-dotenv, and a value ending in a backslash loses it every key of the file"
+      "why": "a doubled backslash is halved by python-dotenv, and a value ending in a backslash loses it every key of the file",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-double-quotes-hold-no-backslash",
@@ -7382,7 +7474,10 @@
         "tests/test_vault.py::test_each_form_is_the_one_every_reader_takes_back",
         "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
       ],
-      "why": "a backslash in double quotes is kept by Node and unescaped by python-dotenv"
+      "why": "a backslash in double quotes is kept by Node and unescaped by python-dotenv",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-a-value-is-checked-before-anything-is-written",
@@ -7402,7 +7497,10 @@
       "tests": [
         "tests/test_vault.py::test_a_value_inside_a_quoted_note_is_not_an_assignment"
       ],
-      "why": "a line inside a quoted value that spans lines is taken for an assignment, and a replace rewrites it"
+      "why": "a line inside a quoted value that spans lines is taken for an assignment, and a replace rewrites it",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-leaves-a-file-with-a-line-no-reader-agrees-on",
@@ -7513,7 +7611,7 @@
       "id": "vault-a-project-is-asked-whether-it-uses-the-shared-key",
       "file": "scripts/vault.py",
       "find": "            if not _uses(oentry, sentry, other):\n",
-      "replace": "            if False and oentry:\n",
+      "replace": "            oentry = oentry or {}\n            if False:\n",
       "tests": [
         "tests/test_vault.py::test_a_project_that_forgot_a_shared_key_keeps_the_one_it_saved_after",
         "tests/test_vault.py::test_a_shared_replace_names_every_project_it_writes_to"
@@ -7670,7 +7768,10 @@
       "tests": [
         "tests/test_vault.py::test_an_index_with_values_of_the_wrong_type_still_lists"
       ],
-      "why": "a number planted in an index list makes `list` fail"
+      "why": "a number planted in an index list makes `list` fail",
+      "raises": [
+        "TypeError"
+      ]
     },
     {
       "id": "vault-list-answers-for-a-file-it-cannot-read",
@@ -7747,7 +7848,10 @@
         "tests/test_vault.py::test_a_value_no_form_carries_is_refused_before_anything_is_saved",
         "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
       ],
-      "why": "a value ending in a byte-order mark is saved unquoted, and the dotenv package strips the mark"
+      "why": "a value ending in a byte-order mark is saved unquoted, and the dotenv package strips the mark",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-writes-no-control-character",
@@ -7818,7 +7922,10 @@
       "tests": [
         "tests/test_vault.py::test_who_is_behind_is_on_record_before_the_store_holds_the_new_value"
       ],
-      "why": "a failure between the store's value and its record leaves the store ahead of every project, unrecorded"
+      "why": "a failure between the store's value and its record leaves the store ahead of every project, unrecorded",
+      "raises": [
+        "TypeError"
+      ]
     },
     {
       "id": "vault-a-failed-store-write-takes-the-record-back",
@@ -8119,7 +8226,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_the_digest_says_when_its_newest_release_entry_is_not_this_version"
       ],
-      "why": "one bus line with thousands of digits where a version goes crashes the digest every agent reads first"
+      "why": "one bus line with thousands of digits where a version goes crashes the digest every agent reads first",
+      "raises": [
+        "ValueError"
+      ]
     },
     {
       "id": "evals-a-backend-with-local-ports-open-is-judged-on-the-outbound-probe",
@@ -8229,7 +8339,10 @@
       "tests": [
         "tests/test_task_brief.py::test_command_word_filter_still_applies_outside_document_sections"
       ],
-      "why": "a kind that is not a string is not looked up and does not crash the report"
+      "why": "a kind that is not a string is not looked up and does not crash the report",
+      "raises": [
+        "TypeError"
+      ]
     },
     {
       "id": "brief-section-uses-the-prose-filter",
@@ -8281,7 +8394,10 @@
       "tests": [
         "tests/test_task_brief.py::test_active_claim_is_shown_before_the_passages"
       ],
-      "why": "an active claim is shown before any passage"
+      "why": "an active claim is shown before any passage",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "brief-expired-claim-is-not-active",
@@ -8322,7 +8438,11 @@
         "tests/test_task_brief.py::test_oversize_section_is_cut_at_a_word_and_says_so",
         "tests/test_task_brief.py::test_cut_lands_on_a_word_within_the_limit"
       ],
-      "why": "a section larger than its share is shown in part, not omitted"
+      "why": "a section larger than its share is shown in part, not omitted",
+      "raises": [
+        "StopIteration",
+        "TypeError"
+      ]
     },
     {
       "id": "brief-cut-is-marked",
@@ -8363,7 +8483,10 @@
         "tests/test_task_brief.py::test_not_shown_line_keeps_source_and_uncertainty",
         "tests/test_task_brief.py::test_passage_the_task_matched_comes_before_standing_items"
       ],
-      "why": "what is not shown is counted by kind with where to read it"
+      "why": "what is not shown is counted by kind with where to read it",
+      "raises": [
+        "StopIteration"
+      ]
     },
     {
       "id": "brief-not-shown-line-yields-to-identity",
@@ -8384,7 +8507,10 @@
         "tests/test_task_brief.py::test_passage_the_task_matched_comes_before_standing_items",
         "tests/test_task_brief.py::test_not_shown_line_keeps_source_and_uncertainty"
       ],
-      "why": "each omitted item is counted under its kind"
+      "why": "each omitted item is counted under its kind",
+      "raises": [
+        "StopIteration"
+      ]
     },
     {
       "id": "brief-finding-count-keeps-its-uncertainty",
@@ -8576,7 +8702,10 @@
       "tests": [
         "tests/test_task_brief.py::test_json_nested_past_the_reader_is_a_diagnostic_not_a_crash"
       ],
-      "why": "a coverage map nested past the JSON reader is a diagnostic, not a traceback"
+      "why": "a coverage map nested past the JSON reader is a diagnostic, not a traceback",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "lessons-nested-too-deep",
@@ -8586,7 +8715,10 @@
       "tests": [
         "tests/test_task_brief.py::test_json_nested_past_the_reader_is_a_diagnostic_not_a_crash"
       ],
-      "why": "a lesson line nested past the JSON reader is reported and the others still load"
+      "why": "a lesson line nested past the JSON reader is reported and the others still load",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "brief-manifest-covers-is-a-list",
@@ -8717,7 +8849,10 @@
       "tests": [
         "tests/test_vault.py::test_an_index_nested_past_the_json_reader_is_refused_in_words"
       ],
-      "why": "a vault index nested past the JSON reader is refused in words, not a traceback"
+      "why": "a vault index nested past the JSON reader is refused in words, not a traceback",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "sandbox-settings-nested-too-deep",
@@ -8737,7 +8872,10 @@
       "tests": [
         "tests/test_task_brief.py::test_lesson_record_units_survive_json_nested_past_the_reader"
       ],
-      "why": "a lesson line nested past the JSON reader is one unit of the record, not a crash"
+      "why": "a lesson line nested past the JSON reader is one unit of the record, not a crash",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "brief-closing-tags-found-in-bounded-time",
@@ -8820,7 +8958,8 @@
       "tests": [
         "tests/test_host_sandbox.py::test_settings_nested_past_the_json_reader_are_refused_without_a_traceback"
       ],
-      "why": "settings that parse and nest past the merge are refused without a traceback"
+      "why": "settings that parse and nest past the merge are refused without a traceback",
+      "traceback": true
     },
     {
       "id": "lessons-validator-nested-too-deep",
@@ -8830,7 +8969,10 @@
       "tests": [
         "tests/test_task_brief.py::test_lesson_record_units_survive_json_nested_past_the_reader"
       ],
-      "why": "the lessons validator reports a line nested past the JSON reader as a finding"
+      "why": "the lessons validator reports a line nested past the JSON reader as a finding",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "brief-line-check-reads-single-spaces",
@@ -8850,7 +8992,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_coverage_floors_refuse_a_report_they_cannot_read"
       ],
-      "why": "a coverage report nested past the JSON reader is refused in words"
+      "why": "a coverage report nested past the JSON reader is refused in words",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "coverage-report-bad-json",
@@ -8860,7 +9005,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_coverage_floors_refuse_a_report_they_cannot_read"
       ],
-      "why": "a coverage report that is not JSON is refused in words, where it raised"
+      "why": "a coverage report that is not JSON is refused in words, where it raised",
+      "raises": [
+        "JSONDecodeError"
+      ]
     },
     {
       "id": "coverage-report-is-an-object",
@@ -8880,7 +9028,11 @@
       "tests": [
         "tests/test_hook_scripts.py::test_bandit_baseline_refuses_a_report_it_cannot_read"
       ],
-      "why": "a bandit report nested past the JSON reader, or not an object, is refused in words"
+      "why": "a bandit report nested past the JSON reader, or not an object, is refused in words",
+      "raises": [
+        "RecursionError",
+        "ValueError"
+      ]
     },
     {
       "id": "registry-answer-nested-too-deep",
@@ -8890,7 +9042,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_dep_cooldown_skips_an_answer_nested_past_the_reader"
       ],
-      "why": "a registry answer nested past the JSON reader is skipped as unknown, not a traceback"
+      "why": "a registry answer nested past the JSON reader is skipped as unknown, not a traceback",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "api-answer-nested-too-deep",
@@ -8900,7 +9055,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_governance_check_says_it_could_not_read_the_answer"
       ],
-      "why": "an API answer nested past the JSON reader is a value error in the reader itself"
+      "why": "an API answer nested past the JSON reader is a value error in the reader itself",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "guard-registry-nested-too-deep",
@@ -8910,7 +9068,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_guard_registry_nested_past_the_reader_is_refused_in_words"
       ],
-      "why": "a guard registry nested past the JSON reader is refused in words"
+      "why": "a guard registry nested past the JSON reader is refused in words",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "json-read-search-sees-an-unhandled-read",
@@ -8930,7 +9091,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_harness_scanner_says_it_cannot_load_its_patterns"
       ],
-      "why": "a pattern file nested past the JSON reader ends the scanner in one line"
+      "why": "a pattern file nested past the JSON reader ends the scanner in one line",
+      "traceback": true
     },
     {
       "id": "scanner-patterns-unusable",
@@ -8940,7 +9102,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_harness_scanner_says_it_cannot_load_its_patterns"
       ],
-      "why": "a pattern file that is not JSON, not an object or holds a bad pattern ends the scanner in one line"
+      "why": "a pattern file that is not JSON, not an object or holds a bad pattern ends the scanner in one line",
+      "traceback": true
     },
     {
       "id": "eval-task-that-raises-is-a-failed-task",
@@ -8950,7 +9113,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_an_eval_task_that_raises_is_a_failed_task_not_a_traceback"
       ],
-      "why": "an eval task that raises is recorded as a failed task"
+      "why": "an eval task that raises is recorded as a failed task",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "eval-inproc-task-that-raises-is-a-failed-task",
@@ -8960,7 +9126,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_an_eval_task_that_raises_is_a_failed_task_not_a_traceback"
       ],
-      "why": "an in-process eval task that raises is recorded as a failed task"
+      "why": "an in-process eval task that raises is recorded as a failed task",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "scanner-pattern-too-large-to-compile",
@@ -8970,7 +9139,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_harness_scanner_says_it_cannot_load_its_patterns"
       ],
-      "why": "a pattern with a repeat count too large to compile ends the scanner in one line"
+      "why": "a pattern with a repeat count too large to compile ends the scanner in one line",
+      "traceback": true
     },
     {
       "id": "smoke-run-survives-a-check-that-exits-loading",
@@ -8980,7 +9150,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_smoke_run_goes_on_after_a_check_that_exits_while_loading"
       ],
-      "why": "a check that exits while loading is that check's failure, and the run goes on"
+      "why": "a check that exits while loading is that check's failure, and the run goes on",
+      "raises": [
+        "SystemExit"
+      ]
     },
     {
       "id": "smoke-run-reads-an-exit-message",
@@ -8990,7 +9163,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_smoke_run_goes_on_after_a_check_that_exits_while_loading"
       ],
-      "why": "an exit given text is status 1 with that text, not a crash on converting it"
+      "why": "an exit given text is status 1 with that text, not a crash on converting it",
+      "raises": [
+        "ValueError"
+      ]
     },
     {
       "id": "prove-refuses-a-removal-that-does-not-parse",
@@ -9102,47 +9278,6 @@
         "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
       ],
       "why": "a lesson whose test was skipped on this host is marked confirmed"
-    },
-    {
-      "id": "lessons-confirm-an-unexpected-pass-is-not-a-pass",
-      "file": "scripts/confirm_lessons.py",
-      "find": "        if word == \"PASSED\":\n",
-      "replace": "        if word in (\"PASSED\", \"XPASS\"):\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
-      ],
-      "why": "a lesson whose test is marked to fail is confirmed when the test happens to pass"
-    },
-    {
-      "id": "lessons-confirm-a-teardown-error-does-not-confirm",
-      "file": "scripts/confirm_lessons.py",
-      "find": "        elif word in (\"FAILED\", \"ERROR\"):\n",
-      "replace": "        elif word == \"FAILED\":\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
-      ],
-      "why": "a lesson whose test body passed and whose teardown raised is marked confirmed"
-    },
-    {
-      "id": "lessons-confirm-reads-the-last-summary-block",
-      "file": "scripts/confirm_lessons.py",
-      "find": "    for ln in out[heads[-1].end():].split(\"\\n\")[1:]:\n",
-      "replace": "    for ln in out[heads[0].end():].split(\"\\n\")[1:]:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_reads_only_the_closing_summary",
-        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
-      ],
-      "why": "a failing test that prints a summary heading and a PASSED line confirms a lesson whose own test was skipped"
-    },
-    {
-      "id": "lessons-confirm-a-verdict-is-inside-the-summary",
-      "file": "scripts/confirm_lessons.py",
-      "find": "        if m is None:\n            break\n",
-      "replace": "        if m is None:\n            continue\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_reads_only_the_closing_summary"
-      ],
-      "why": "a line printed after pytest's summary ended is read as a verdict"
     },
     {
       "id": "lessons-confirm-an-eval-record-must-say-ok",
@@ -9317,16 +9452,6 @@
       "why": "evidence is run and the file rewritten from lessons the validator refuses"
     },
     {
-      "id": "lessons-confirm-one-bad-node-does-not-unconfirm-the-rest",
-      "file": "scripts/confirm_lessons.py",
-      "find": "    if rc in (0, 1):\n        return _node_verdicts(nodes, out)\n",
-      "replace": "    if True:\n        return _node_verdicts(nodes, out)\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_runs_a_node_alone_when_the_run_was_not_a_test_result"
-      ],
-      "why": "one test pytest cannot find leaves every other lesson unconfirmed, with the wrong reason"
-    },
-    {
       "id": "lessons-confirm-a-timeout-that-is-not-a-number",
       "file": "scripts/confirm_lessons.py",
       "find": "    except ValueError:\n        return default\n",
@@ -9334,7 +9459,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_lessons_confirm_runs_a_node_alone_when_the_run_was_not_a_test_result"
       ],
-      "why": "a mistyped timeout in the environment ends the command with a traceback"
+      "why": "a mistyped timeout in the environment ends the command with a traceback",
+      "traceback": true
     },
     {
       "id": "lessons-confirm-skip-gates-runs-no-gate",
@@ -9354,7 +9480,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_lessons_confirm_needs_a_version_to_write"
       ],
-      "why": "without a VERSION, confirm runs the evidence and has nothing valid to write"
+      "why": "a missing or malformed VERSION ends the command with a traceback, where one line saying so is owed",
+      "traceback": true
     },
     {
       "id": "lessons-confirm-version-is-ascii-digits",
@@ -9435,6 +9562,430 @@
         "tests/test_hook_scripts.py::test_lessons_confirm_does_not_wait_on_a_child_that_left_the_group"
       ],
       "why": "a process that left the killed group holds the output pipe, and the command waits for it to exit"
+    },
+    {
+      "id": "prove-wants-a-failure-explained",
+      "file": "scripts/prove_guards.py",
+      "find": "                why_not = unexplained(gd, seen)\n",
+      "replace": "                why_not = \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a guard whose removal only broke the code is printed as proven"
+    },
+    {
+      "id": "prove-a-raised-type-must-be-named",
+      "file": "scripts/prove_guards.py",
+      "find": "    odd = sorted({t for rec in failed for t in rec[\"raised\"]}\n                 - ASSERTS - set(gd.get(\"raises\", ())))\n",
+      "replace": "    odd = []\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry",
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a test that raised instead of asserting counts as proof, whatever it raised"
+    },
+    {
+      "id": "prove-a-traceback-must-be-named",
+      "file": "scripts/prove_guards.py",
+      "find": "    if any(rec[\"traceback\"] for rec in failed) and gd.get(\"traceback\") is not True:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry",
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a test that asserts on a script which crashed counts as proof of the guard"
+    },
+    {
+      "id": "prove-no-report-is-not-proof",
+      "file": "scripts/prove_guards.py",
+      "find": "    if seen is None:\n        return \"the run left no report of what its tests raised\"\n",
+      "replace": "    if seen is None:\n        return \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry"
+      ],
+      "why": "a run that left no record of what its tests raised is taken as explained"
+    },
+    {
+      "id": "prove-reads-every-case-of-a-mapped-test",
+      "file": "scripts/prove_guards.py",
+      "find": "    failed = [rec for nodeid, rec in seen.items() if rec[\"failed\"]\n              and (nodeid in mapped or nodeid.split(\"[\", 1)[0] in mapped)]\n",
+      "replace": "    failed = [rec for nodeid, rec in seen.items() if rec[\"failed\"]\n              and nodeid in mapped]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry"
+      ],
+      "why": "a parametrized test's cases are not read, so what they raised is never asked about"
+    },
+    {
+      "id": "prove-an-explanation-names-exceptions",
+      "file": "scripts/prove_guards.py",
+      "find": "                isinstance(t, str) and _EXC_NAME.fullmatch(t) for t in raises) \\\n",
+      "replace": "                isinstance(t, str) for t in raises) \\\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_refuses_an_explanation_it_cannot_read"
+      ],
+      "why": "a `raises` entry that is no exception name is accepted and can never match"
+    },
+    {
+      "id": "prove-an-explanation-traceback-is-a-bool",
+      "file": "scripts/prove_guards.py",
+      "find": "                or (\"traceback\" in gd and not isinstance(gd[\"traceback\"], bool)):\n",
+      "replace": "                or False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_refuses_an_explanation_it_cannot_read"
+      ],
+      "why": "a `traceback` of \"no\" or 1 is read as given, and means what nobody decided"
+    },
+    {
+      "id": "prove-a-failure-pytest-made-is-not-an-assertion",
+      "file": "scripts/prove_guards.py",
+      "find": "    if any(not rec[\"raised\"] for rec in failed):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry",
+        "tests/test_hook_scripts.py::test_prove_does_not_take_a_failure_pytest_made_itself_for_an_assertion"
+      ],
+      "why": "a test marked to fail strictly, which pytest fails when it passes, counts as an assertion"
+    },
+    {
+      "id": "prove-tells-of-an-explanation-nothing-showed",
+      "file": "scripts/prove_guards.py",
+      "find": "                    extra = unshown(gd, seen)\n",
+      "replace": "                    extra = []\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_tells_of_an_explanation_the_tests_did_not_show"
+      ],
+      "why": "an entry keeps naming a failure its tests stopped showing, and nobody is told"
+    },
+    {
+      "id": "report-is-not-read-past-its-size",
+      "file": "scripts/prove_guards.py",
+      "find": "        if os.path.getsize(path) > _REPORT_MAX:\n            return None\n",
+      "replace": "        if False:\n            return None\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_report_that_cannot_be_read_is_no_report"
+      ],
+      "why": "a report file of any size is read whole into memory"
+    },
+    {
+      "id": "reporter-a-marked-test-that-passes-is-not-a-pass",
+      "file": "scripts/prove_guards.py",
+      "find": "        elif report.when == \"call\" and not marked:\n",
+      "replace": "        elif report.when == \"call\":\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed",
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson whose test is marked to fail is confirmed when the test happens to pass"
+    },
+    {
+      "id": "lessons-confirm-a-teardown-error-does-not-confirm",
+      "file": "scripts/prove_guards.py",
+      "find": "        if report.failed:\n            rec[\"failed\"] += 1\n",
+      "replace": "        if report.failed and report.when == \"call\":\n            rec[\"failed\"] += 1\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed",
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson whose test body passed and whose teardown raised is marked confirmed"
+    },
+    {
+      "id": "reporter-starts-where-pytest-would",
+      "file": "scripts/prove_guards.py",
+      "find": "sys.path[0] = os.getcwd()\n",
+      "replace": "sys.path[0] = sys.path[0]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed"
+      ],
+      "why": "the empty path entry of `python -c` makes imports follow a test's chdir"
+    },
+    {
+      "id": "reporter-keeps-its-file-out-of-the-arguments",
+      "file": "scripts/prove_guards.py",
+      "find": "out = sys.argv.pop(1)\n",
+      "replace": "out = sys.argv[1]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed"
+      ],
+      "why": "the report file is passed to pytest as a test to run, and shown to every test"
+    },
+    {
+      "id": "reporter-sees-a-traceback-in-captured-output",
+      "file": "scripts/prove_guards.py",
+      "find": "            if MARK in report.capstdout + report.capstderr:\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed",
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a script that crashed, with its traceback only in the captured output, is not seen"
+    },
+    {
+      "id": "reporter-sees-a-traceback-in-the-message",
+      "file": "scripts/prove_guards.py",
+      "find": "        if MARK in str(call.excinfo.value):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed",
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a script that crashed, with its traceback in the assertion's message, is not seen"
+    },
+    {
+      "id": "report-counts-are-counts",
+      "file": "scripts/prove_guards.py",
+      "find": "        if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0\n",
+      "replace": "        if not all(isinstance(v, int)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_report_that_cannot_be_read_is_no_report"
+      ],
+      "why": "a report whose count is true or negative is read as a count"
+    },
+    {
+      "id": "report-raised-is-a-list-of-names",
+      "file": "scripts/prove_guards.py",
+      "find": "                or not isinstance(raised, list) or not all(isinstance(t, str) for t in raised):\n",
+      "replace": "                or False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_report_that_cannot_be_read_is_no_report"
+      ],
+      "why": "a report whose raised types are not a list of names reaches the set arithmetic"
+    },
+    {
+      "id": "report-nested-too-deep",
+      "file": "scripts/prove_guards.py",
+      "find": "    except (OSError, ValueError, RecursionError):\n        return None\n    nodes = data.get(\"nodes\")",
+      "replace": "    except (OSError, ValueError):\n        return None\n    nodes = data.get(\"nodes\")",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_report_that_cannot_be_read_is_no_report"
+      ],
+      "why": "a report nested past the JSON reader ends the prover with a traceback",
+      "raises": [
+        "RecursionError"
+      ]
+    },
+    {
+      "id": "lessons-confirm-one-process-per-test-file",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    for group in _by_file(nodes):\n",
+      "replace": "    for group in [nodes]:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_a_test_cannot_report_on_a_test_in_another_file"
+      ],
+      "why": "a test that reaches the reporter writes a pass for a skipped test in another file"
+    },
+    {
+      "id": "lessons-confirm-no-report-confirms-nothing",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        if rc in (0, 1) and seen is not None:\n            verdicts.update(_node_verdicts(group, seen))\n",
+      "replace": "        if rc in (0, 1):\n            verdicts.update(_node_verdicts(group, seen or {}))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_a_run_that_leaves_no_report_confirms_nothing"
+      ],
+      "why": "a test that ends the process leaves the other tests of its file unjudged and unconfirmed"
+    },
+    {
+      "id": "lessons-confirm-says-when-a-run-left-no-report",
+      "file": "scripts/confirm_lessons.py",
+      "find": "            elif rc in (0, 1):\n",
+      "replace": "            elif False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_a_run_that_leaves_no_report_confirms_nothing"
+      ],
+      "why": "a run that ended with exit 0 and no report is described as a pytest error"
+    },
+    {
+      "id": "lessons-confirm-one-bad-node-does-not-unconfirm-the-rest",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        for node in group:\n            rc, seen, last = _pytest(root, [node])\n",
+      "replace": "        for node in group:\n            last = _last\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_a_node_alone_when_the_run_was_not_a_test_result"
+      ],
+      "why": "one test pytest cannot find leaves every other lesson of its file unconfirmed"
+    },
+    {
+      "id": "manage-manifest-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  manifest) run_py_system scripts/update_manifest.py --fix ;;\n",
+      "replace": "  manifest) run_py scripts/update_manifest.py --fix ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh manifest` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-manifest-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  manifest) run_py_system scripts/update_manifest.py --fix ;;\n",
+      "replace": "  manifest) run_py scripts/update_manifest.py --fix ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh manifest` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-handoff-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  handoff) run_py_system scripts/session_handoff.py capture ;;\n",
+      "replace": "  handoff) run_py scripts/session_handoff.py capture ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh handoff` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-handoff-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  handoff) run_py_system scripts/session_handoff.py capture ;;\n",
+      "replace": "  handoff) run_py scripts/session_handoff.py capture ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh handoff` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-memory-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  memory) run_py_system scripts/memory_log.py \"$@\" ;;\n",
+      "replace": "  memory) run_py scripts/memory_log.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh memory` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-memory-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  memory) run_py_system scripts/memory_log.py \"$@\" ;;\n",
+      "replace": "  memory) run_py scripts/memory_log.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv",
+        "tests/test_hook_scripts.py::test_a_command_that_only_reads_leaves_a_project_without_a_venv_as_it_was"
+      ],
+      "why": "`./manage.sh memory` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-reject-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  reject) run_py_system scripts/append_rejected.py \"$@\" ;;\n",
+      "replace": "  reject) run_py scripts/append_rejected.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh reject` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-reject-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  reject) run_py_system scripts/append_rejected.py \"$@\" ;;\n",
+      "replace": "  reject) run_py scripts/append_rejected.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh reject` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-lessons-report-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "    else run_py_system scripts/check_lessons.py \"$@\"; fi ;;\n",
+      "replace": "    else run_py scripts/check_lessons.py \"$@\"; fi ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh lessons` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-lessons-report-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "    else run_py_system scripts/check_lessons.py \"$@\"; fi ;;\n",
+      "replace": "    else run_py scripts/check_lessons.py \"$@\"; fi ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv",
+        "tests/test_hook_scripts.py::test_a_command_that_only_reads_leaves_a_project_without_a_venv_as_it_was"
+      ],
+      "why": "`./manage.sh lessons` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-recall-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  recall) run_py_system scripts/recall.py \"$@\" ;;\n",
+      "replace": "  recall) run_py scripts/recall.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh recall` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-recall-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  recall) run_py_system scripts/recall.py \"$@\" ;;\n",
+      "replace": "  recall) run_py scripts/recall.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv",
+        "tests/test_hook_scripts.py::test_a_command_that_only_reads_leaves_a_project_without_a_venv_as_it_was"
+      ],
+      "why": "`./manage.sh recall` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-sync-pins-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  sync-pins) run_py_system scripts/sync_action_pins.py \"$@\" ;;\n",
+      "replace": "  sync-pins) run_py scripts/sync_action_pins.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh sync-pins` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-sync-pins-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  sync-pins) run_py_system scripts/sync_action_pins.py \"$@\" ;;\n",
+      "replace": "  sync-pins) run_py scripts/sync_action_pins.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh sync-pins` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-bus-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  bus) run_py_system scripts/bus_claims.py \"$@\" ;;\n",
+      "replace": "  bus) run_py scripts/bus_claims.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh bus` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-bus-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  bus) run_py_system scripts/bus_claims.py \"$@\" ;;\n",
+      "replace": "  bus) run_py scripts/bus_claims.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv",
+        "tests/test_hook_scripts.py::test_a_command_that_only_reads_leaves_a_project_without_a_venv_as_it_was"
+      ],
+      "why": "`./manage.sh bus` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-new-validator-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  new-validator) run_py_system scripts/new_validator.py \"$@\" ;;\n",
+      "replace": "  new-validator) run_py scripts/new_validator.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh new-validator` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-new-validator-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  new-validator) run_py_system scripts/new_validator.py \"$@\" ;;\n",
+      "replace": "  new-validator) run_py scripts/new_validator.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh new-validator` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
     }
   ]
 }

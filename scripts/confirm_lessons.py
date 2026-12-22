@@ -35,9 +35,21 @@ A reference of any other shape is refused, a gate that is not a validator by
 name is refused (a hook exits 0 on no input and would confirm anything), and
 nothing is given an argument taken from the lessons file. The tests run the way
 `./manage.sh check` runs them, in this tree and with the caller's environment,
-so a test is as trusted here as it is there. Its verdict is read from pytest's
-own closing summary on stdout; a test written to print such a summary itself
-can forge its verdict, as it can also simply pass.
+so a test is as trusted here as it is there.
+
+Where a test's verdict comes from. Each test file is run in a process of its
+own, and what each test did is taken from pytest's own report objects, written
+to a file outside the repository (`prove_guards._REPORTER`). Nothing a test
+prints is read: a test that printed a closing summary of its own, at exit, was
+once read as passed. Only the tests that were asked for are read from a run, so
+a test cannot report on a test in another file. What is left is what cannot be
+taken away. The code in a test file runs in the process that reports on that
+file, so a file written to reach into the reporter can change the verdict of
+its own tests, which its author could also do by editing them. And the
+separate processes stop a test from reporting on other files within one run,
+not from leaving something behind: a file in the tree, or a process of its
+own that outlives it, as any test can under `./manage.sh check`. The tests
+are as trusted here as they are there.
 
 Each child runs in its own process group with no terminal to read, and the
 group is killed on a timeout. A run started by a piece of this run's own
@@ -59,12 +71,13 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _doc_common import repo_root, safe_atomic_write, safe_read_bytes, safe_read_text  # noqa: E402
 from check_lessons import _VERSION, LESSONS, _vtuple, check  # noqa: E402
-from prove_guards import _path_with_tree_tools  # noqa: E402
+from prove_guards import _path_with_tree_tools, pytest_command, read_report  # noqa: E402
 
 _EVALS = "scripts/run_substrate_evals.py"
 _RUNNING = "SUBSTRATE_LESSONS_CONFIRMING"
@@ -75,8 +88,6 @@ _REFUSED = "not a reference this command will run"
 _TEST_REF = re.compile(r"tests/[A-Za-z0-9_][A-Za-z0-9_/]*\.py::[A-Za-z_][A-Za-z0-9_]*")
 _EVAL_REF = re.compile(r"evals::(t_[A-Za-z0-9_]+)")
 _GATE_REF = re.compile(r"gate::(scripts/(?:check_[A-Za-z0-9_]+|prove_guards)\.py)")
-_SUMMARY_HEAD = re.compile(r"^=+ short test summary info =+$", re.MULTILINE)
-_SUMMARY_LINE = re.compile(r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS) (\S*)")
 _CONFIRMED_FIELD = re.compile(r'("last_confirmed":\s*")[^"\\]*(")')
 
 
@@ -148,42 +159,27 @@ def _last_line(text: str, limit: int = 160) -> str:
     return lines[-1][:limit] if lines else "no output"
 
 
-def _pytest(root: Path, nodes: list[str]) -> tuple[int, str, str]:
-    return _run([sys.executable, "-m", "pytest", "-q", "-rfEsXp", "-p", "no:randomly",
-                 "-p", "no:cacheprovider", *nodes], root, _TIMEOUT)
+def _pytest(root: Path, nodes: list[str]) -> tuple[int, dict[str, dict] | None, str]:
+    """pytest on `nodes`: its exit code, what each test did (None when the run
+    left no report), and the last line it printed, for a message."""
+    with tempfile.TemporaryDirectory(prefix="substrate-seen.") as td:
+        seen_file = os.path.join(td, "seen.json")
+        rc, out, err = _run(pytest_command(seen_file, ["-q", "-p", "no:randomly", "-p",
+                                                       "no:cacheprovider", *nodes]),
+                            root, _TIMEOUT)
+        return rc, read_report(seen_file), _last_line(out or err)
 
 
-def _summary(out: str) -> list[tuple[str, str]]:
-    """(word, node) for each line of pytest's closing summary on stdout.
-
-    Only that block is read: the lines after the LAST summary heading, up to
-    the first line that is not a summary line. Anything a test printed while it
-    ran sits above the heading, in its own section of the report, and a line
-    there that looks like a verdict is not one."""
-    heads = list(_SUMMARY_HEAD.finditer(out))
-    if not heads:
-        return []
-    rows = []
-    for ln in out[heads[-1].end():].split("\n")[1:]:
-        m = _SUMMARY_LINE.match(ln)
-        if m is None:
-            break
-        rows.append((m.group(1), m.group(2)))
-    return rows
-
-
-def _node_verdicts(nodes: list[str], out: str) -> dict[str, tuple[bool, str]]:
-    """Each node's verdict from the closing summary of a `-rfEsXp` run. A
-    parametrized test prints one line per case, all under the node's name. An
-    unexpected pass of a test marked to fail is not a pass of the evidence."""
+def _node_verdicts(nodes: list[str], seen: dict[str, dict]) -> dict[str, tuple[bool, str]]:
+    """Each requested node's verdict from what pytest reported. A parametrized
+    test reports once per case, all under the node's name. Only `nodes` are
+    read: what a run says about any other test is not asked for."""
     passed: dict[str, int] = {}
     failed: dict[str, int] = {}
-    for word, node in _summary(out):
-        base = node.split("[", 1)[0]
-        if word == "PASSED":
-            passed[base] = passed.get(base, 0) + 1
-        elif word in ("FAILED", "ERROR"):
-            failed[base] = failed.get(base, 0) + 1
+    for nodeid, rec in seen.items():
+        base = nodeid.split("[", 1)[0]
+        passed[base] = passed.get(base, 0) + rec["passed"]
+        failed[base] = failed.get(base, 0) + rec["failed"]
     verdicts = {}
     for node in nodes:
         if failed.get(node):
@@ -195,18 +191,34 @@ def _node_verdicts(nodes: list[str], out: str) -> dict[str, tuple[bool, str]]:
     return verdicts
 
 
-def run_tests(root: Path, nodes: list[str]) -> dict[str, tuple[bool, str]]:
-    rc, out, err = _pytest(root, nodes)
-    if rc in (0, 1):
-        return _node_verdicts(nodes, out)
-    # Anything else (a node pytest cannot find, a collection error, a timeout)
-    # is about the run, not about each test: one bad node must not unconfirm
-    # the rest, so each is run alone and judged on its own run.
-    verdicts = {}
+def _by_file(nodes: list[str]) -> list[list[str]]:
+    """The nodes grouped by test file, one group per pytest process."""
+    groups: dict[str, list[str]] = {}
     for node in nodes:
-        rc, out, err = _pytest(root, [node])
-        verdicts[node] = (_node_verdicts([node], out)[node] if rc in (0, 1) else
-                          (False, f"pytest exit {rc}, not a test result: {_last_line(out or err)}"))
+        groups.setdefault(node.split("::", 1)[0], []).append(node)
+    return list(groups.values())
+
+
+def run_tests(root: Path, nodes: list[str]) -> dict[str, tuple[bool, str]]:
+    verdicts: dict[str, tuple[bool, str]] = {}
+    for group in _by_file(nodes):
+        rc, seen, _last = _pytest(root, group)
+        if rc in (0, 1) and seen is not None:
+            verdicts.update(_node_verdicts(group, seen))
+            continue
+        # Anything else (a node pytest cannot find, a collection error, a
+        # timeout, a run that left no report) is about the run, not about each
+        # test: one bad node must not unconfirm the rest of its file, so each
+        # is run alone and judged on its own run.
+        for node in group:
+            rc, seen, last = _pytest(root, [node])
+            if rc in (0, 1) and seen is not None:
+                verdicts[node] = _node_verdicts([node], seen)[node]
+            elif rc in (0, 1):
+                verdicts[node] = (False, f"the run left no report of what the test did "
+                                         f"(exit {rc})")
+            else:
+                verdicts[node] = (False, f"pytest exit {rc}, not a test result: {last}")
     return verdicts
 
 

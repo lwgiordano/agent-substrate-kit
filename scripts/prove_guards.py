@@ -19,6 +19,11 @@ neutralized form (`replace`), and the pytest node ids that must catch it:
      "find": "...", "replace": "...", "tests": ["tests/x.py::test_y"],
      "why": "one line: what an attacker gets if this guard goes"}
 
+An entry may also say how its tests fail when that is not on an assertion:
+`"raises": ["KeyError"]` names what a mapped test raises with the guard gone,
+and `"traceback": true` says the failure shows a traceback from the code under
+test. See step 5.
+
 A REDUNDANT guard — two checks that each block the attack alone — cannot be
 pinned by reverting one (carry-forward 22), so an entry may give `edits`, a list
 of {file, find, replace} reverted together, and must say so in `why`.
@@ -40,17 +45,30 @@ interrupted run must not leave a guard neutralized in place):
      test. rc 2/3/4/5 (collection error, internal error, usage, nothing
      collected) is NOT proof: a nonzero exit is not evidence of the failure you
      meant, and a typo'd node id is the most common way to get one.
-  5. A guard whose mapped tests were all SKIPPED here is reported as NOT RUN,
+  5. The failure must be one the registry expects (v3.15.9). Every mapped test
+     that fails must fail on an assertion (`AssertionError`, or pytest's
+     `Failed`), or raise an exception the entry names in `raises`; and a
+     failure that shows a Python traceback from the code under test needs
+     `"traceback": true`. Anything else is UNEXPLAINED and fails the run: the
+     test failed, and nobody has said that this is what the guard's absence
+     looks like. Three guards had been proven by a crash the removal itself
+     caused: a regex left with two capture groups fewer, and a None that the
+     removed line used to stop. What each test raised comes from pytest's own
+     report objects, written to a file by `_REPORTER`; no output is parsed
+     for it.
+  6. A guard whose mapped tests were all SKIPPED here is reported as NOT RUN,
      with each skip reason: a skipped test exits 0 with the guard and without
      it, so it is neither proof nor a survival. It still fails the run.
 
-What step 2 does not show: a removal can leave a file that parses and still
-fails for a reason of its own, such as a name that is no longer bound when the
-code runs. The parse check closes the commonest wrong reason, not every one.
+What steps 2 and 5 do not show: a declared exception is matched by its type,
+so an accident of the removal that raises the same type as the expected
+failure passes. Reading the failure when the entry is written is still the
+author's job; the registry now records what was read.
 
-Exit codes: 0 every guard proven | 1 a guard survived its removal, none of its
-tests ran on this host, a snippet is stale/ambiguous, a removal leaves a file
-that does not parse, or the baseline failed | 2 usage / environment error.
+Exit codes: 0 every guard proven | 1 a guard survived its removal, its tests
+failed for a reason the registry does not expect, none of its tests ran on
+this host, a snippet is stale/ambiguous, a removal leaves a file that does not
+parse, or the baseline failed | 2 usage / environment error.
 """
 from __future__ import annotations
 
@@ -71,6 +89,135 @@ from _doc_common import repo_root, safe_read_bytes, safe_read_text  # noqa: E402
 REGISTRY = "tests/guards.json"
 _TIMEOUT = int(os.environ.get("SUBSTRATE_PROVE_TIMEOUT", "600"))
 _REQUIRED = ("id", "tests", "why")
+_EXC_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# How a test fails when it checks something: an assert, or pytest.fail / a
+# pytest.raises that did not raise.
+ASSERTS = frozenset({"AssertionError", "Failed"})
+_REPORT_MAX = 64 << 20
+
+# Runs pytest and writes what each test did to the file named first, from
+# pytest's own report objects. Run with `python -c`, it starts as
+# `python -m pytest` does (the current directory first on the path), and the
+# file's name is taken out of the arguments before any test code is imported.
+# Nothing a test prints is in the file. Used here and by confirm_lessons.
+_REPORTER = r"""
+import json, os, sys
+sys.path[0] = os.getcwd()
+out = sys.argv.pop(1)
+import pytest
+MARK = "Traceback (most recent call last)"
+
+
+class Seen:
+    def __init__(self):
+        self.nodes = {}
+
+    def rec(self, nodeid):
+        return self.nodes.setdefault(nodeid, {"passed": 0, "failed": 0, "skipped": 0,
+                                              "raised": [], "traceback": False})
+
+    def pytest_runtest_logreport(self, report):
+        rec = self.rec(report.nodeid)
+        marked = hasattr(report, "wasxfail")
+        if report.failed:
+            rec["failed"] += 1
+            if MARK in report.capstdout + report.capstderr:
+                rec["traceback"] = True
+        elif report.skipped:
+            rec["skipped"] += 0 if marked else 1
+        elif report.when == "call" and not marked:
+            rec["passed"] += 1
+
+    def pytest_exception_interact(self, node, call, report):
+        nodeid = getattr(node, "nodeid", "")
+        if call.excinfo is None or not nodeid:
+            return
+        rec = self.rec(nodeid)
+        if call.excinfo.typename not in rec["raised"]:
+            rec["raised"].append(call.excinfo.typename)
+        if MARK in str(call.excinfo.value):
+            rec["traceback"] = True
+
+
+seen = Seen()
+code = int(pytest.main(sys.argv[1:], plugins=[seen]))
+with open(out + ".part", "w", encoding="utf-8") as fh:
+    json.dump({"exit": code, "nodes": seen.nodes}, fh)
+os.replace(out + ".part", out)
+sys.exit(code)
+"""
+
+
+def pytest_command(report_file: str, args: list[str]) -> list[str]:
+    """pytest on `args`, leaving what each test did in `report_file`."""
+    return [sys.executable, "-c", _REPORTER, report_file, *args]
+
+
+def read_report(path) -> dict[str, dict] | None:
+    """Test id -> what it did (`passed`, `failed`, `skipped` counts, `raised`
+    type names, `traceback`), or None when the run left no report to read."""
+    try:
+        if os.path.getsize(path) > _REPORT_MAX:
+            return None
+        data = json.loads(Path(path).read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return None
+    nodes = data.get("nodes") if isinstance(data, dict) else None
+    if not isinstance(nodes, dict):
+        return None
+    seen: dict[str, dict] = {}
+    for nodeid, rec in nodes.items():
+        if not isinstance(rec, dict):
+            return None
+        counts = {k: rec.get(k) for k in ("passed", "failed", "skipped")}
+        raised = rec.get("raised")
+        if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                   for v in counts.values()) \
+                or not isinstance(raised, list) or not all(isinstance(t, str) for t in raised):
+            return None
+        seen[str(nodeid)] = {**counts, "raised": raised, "traceback": rec.get("traceback") is True}
+    return seen
+
+
+def unexplained(gd: dict, seen: dict[str, dict] | None) -> str:
+    """Why a guard's failed tests are not yet proof of it, or "" when they are.
+
+    Every mapped test that failed must have failed on an assertion or raised a
+    type the entry names; a traceback from the code under test must be named
+    too. A test that fails some other way has not shown that the guard matters:
+    it may only show that the removal broke the code."""
+    if seen is None:
+        return "the run left no report of what its tests raised"
+    mapped = set(gd["tests"])
+    failed = [rec for nodeid, rec in seen.items() if rec["failed"]
+              and (nodeid in mapped or nodeid.split("[", 1)[0] in mapped)]
+    if not failed:
+        return "no test mapped to it is among the tests that failed"
+    odd = sorted({t for rec in failed for t in rec["raised"]}
+                 - ASSERTS - set(gd.get("raises", ())))
+    said = []
+    if any(not rec["raised"] for rec in failed):
+        # pytest failed it itself: a strict xfail that passed, an outcome a plugin set
+        said.append("failed without raising anything")
+    if odd:
+        said.append("raised " + ", ".join(odd))
+    if any(rec["traceback"] for rec in failed) and gd.get("traceback") is not True:
+        said.append("showed a traceback from the code under test")
+    return " and ".join(said)
+
+
+def unshown(gd: dict, seen: dict[str, dict] | None) -> list[str]:
+    """What a proven guard's entry names and its failed tests did not show
+    here. Not a failure: a test may raise one thing on one host and another
+    elsewhere. It is printed, so an explanation nobody needs any more is seen."""
+    mapped = set(gd["tests"])
+    failed = [rec for nodeid, rec in (seen or {}).items() if rec["failed"]
+              and (nodeid in mapped or nodeid.split("[", 1)[0] in mapped)]
+    raised = {t for rec in failed for t in rec["raised"]}
+    extra = sorted(set(gd.get("raises", ())) - raised)
+    if gd.get("traceback") is True and not any(rec["traceback"] for rec in failed):
+        extra.append("a traceback")
+    return extra
 
 
 def _edits(gd: dict) -> list[dict] | None:
@@ -112,6 +259,13 @@ def load_registry(root: Path, rel: str) -> tuple[list[dict] | None, str]:
         if not isinstance(gd["tests"], list) or not gd["tests"] or \
                 not all(isinstance(t, str) and "::" in t for t in gd["tests"]):
             return None, f"{rel}: guard {gd['id']!r} needs pytest node ids (file::test)"
+        raises = gd.get("raises", [])
+        if not isinstance(raises, list) or not all(
+                isinstance(t, str) and _EXC_NAME.fullmatch(t) for t in raises) \
+                or ("raises" in gd and not raises) \
+                or ("traceback" in gd and not isinstance(gd["traceback"], bool)):
+            return None, (f"{rel}: guard {gd['id']!r}: `raises` is a list of exception "
+                          "names and `traceback` is true or false")
         if gd["id"] in seen:
             return None, f"{rel}: duplicate guard id {gd['id']!r}"
         seen.add(gd["id"])
@@ -253,6 +407,14 @@ def _path_with_tree_tools(root: Path, path: str) -> str:
 
 def run_tests(copy: Path, nodes: list[str], root: Path | None = None,
               report: str = "fE") -> tuple[int, str]:
+    rc, out, _seen = run_tests_seen(copy, nodes, root, report)
+    return rc, out
+
+
+def run_tests_seen(copy: Path, nodes: list[str], root: Path | None = None,
+                   report: str = "fE") -> tuple[int, str, dict[str, dict] | None]:
+    """pytest on `nodes` in `copy`: its exit code, its output, and what each
+    test did (None when the run left no report)."""
     # Strip, never set: a project-dir variable naming the live repo would point
     # the copy's tests back at it, and setting it to the copy overrides the
     # temp-repo fixtures the tests build for themselves.
@@ -267,13 +429,16 @@ def run_tests(copy: Path, nodes: list[str], root: Path | None = None,
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if root is not None:
         env["PATH"] = _path_with_tree_tools(root, env.get("PATH", ""))
-    try:
-        p = subprocess.run([sys.executable, "-m", "pytest", "-q", f"-r{report}", "-p",
-                            "no:randomly", "-p", "no:cacheprovider", *nodes], cwd=copy, env=env,
-                           capture_output=True, text=True, timeout=_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return 124, "timed out"
-    return p.returncode, p.stdout + p.stderr
+    with tempfile.TemporaryDirectory(prefix="substrate-seen.") as td:
+        seen_file = os.path.join(td, "seen.json")
+        cmd = pytest_command(seen_file, ["-q", f"-r{report}", "-p", "no:randomly", "-p",
+                                         "no:cacheprovider", *nodes])
+        try:
+            p = subprocess.run(cmd, cwd=copy, env=env, capture_output=True, text=True,
+                               timeout=_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return 124, "timed out", None
+        return p.returncode, p.stdout + p.stderr, read_report(seen_file)
 
 
 def _tail(out: str, n: int = 6) -> str:
@@ -343,20 +508,33 @@ def prove(root: Path, guards: list[dict]) -> int:
                   f"tree (pytest rc {rc}), so their failing later would prove nothing:\n"
                   + _tail(out, 12), file=sys.stderr)
             return 1
-        proven, survived, not_run = 0, [], []
+        proven, survived, not_run, odd, notes = 0, [], [], [], []
         for gd in guards:
             mutated = _removed(gd, originals)
             try:
                 for f, txt in mutated.items():
                     (copy / f).write_text(txt, encoding="utf-8")
-                rc, out = run_tests(copy, gd["tests"], root, report="fEsXp")
+                rc, out, seen = run_tests_seen(copy, gd["tests"], root, report="fEsXp")
             finally:
                 for f in mutated:
                     (copy / f).write_text(originals[f], encoding="utf-8")
             passed, n_skipped, skips = _skipped(out) if rc == 0 else (True, 0, [])
             if rc == 1 and ("failed" in out or "FAILED" in out):
-                proven += 1
-                print(f"  proven   {gd['id']}")
+                why_not = unexplained(gd, seen)
+                if why_not:
+                    odd.append(gd["id"])
+                    print(f"  UNEXPLAINED {gd['id']}: its tests failed, and not on an "
+                          f"assertion alone ({why_not}).\n"
+                          "      Read the failure. If that is what the guard's absence looks "
+                          "like, say so in its entry (`raises`, `traceback`); if the removal "
+                          f"broke the code, fix its `replace`.\n      guards against: {gd['why']}",
+                          file=sys.stderr)
+                else:
+                    proven += 1
+                    print(f"  proven   {gd['id']}")
+                    extra = unshown(gd, seen)
+                    if extra:
+                        notes.append(f"{gd['id']} ({', '.join(extra)})")
             elif not passed:
                 not_run.append(gd["id"])
                 print(f"  NOT RUN  {gd['id']}: every test mapped to it was skipped here, so "
@@ -371,8 +549,16 @@ def prove(root: Path, guards: list[dict]) -> int:
                 print(f"  SURVIVED {gd['id']} — {why}\n      guards against: {gd['why']}"
                       + ("\n" + _tail(out) if rc not in (0, 1) else ""), file=sys.stderr)
     dt = time.time() - t0
-    if survived or not_run:
+    if notes:
+        print(f"prove: note: {len(notes)} entr{'y names' if len(notes) == 1 else 'ies name'} a "
+              "failure that the tests did not show on this host: " + "; ".join(notes),
+              file=sys.stderr)
+    if survived or not_run or odd:
         said = []
+        if odd:
+            said.append(f"{len(odd)}/{len(guards)} guard(s) failed their tests for a reason "
+                        f"the registry does not expect: {', '.join(odd)}. A test that fails "
+                        "because the removal broke the code is not evidence for the guard.")
         if survived:
             said.append(f"{len(survived)}/{len(guards)} guard(s) survived their own removal: "
                         f"{', '.join(survived)}. A test that passes without its guard is not "

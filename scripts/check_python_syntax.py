@@ -44,7 +44,7 @@ def _iter_py_files():
         for p in ROOT.glob(glob):
             if not p.is_file():
                 continue
-            if any(part in SKIP_PARTS for part in p.parts):
+            if any(part in SKIP_PARTS for part in p.relative_to(ROOT).parts):
                 continue
             if p in seen:
                 continue

@@ -41,6 +41,24 @@ subtool(){ local t="$1"; shift || true; if [ -x "$SUBVENV/bin/$t" ]; then "$SUBV
 run_lang(){ local label="$1" cmd="$2"; [ -z "$cmd" ] && return 0; echo "==> $label: $cmd"
   if [ "${SUBSTRATE_SANDBOX:-0}" = "1" ]; then scripts/sandbox_exec.sh bash -c "$cmd"; else bash -c "$cmd"; fi; }
 
+# pre-commit refuses to install where core.hooksPath is set (husky and others set it), and
+# setup ended there. Say what to add to the project's own hooks instead (v3.15.10).
+install_git_hooks(){
+  local hp; hp="$(git config --type=path --get core.hooksPath 2>/dev/null || true)"
+  if [ -z "$hp" ]; then
+    subtool pre-commit install
+    if [ "$SUBSTRATE_PROFILE" = "strict" ]; then subtool pre-commit install --hook-type commit-msg; fi
+    return 0
+  fi
+  local pc="$SUBVENV/bin/pre-commit"
+  if grep -qs "pre-commit run" "$hp/pre-commit" && grep -qs "pre-commit run" "$hp/pre-push"; then return 0; fi
+  { echo "setup: this repository's Git hooks are in $hp (core.hooksPath), and pre-commit does not install there."
+    echo "  The kit's commit checks do not run until you add these lines to your own hooks:"
+    echo "    $hp/pre-commit:   $pc run"
+    echo "    $hp/pre-push:     $pc run --hook-stage pre-push --all-files"
+    if [ "$SUBSTRATE_PROFILE" = "strict" ]; then echo "    $hp/commit-msg:   $pc run --hook-stage commit-msg --commit-msg-filename \"\$1\""; fi
+  } >&2
+}
 setup(){
   # 1. Substrate validator venv (all languages). pytest is included for
   #    every language because the kit ships its own tests/ to every repo;
@@ -78,10 +96,12 @@ setup(){
     # uv), but it is never silent (v3.10.6: it used to be `|| true`).
     if command -v uv >/dev/null 2>&1; then
       uv sync --all-extras || echo "setup: WARNING — uv sync failed (exit $?); the project's dev toolchain may be missing. A Poetry or pip project: set SUBSTRATE_RUNNER in .substrate/config." >&2
+      # The commit hooks need ruff and pytest. A project that declares neither borrows the
+      # kit's pinned ones; fetched here, they are there when a commit runs offline.
+      bash scripts/run_python_gate.sh tools >/dev/null || echo "setup: WARNING — ruff or pytest cannot run in this project; the commit hooks need both." >&2
     else "$SUBPY" -m pip install --quiet ${pin[@]+"${pin[@]}"} pytest pytest-cov pytest-randomly pytest-rerunfailures hypothesis ruff mypy bandit pip-audit types-PyYAML cryptography; fi
   fi
-  subtool pre-commit install
-  if [ "$SUBSTRATE_PROFILE" = "strict" ]; then subtool pre-commit install --hook-type commit-msg; fi
+  install_git_hooks
   run_py scripts/update_manifest.py --fix
   # Operational (not full) doctor: setup proves "can it run", not
   # governance. Strict CODEOWNERS is enforced by `doctor --strict` / CI,
@@ -130,6 +150,10 @@ PLAN
           [ -f "$cand" ] && { tpl="$cand"; break; }
         done
         if [ -n "$tpl" ]; then mkdir -p .github/workflows && cp "$tpl" "$wf"; echo "installed $wf (from $tpl)"
+          # On record as the kit's, or the next upgrade takes it for a file of yours and stops.
+          if [ -f .substrate/install.json ] && ! run_py_system scripts/write_install_json.py --add "$wf" >/dev/null 2>&1; then
+            echo "note: .substrate/install.json could not be read, so $wf is not on record. The next upgrade will ask about it."
+          fi
         else echo "WARNING: $wf is missing and no template was found — \`check\` will BLOCK until you restore it (re-bootstrap with --profile strict+remote)." >&2; fi
       fi
       echo "remote governance ENABLED (SUBSTRATE_REMOTE_GOVERNANCE=1, required_remote_governance=1)."
@@ -141,7 +165,7 @@ PLAN
 enable_security(){
   local mode="${1:---plan}"
   case "$mode" in
-    --check) exec run_py_system scripts/run_security_scanners.py --scan ;;
+    --check) run_py_system scripts/run_security_scanners.py --scan; exit $? ;;   # a function: `exec` cannot run it
     --plan)
       cat <<'PLAN'
 `enable security` turns on the DEEP SCANNER tier (composed, opt-in, skip-honest):
@@ -246,7 +270,9 @@ case "$cmd" in
   instructions) run_py_system scripts/agent_instructions.py "$@" ;;
   code-shape) run_py_system scripts/code_shape.py "$@" ;;
   verify-release) run_py_system scripts/verify_release.py "$@" ;;
-  upgrade) run_py_system scripts/substrate_upgrade.py "$@" ;;
+  # The engine beside this file: with `<kit>/manage.sh upgrade --root <project>` run from inside
+  # the project, a plain scripts/ was the project's own older one.
+  upgrade) run_py_system "$(dirname "$0")/scripts/substrate_upgrade.py" "$@" ;;
   enable)
     what="${1:-}"; shift || true
     case "$what" in
@@ -336,7 +362,12 @@ case "$cmd" in
   bus) run_py_system scripts/bus_claims.py "$@" ;;
   new-validator) run_py_system scripts/new_validator.py "$@" ;;
   design-init) mkdir -p design-system/pages design-system/tokens; echo "design-system/ scaffolded" ;;
-  *) cat <<'HELP'
+  *)
+    # A name that is no command is an error (v3.15.10): the help with exit 0 made
+    # a mistyped `./manage.sh chekc` in CI a green step that had checked nothing.
+    _to=1; _rc=0
+    case "$cmd" in help|-h|--help) ;; *) _to=2; _rc=2; echo "manage.sh: no command named '$cmd'" >&2 ;; esac
+    cat >&"$_to" <<'HELP'
 Usage: ./manage.sh setup|doctor|go-live|context-report|instructions|code-shape|verify-release|upgrade|enable|security|check|evals|audit|full-audit|release|manifest|agent-system-audit|handoff|memory|reject|prove|recall|sync-pins|brief|receipt|projects|usage|vault|bus|design-init|new-validator
   evals                                       adversarial behavior evals (block-rate / FP-rate, writes a trace)
   doctor [--quick|--security|--operational]   readiness levels
@@ -354,7 +385,7 @@ Usage: ./manage.sh setup|doctor|go-live|context-report|instructions|code-shape|v
   recall "<query>" [--budget N] [--k N]       ranked section search over knowledge/ADRs/postmortems/HISTORY/lessons
   brief "<task>" [--path PATH] [--budget N] [--json]  current task evidence; no checks run
   audit | full-audit                          quick validators | plus pytest and pre-commit; each check PASS, BLOCK,
-                                              TIMEOUT or NOT-RUN (pytest limit: SUBSTRATE_AUDIT_PYTEST_TIMEOUT, 60..1800 s, default 1200)
+                                              TIMEOUT or NOT-RUN (pytest limit: SUBSTRATE_AUDIT_PYTEST_TIMEOUT, 60..3000 s, default 2400)
   receipt start --task "<what>" | check ID --kind check|evals|prove [--timeout 1..7200] [--excerpt]
           | annotate ID --completion complete|incomplete [--note] [--author] [--review-ref] | show ID [--json]
                                               local record of a task, the checks run for it, and whether they still apply
@@ -368,5 +399,5 @@ Usage: ./manage.sh setup|doctor|go-live|context-report|instructions|code-shape|v
 Config: .substrate/config (profile, language, LINT_CMD/TYPECHECK_CMD/TEST_CMD indirection)
 Substrate validators + pre-commit run from .substrate/venv (works in any language).
 HELP
-  ;;
+    exit "$_rc" ;;
 esac

@@ -11,7 +11,7 @@ asserts:
   - scripts/append_history.py::def _no_commit_yet
   - scripts/append_history.py::def _damage_refusal
   - scripts/memory_log.py::def _no_commit_branch
-last_human_reviewed: 2026-12-21
+last_human_reviewed: 2026-12-22
 covers:
   - manage.sh
   - scripts/_doc_common.py
@@ -136,12 +136,9 @@ that was locked or nowhere.
 is the load-bearing part. It never resolves a multi-component path: `open_dir_chain`
 opens the ROOT once and descends ONE COMPONENT AT A TIME with
 `O_DIRECTORY|O_NOFOLLOW` and `dir_fd=`, then the temp file is created, written and
-`os.replace`d entirely through that fd using basenames. A dev/ino re-validation
-after a whole-path open cannot work — by the time it runs the kernel has already
-followed a swapped intermediate ancestor and the comparison approves the rerouted
-directory against itself. Descending component by component removes the window
-instead of checking for it, which makes containment a property of how the work is
-done rather than a test performed beforehand.
+`os.replace`d entirely through that fd using basenames. A dev/ino re-validation after a whole-path open cannot work: by then the kernel
+has followed a swapped ancestor, and the comparison approves the rerouted
+directory against itself.
 
 Anchoring to a fd has one limit, and it is checked rather than assumed: the fd
 says nothing about whether that inode is still REACHABLE at the requested path. A
@@ -186,7 +183,9 @@ session-start baseline and checks whether a verified self-audit event occurred
 after the last project change: one written by `memory skill-run self-audit
 --verify`, which runs the validator chain itself. `skill-run` is a reserved
 event type, so `memory append` cannot write one, nor a
-[receipt](11_receipts_projects.md) event. It warns by default; it does not turn an
+[receipt](11_receipts_projects.md) event. Changed files are read with `git status -z` (`git_changed`), so a rename or a
+name with an accent is one whole path; a deleted file counts at the time of its
+nearest folder that is left. It warns by default; it does not turn an
 agent-authored note into proof or silently claim that unfinished work is done.
 Its evidence read is guarded like every other reader, because evidence sourced
 through a link is a gate bypass: a hard-linked `events.jsonl` pointing at an

@@ -4,6 +4,7 @@
     ./manage.sh prove                 # every guard in tests/guards.json
     ./manage.sh prove --only ID ...   # a subset
     ./manage.sh prove --list
+    ./manage.sh prove --jobs 4        # split the guards over 4 private copies
 
 A regression test that still passes with its guard removed proves nothing, and
 it looks identical to proof. Four audit rounds running (v3.8.54–57) the probes
@@ -349,6 +350,24 @@ def broken_removals(guards: list[dict], originals: dict[str, str]) -> list[str]:
     return out
 
 
+def _forget_bytecode(copy: Path, files) -> None:
+    """Remove the compiled form of each file just written.
+
+    A .pyc is trusted while the source has the size and the whole-second mtime
+    it was compiled from, and a neutralization is often the guard's own length.
+    PYTHONDONTWRITEBYTECODE stops only a child that reads it: most tests here
+    run a script with `python -I`, which ignores the environment and writes the
+    cache. Within one second a removal then ran the original code, and the next
+    guard ran the last one's removal: a false SURVIVED and a false "proven", in
+    turn, on the same tree (v3.15.10)."""
+    for rel in files:
+        path = copy / rel
+        cache = path.parent / "__pycache__"
+        if path.suffix == ".py" and cache.is_dir() and not cache.is_symlink():
+            for pyc in cache.glob(f"{path.stem}.*.pyc"):
+                pyc.unlink(missing_ok=True)
+
+
 def _tracked(root: Path) -> list[str]:
     p = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                        cwd=root, capture_output=True, timeout=60)
@@ -419,8 +438,9 @@ def run_tests_seen(copy: Path, nodes: list[str], root: Path | None = None,
     # the copy's tests back at it, and setting it to the copy overrides the
     # temp-repo fixtures the tests build for themselves.
     env = {k: v for k, v in os.environ.items()
-           if k not in ("CLAUDE_PROJECT_DIR", "SUBSTRATE_PROJECT_DIR", "PYTEST_ADDOPTS")}
-    # NO BYTECODE CACHE. A .pyc is validated by source mtime (1s resolution) and
+           if k not in ("CLAUDE_PROJECT_DIR", "SUBSTRATE_PROJECT_DIR", "PYTEST_ADDOPTS",
+                        "PYTHONPYCACHEPREFIX")}
+    # NO BYTECODE CACHE (and _forget_bytecode, for the children that write one anyway). A .pyc is validated by source mtime (1s resolution) and
     # size, and a neutralization is often the same length as the guard
     # (`if x < 0:` / `if False:`). Within one second the cache then served the
     # ORIGINAL code to the mutated run — a false SURVIVED — or, worse, the
@@ -514,10 +534,12 @@ def prove(root: Path, guards: list[dict]) -> int:
             try:
                 for f, txt in mutated.items():
                     (copy / f).write_text(txt, encoding="utf-8")
+                _forget_bytecode(copy, mutated)
                 rc, out, seen = run_tests_seen(copy, gd["tests"], root, report="fEsXp")
             finally:
                 for f in mutated:
                     (copy / f).write_text(originals[f], encoding="utf-8")
+                _forget_bytecode(copy, mutated)
             passed, n_skipped, skips = _skipped(out) if rc == 0 else (True, 0, [])
             if rc == 1 and ("failed" in out or "FAILED" in out):
                 why_not = unexplained(gd, seen)
@@ -575,11 +597,54 @@ def prove(root: Path, guards: list[dict]) -> int:
     return 0
 
 
+def prove_in_shards(root: Path, registry: str, guards: list[dict], jobs: int) -> int:
+    """The same proof over `jobs` processes, each with its own private copy and
+    every jobs-th guard. The verdict is the children's exit codes: 0 when every
+    one of them is 0, 2 when one could not run, else 1."""
+    shards = [s for s in (guards[i::jobs] for i in range(jobs)) if s]
+    t0 = time.time()
+    with tempfile.TemporaryDirectory(prefix="substrate-shards.") as td:
+        running = []
+        for i, shard in enumerate(shards):
+            log = open(Path(td) / f"{i}.log", "w+", encoding="utf-8")  # noqa: SIM115 - closed below
+            running.append((log, subprocess.Popen(
+                [sys.executable, "-I", str(Path(__file__).resolve()), "--registry", registry,
+                 "--jobs", "1", "--only", *(g["id"] for g in shard)],
+                cwd=root, stdout=log, stderr=subprocess.STDOUT)))
+        codes = []
+        for log, proc in running:
+            codes.append(proc.wait())
+            log.seek(0)
+            sys.stdout.write(log.read())
+            log.close()
+    dt = time.time() - t0
+    if any(codes):
+        print(f"prove: FAIL — {sum(1 for c in codes if c)} of {len(shards)} parts did not prove "
+              f"every guard they hold; each says why above ({dt:.0f}s)", file=sys.stderr)
+        return 2 if 2 in codes else 1
+    print(f"prove: {len(guards)}/{len(guards)} guards proven in {len(shards)} parts — removing each "
+          f"one made its tests fail ({dt:.0f}s)")
+    return 0
+
+
+def _jobs(asked: int | None) -> int:
+    """How many parts: what was asked, else SUBSTRATE_PROVE_JOBS, else half the
+    processors and never more than four. Many tests here start processes of
+    their own and hold time limits, so a full machine would fail them."""
+    try:
+        n = asked if asked is not None else int(os.environ.get("SUBSTRATE_PROVE_JOBS", ""))
+    except ValueError:
+        n = min(4, (os.cpu_count() or 2) // 2)
+    return max(1, min(n, 32))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="prove", description=__doc__.split("\n", 1)[0])
     ap.add_argument("--registry", default=REGISTRY)
     ap.add_argument("--only", nargs="+", metavar="ID")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--jobs", type=int, default=None, metavar="N",
+                    help="split the guards over N private copies (default: half the processors, at most 4)")
     a = ap.parse_args(argv)
     root = repo_root()
     guards, err = load_registry(root, a.registry)
@@ -600,7 +665,10 @@ def main(argv: list[str] | None = None) -> int:
     if not guards:
         print("prove: the registry lists no guards", file=sys.stderr)
         return 2
+    jobs = _jobs(a.jobs)
     try:
+        if jobs > 1 and len(guards) >= 4 * jobs:
+            return prove_in_shards(root, a.registry, guards, jobs)
         return prove(root, guards)
     except (OSError, RuntimeError, subprocess.SubprocessError) as e:
         print(f"prove: environment error: {e}", file=sys.stderr)

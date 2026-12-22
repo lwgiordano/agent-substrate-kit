@@ -59,6 +59,8 @@ def main() -> int:
         hook = json.loads(raw) if raw.strip() else {}
     except Exception:
         return 0
+    if not isinstance(hook, dict):
+        return 0
     tool_input = hook.get("tool_input")
     if not isinstance(tool_input, dict):
         return 0

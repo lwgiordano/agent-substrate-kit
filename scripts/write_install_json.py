@@ -5,7 +5,7 @@ reads (v3.7.14, installer/upgrade Phase 1b).
 Records: the kit version/commit/source this repo was installed or upgraded from, the FULL
 bootstrap answer set (profile/lang/runner/ui/workflow/sandbox/remote — ui+workflow are NOT
 in .substrate/config, so a faithful re-render on upgrade needs them here), a SHA-256 of every
-substrate-owned file present (the drift baseline: an upgrade refuses to overwrite a machinery
+file the kit wrote, as it wrote it (the drift baseline: an upgrade refuses to overwrite a machinery
 file whose local hash no longer matches, unless --force), and a timestamp.
 
 Called by bootstrap.sh at install and by substrate_upgrade.py after applying an upgrade.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -28,7 +29,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from _doc_common import refuse_linked_leaf as _refuse_linked_leaf
     from _doc_common import safe_atomic_write as _safe_atomic_write
+    from _doc_common import safe_read_bytes as _safe_read_bytes
+    from _doc_common import safe_read_text as _safe_read_text
 except Exception:  # pragma: no cover - stripped install
+    def _safe_read_text(path, root=None, max_bytes=None, tail_bytes=None):
+        return None
+
+    def _safe_read_bytes(path, root=None, max_bytes=None, tail_bytes=None):
+        return None
+
     def _refuse_linked_leaf(path):
         return "guard unavailable"
 
@@ -58,7 +67,7 @@ except Exception:  # fail-soft: a baseline is a safety aid, not a gate
                       ".substrate/trust/sigstore_identity.json", ".substrate/install.json"]
     OPTIONAL_DIRS = [".github/skills", "docs/postmortems", "design-system", "templates"]
     COVERAGE_SKIP_PARTS = {"__pycache__", "venv", "node_modules", ".pytest_cache",
-                           ".ruff_cache", ".mypy_cache"}
+                           ".ruff_cache", ".mypy_cache", ".DS_Store"}
 
 
 def owned_files(root: Path) -> list[str]:
@@ -77,8 +86,9 @@ def owned_files(root: Path) -> list[str]:
         if not base.is_dir():
             continue
         for p in base.rglob("*"):
-            if p.is_file() and not any(part in COVERAGE_SKIP_PARTS for part in p.parts):
-                rel = str(p.relative_to(root)).replace("\\", "/")
+            inside = p.relative_to(root)        # a project may itself be in a folder called `venv`
+            if p.is_file() and not any(part in COVERAGE_SKIP_PARTS for part in inside.parts):
+                rel = str(inside).replace("\\", "/")
                 if trees and under(rel, trees):
                     continue
                 out.add(rel)
@@ -98,19 +108,49 @@ def owned_files(root: Path) -> list[str]:
 # them made the next upgrade refuse on a line a person added or a permission
 # Claude Code saved. substrate_upgrade.NEVER_OVERWRITTEN holds the same names.
 _BASELINE_EXCLUDE = {".substrate/install.json", "tests/conftest_project.py",
-                     ".gitignore", ".gitattributes", ".claude/settings.local.json"}
+                     ".gitignore", ".gitattributes", ".claude/settings.local.json",
+                     ".substrate/.installing"}      # there only while the installer runs
 
 
-def hash_owned(root: Path) -> dict[str, str]:
+def _plain_names(names) -> set[str]:
+    """The names that are a plain path inside the project."""
+    out = set()
+    for rel in names if isinstance(names, (list, tuple, set, dict)) else []:
+        if isinstance(rel, str) and rel and not rel.startswith("/") and not any(c in rel for c in "\\\n\0") \
+                and not any(p in ("", ".", "..") for p in rel.split("/")):
+            out.add(rel)
+    return out
+
+
+def valid_project_files(root: Path, names) -> list[str]:
+    """The names that may stand in `project_files`: a file that is here, by a
+    plain path inside the project, and never a reserved one. The record is a
+    file an agent can write, and a name in it is a file an upgrade will not
+    restore: scripts/, manage.sh and .substrate/ cannot be claimed."""
+    return sorted(
+        rel for rel in _plain_names(names)
+        if rel.split("/")[0] not in ("scripts", ".substrate", ".git") and rel != "manage.sh"
+        and (root / rel).is_file() and not (root / rel).is_symlink())
+
+
+def read_record(root: Path) -> dict:
+    """The record already here, or {} when there is none that can be read."""
+    try:
+        data = json.loads(_safe_read_text(root / ".substrate" / "install.json", root,
+                                          max_bytes=8 << 20) or "null")
+    except (ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) and isinstance(data.get("owned_file_sha256"), dict) else {}
+
+
+def _hashes(root: Path, names) -> dict[str, str]:
     result: dict[str, str] = {}
-    for rel in owned_files(root):
-        if rel in _BASELINE_EXCLUDE:
-            continue
+    for rel in names:
         # v3.8.43 (round-26): hashing THROUGH a link records the wrong bytes as
         # this repo's provenance — an outside file's hash stored as if it were
         # ours. An owned surface is never legitimately a link, so skip it here
         # (the harness BLOCKs it separately) rather than attest a false hash.
-        if _refuse_linked_leaf(root / rel) is not None:
+        if rel in _BASELINE_EXCLUDE or _refuse_linked_leaf(root / rel) is not None:
             continue
         try:
             result[rel] = hashlib.sha256((root / rel).read_bytes()).hexdigest()
@@ -119,36 +159,174 @@ def hash_owned(root: Path) -> dict[str, str]:
     return result
 
 
+def hash_owned(root: Path, project_files=()) -> dict[str, str]:
+    """Every file in the kit's folders. What the record held before v3.15.10, and what it
+    still holds when nobody says which files the kit wrote."""
+    theirs = set(project_files)
+    return _hashes(root, [rel for rel in owned_files(root) if rel not in theirs])
+
+
+def _vouched(root: Path, rel: str) -> bool:
+    """Whether the baseline names this file at all. The templates under .substrate/ and the
+    copies in .substrate/kit-version/ are outside it, as they always were."""
+    return rel not in _BASELINE_EXCLUDE and \
+        (not rel.startswith(".substrate/") or rel in OWNED_FILES + OPTIONAL_FILES)
+
+
+def written(root: Path, wrote, before: dict, first: bool) -> dict[str, str]:
+    """The baseline (v3.15.10): the files the kit WROTE, with the hash of what it wrote.
+    A file the installer skipped keeps the hash it had, or has none. The whole folders were
+    hashed until then, so a project's own file was taken for the kit's and replaced by the
+    next upgrade, and running the installer again made any change to a kit file "unmodified"."""
+    now = _hashes(root, sorted(r for r in _plain_names(wrote) if _vouched(root, r)))
+    kept = {} if first else {rel: before[rel] for rel in _plain_names(before)
+                             if isinstance(before[rel], str) and rel not in now and _vouched(root, rel)
+                             and (root / rel).is_file()}
+    if first:       # a script of the project's in scripts/ is vouched for as it is, and named below
+        kits = _plain_names(wrote)
+        kept = {rel: h for rel, h in hash_owned(root).items() if rel.startswith("scripts/") and rel not in kits}
+    return {**kept, **now}
+
+
+def _kit_versions(root: Path, project_files) -> dict[str, str]:
+    out = {}
+    for rel in project_files:
+        data = _safe_read_bytes(root / ".substrate" / "kit-version" / rel, root, max_bytes=8 << 20)
+        if data is not None:
+            out[rel] = hashlib.sha256(data).hexdigest()
+    return out
+
+
 def build(root: Path, version: str, commit: str, source: str, answers: dict,
-          installed_at: str) -> dict:
-    return {
-        "schema": 1,
+          installed_at: str, project_files=None, wrote=None, how: str = "",
+          unsettled: bool = False) -> dict:
+    """`wrote` names what the kit wrote in this run, and `how` which run it was: "first"
+    install, "full" render over an install, or "" for one that skips what is there."""
+    old = read_record(root)
+    if project_files is None and isinstance(old.get("project_files"), list):
+        project_files = valid_project_files(root, old["project_files"])
+        unsettled = bool(old.get("project_files_unsettled"))
+    precise = old.get("schema") == 2
+    if wrote is None and precise:        # nothing written: nothing to hash again
+        owned = {r: h for r, h in old["owned_file_sha256"].items() if (root / r).is_file()}
+    elif wrote is None:
+        owned = hash_owned(root, project_files or ())
+    else:
+        before = old.get("owned_file_sha256", {})
+        if how == "full" and not precise:    # an older baseline names the project's files too
+            before = {r: h for r, h in before.items() if isinstance(r, str) and r.startswith("scripts/")}
+        owned = written(root, wrote, before, how == "first")
+        precise = bool(how) or precise
+    # What the kit wrote is the kit's; of the rest, what is the project's has no hash here.
+    wrote_now = set(wrote or ())
+    owned = {r: h for r, h in owned.items() if r in wrote_now or r not in (project_files or ())}
+    data = {
+        # 2: `owned_file_sha256` names what the kit wrote and nothing else (v3.15.10).
+        "schema": 2 if precise else 1,
         "kit_version": version,
         "kit_commit": commit,
         "source": source,
         "answers": answers,
-        "owned_file_sha256": hash_owned(root),
+        "owned_file_sha256": owned,
         "installed_at": installed_at,
     }
+    if wrote is not None and not how and old.get("kit_version"):
+        # Files that were here were left as they are, so this is still the older version.
+        data.update({k: old[k] for k in ("kit_version", "kit_commit", "source") if k in old})
+    # scripts/ is the kit's by name, and one the project has there already may stay. A later kit
+    # may bring a script of that name: then the upgrade stops and names it.
+    had = [r for r in owned if r.startswith("scripts/")] if how == "first" else old.get("project_scripts")
+    had = sorted(r for r in _plain_names(had) if r in owned and r not in wrote_now)
+    if had:
+        data["project_scripts"] = had
+    if project_files is not None:
+        # Files that were the project's before the kit (v3.15.10): not in the
+        # baseline above, and never replaced by an upgrade.
+        data["project_files"] = [rel for rel in project_files if rel not in owned]
+        # The kit's version of each, as put beside it. A project's file that comes to
+        # hold these bytes was replaced by its owner, and is the kit's from then on.
+        data["kit_version_sha256"] = _kit_versions(root, data["project_files"])
+        if unsettled:       # that list may be short, so the next upgrade asks Git again
+            data["project_files_unsettled"] = True
+    return data
+
+
+def add(root: Path, paths, profile: str = "") -> dict | None:
+    """The record after a command of the kit wrote `paths`, and nothing else in it changed.
+    None when there is no record to add to."""
+    data = read_record(root)
+    if not data:
+        return None
+    now = _hashes(root, sorted(r for r in _plain_names(paths) if _vouched(root, r)))
+    data["owned_file_sha256"].update(now)
+    if isinstance(data.get("project_files"), list):
+        data["project_files"] = [r for r in data["project_files"] if r not in now]
+    if isinstance(data.get("kit_version_sha256"), dict):
+        data["kit_version_sha256"] = {r: h for r, h in data["kit_version_sha256"].items() if r not in now}
+    if profile:
+        answers = data.get("answers")
+        data["answers"] = {**(answers if isinstance(answers, dict) else {}), "profile": profile}
+    return data
+
+
+def _names_in(path: str | None) -> list[str] | None:
+    """One name to a line. Split on the newline only, and undecodable bytes kept: a file
+    name may hold U+2028, or bytes that are no UTF-8."""
+    if path is None:
+        return None
+    return [n for n in os.fsdecode(Path(path).read_bytes()).split("\n") if n]
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Write .substrate/install.json provenance.")
     ap.add_argument("--root", default=".")
-    ap.add_argument("--version", required=True)
+    ap.add_argument("--version", default="")
     ap.add_argument("--commit", default="none")
     ap.add_argument("--source", default="")
-    ap.add_argument("--installed-at", required=True, help="ISO-8601 UTC timestamp (caller-supplied)")
+    ap.add_argument("--installed-at", default="", help="ISO-8601 UTC timestamp (caller-supplied)")
     for k in ("profile", "lang", "runner", "ui", "workflow", "sandbox", "remote-governance"):
         ap.add_argument(f"--{k}", default="")
+    ap.add_argument("--project-files-from", metavar="FILE", default=None,
+                    help="one path per line: files that were the project's before the kit. "
+                         "Without it, what the record already says is kept.")
+    ap.add_argument("--unsettled", action="store_true",
+                    help="that list may be short: the next upgrade asks Git again")
+    ap.add_argument("--wrote-from", metavar="FILE", default=None,
+                    help="one path per line: what the kit wrote in this run")
+    ap.add_argument("--as-written", metavar="DIR", default=None,
+                    help="what the kit wrote at paths that were changed since: their hash is recorded")
+    how = ap.add_mutually_exclusive_group()
+    how.add_argument("--first", dest="how", action="store_const", const="first", default="",
+                     help="a first install: nothing in a record already here counts")
+    how.add_argument("--full", dest="how", action="store_const", const="full",
+                     help="every file of the kit was written, over an install")
+    ap.add_argument("--add", action="append", metavar="PATH",
+                    help="only record that a command of the kit wrote PATH (repeatable)")
     a = ap.parse_args(argv)
     root = Path(a.root).resolve()
-    answers = {
-        "profile": a.profile, "lang": a.lang, "runner": a.runner, "ui": a.ui,
-        "workflow": a.workflow, "sandbox": a.sandbox,
-        "remote_governance": getattr(a, "remote_governance"),
-    }
-    data = build(root, a.version, a.commit, a.source, answers, a.installed_at)
+    if a.add:
+        data = add(root, a.add, a.profile)
+        if data is None:
+            print("write_install_json: no install record to add to", file=sys.stderr)
+            return 1
+    else:
+        if not a.version or not a.installed_at:
+            ap.error("--version and --installed-at are required")
+        project_files = _names_in(a.project_files_from)
+        if project_files is not None:
+            project_files = valid_project_files(root, project_files)
+        answers = {
+            "profile": a.profile, "lang": a.lang, "runner": a.runner, "ui": a.ui,
+            "workflow": a.workflow, "sandbox": a.sandbox,
+            "remote_governance": getattr(a, "remote_governance"),
+        }
+        data = build(root, a.version, a.commit, a.source, answers, a.installed_at, project_files,
+                     _names_in(a.wrote_from), a.how, a.unsettled)
+        if a.as_written and Path(a.as_written).is_dir():
+            was = Path(a.as_written)
+            data["owned_file_sha256"].update(_hashes(was, [
+                rel for rel in (p.relative_to(was).as_posix() for p in was.rglob("*") if p.is_file())
+                if _vouched(root, rel)]))
     dest = root / ".substrate" / "install.json"
     # v3.8.25 fixed the original instance of this class HERE, with a hand-rolled
     # same-dir temp + os.replace: a plain write_text() writes THROUGH the existing
@@ -161,7 +339,7 @@ def main(argv=None) -> int:
     _safe_atomic_write(dest, json.dumps(data, indent=2, sort_keys=True) + "\n",
                        root=root, tmp_prefix=".install.", make_parents=True, mode=0o644)
     print(f"write_install_json: wrote {dest.relative_to(root)} "
-          f"({len(data['owned_file_sha256'])} owned files, kit {a.version})")
+          f"({len(data['owned_file_sha256'])} owned files, kit {data.get('kit_version')})")
     return 0
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TARGET="$(pwd)"; RUNNER="auto"; WORKFLOW="superpowers"; UI_ENABLED="no"; PROFILE="standard"; LANG_PRIMARY="auto"; FORCE="no"; INSTALL_TOOLS="no"; RUN_DOCTOR="yes"; SANDBOX="0"; REMOTE_GOVERNANCE="0"; DEV_TESTS="no"; HOST_SANDBOX="auto"
+TARGET="$(pwd)"; RUNNER="auto"; WORKFLOW="superpowers"; UI_ENABLED="no"; PROFILE="standard"; LANG_PRIMARY="auto"; FORCE="no"; INSTALL_TOOLS="no"; RUN_DOCTOR="yes"; SANDBOX="0"; REMOTE_GOVERNANCE="0"; OWN_FROM=""; LEAVE_FROM=""; DEV_TESTS="no"; HOST_SANDBOX="auto"; GIVEN=" "
 usage(){ cat <<'HELP'
 Agent Substrate Kit v3 bootstrap
 Options:
@@ -11,7 +11,9 @@ Options:
   --ui yes|no
   --profile starter|standard|strict[+sandbox][+remote]   (+sandbox = egress containment; +remote = remote governance)
   --lang auto|python|node|go|none
-  --force
+  --force           (overwrite the files the kit writes. On a first install that includes your
+                     own, so commit first; later, yours stay, and so do your AGENTS.md, docs and
+                     .substrate/config)
   --install-tools   (runs `manage.sh setup`; bootstrap FAILS if setup does not complete)
   --no-doctor
   --no-host-sandbox   (leave Claude Code's own OS sandbox off; by default it is switched
@@ -20,7 +22,7 @@ Options:
                 omits the heavy behavioral self-tests from the install)
 HELP
 }
-while [[ $# -gt 0 ]]; do case "$1" in --target) TARGET="$2"; shift 2;; --runner) RUNNER="$2"; shift 2;; --workflow) WORKFLOW="$2"; shift 2;; --ui) UI_ENABLED="$2"; shift 2;; --profile) PROFILE="$2"; shift 2;; --lang) LANG_PRIMARY="$2"; shift 2;; --force) FORCE="yes"; shift;; --no-host-sandbox) HOST_SANDBOX="off"; shift;; --install-tools) INSTALL_TOOLS="yes"; shift;; --no-doctor) RUN_DOCTOR="no"; shift;; --dev-tests) DEV_TESTS="yes"; shift;; -h|--help) usage; exit 0;; *) echo "Unknown option $1"; usage; exit 1;; esac; done
+while [[ $# -gt 0 ]]; do case "$1" in --target) TARGET="$2"; shift 2;; --runner) RUNNER="$2"; GIVEN="$GIVEN runner "; shift 2;; --workflow) WORKFLOW="$2"; GIVEN="$GIVEN workflow "; shift 2;; --ui) UI_ENABLED="$2"; GIVEN="$GIVEN ui "; shift 2;; --profile) PROFILE="$2"; GIVEN="$GIVEN profile "; shift 2;; --lang) LANG_PRIMARY="$2"; GIVEN="$GIVEN lang "; shift 2;; --force) FORCE="yes"; shift;; --no-host-sandbox) HOST_SANDBOX="off"; shift;; --own-files-from) OWN_FROM="$2"; shift 2;; --leave-from) LEAVE_FROM="$2"; shift 2;; --install-tools) INSTALL_TOOLS="yes"; shift;; --no-doctor) RUN_DOCTOR="no"; shift;; --dev-tests) DEV_TESTS="yes"; shift;; -h|--help) usage; exit 0;; *) echo "Unknown option $1"; usage; exit 1;; esac; done
 case "$RUNNER" in auto|uv|python|poetry) ;; *) echo "invalid runner"; exit 1;; esac
 case "$WORKFLOW" in superpowers|gsd|none) ;; *) echo "invalid workflow"; exit 1;; esac
 # `+`-separated suffixes are CLI ALIASES, not new config enums: `strict+sandbox`,
@@ -69,7 +71,61 @@ if bad:
     sys.exit(2)
 PYEOF
 fi
-[ -d .git ] || { echo "==> Initializing git repository"; git init >/dev/null; }
+# `.git` is a folder, or a file in a linked worktree or a submodule. With neither, this may
+# still be a folder INSIDE a repository (a package in a monorepo). `git init` there made a
+# second repository: the hooks went into it, a commit in the real one ran none of them, and
+# doctor passed (v3.15.10). The kit's hooks and checks run at the top of a repository.
+if [ ! -e .git ]; then
+  _outer="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$_outer" ]; then
+    echo "bootstrap: refusing — $REPO_ROOT is a folder inside the Git repository at $_outer." >&2
+    echo "  The kit's hooks and checks run at the top of a repository, so installed here they would never run." >&2
+    echo "  Install it at the top:  --target \"$_outer\"" >&2
+    echo "  Or, if this folder is meant to be a repository of its own, run \`git init\` in it first." >&2
+    exit 2
+  fi
+  echo "==> Initializing git repository"; git init >/dev/null
+fi
+# Run again, an option that is not given stays as it was installed, and a lock is never lowered
+# without being asked: `--force` alone took a strict project down to standard (v3.15.10).
+# Without --force a finished install keeps its options, whatever is given: the config and the locks
+# stay as they are, and the record and the last line must not say otherwise. That holds for one a
+# later run was stopped on, too: it took a strict project's lock and gates. Only a first install
+# that was stopped has no options yet.
+if [ -f .substrate/config ] && [ ! -L .substrate/config ]; then
+  if [ "$FORCE" != "yes" ] && [ -f .substrate/install.json ] && [ "$(head -n 1 .substrate/.installing 2>/dev/null)" != "first install" ]; then
+    _gave="$GIVEN"; _p="$PROFILE"; _l="$LANG_PRIMARY"; _r="$RUNNER"; _x="$SANDBOX"; _g="$REMOTE_GOVERNANCE"; _u="$UI_ENABLED"; _w="$WORKFLOW"
+    GIVEN=""; PROFILE="standard"; LANG_PRIMARY="auto"; RUNNER="auto"; SANDBOX="0"; REMOTE_GOVERNANCE="0"
+  fi
+  # These two are in the install record alone.
+  _said(){ if [ -f .substrate/install.json ]; then sed -n "s/^[[:space:]]*\"$1\": \"\([a-z]*\)\".*/\1/p" .substrate/install.json | head -n 1; fi; }
+  case "$GIVEN" in *" ui "*) ;; *) _v="$(_said ui)"; case "$_v" in yes|no) UI_ENABLED="$_v";; *) UI_ENABLED="no";; esac;; esac
+  case "$GIVEN" in *" workflow "*) ;; *) _v="$(_said workflow)"; case "$_v" in superpowers|gsd|none) WORKFLOW="$_v";; *) WORKFLOW="superpowers";; esac;; esac
+  _was(){ sed -n "s/^[[:space:]]*$1=[\"']\{0,1\}\([A-Za-z0-9]*\).*/\1/p" .substrate/config | tail -n 1; }
+  _lock(){ if [ -f ".substrate/$1" ]; then tr -d '[:space:]' < ".substrate/$1"; fi; }
+  _rank(){ case "$1" in starter) echo 1;; standard) echo 2;; strict) echo 3;; *) echo 0;; esac; }
+  case "$GIVEN" in *" profile "*) ;; *) for _v in "$(_was SUBSTRATE_PROFILE)" "$(_lock required_profile)"; do
+      if [ "$(_rank "$_v")" -gt 0 ] && { [ "$_v" = "$(_was SUBSTRATE_PROFILE)" ] || [ "$(_rank "$_v")" -gt "$(_rank "$PROFILE")" ]; }; then PROFILE="$_v"; fi
+    done;; esac
+  case "$GIVEN" in *" lang "*) ;; *) _v="$(_was SUBSTRATE_LANG)"; case "$_v" in python|node|go|none) LANG_PRIMARY="$_v";; esac;; esac
+  case "$GIVEN" in *" runner "*) ;; *) _v="$(_was SUBSTRATE_RUNNER)"; case "$_v" in uv|python|poetry) RUNNER="$_v";; esac;; esac
+  if [ "$(_was SUBSTRATE_SANDBOX)" = "1" ] || [ "$(_lock required_sandbox)" = "1" ]; then SANDBOX="1"; fi
+  if [ "$(_was SUBSTRATE_REMOTE_GOVERNANCE)" = "1" ] || [ "$(_lock required_remote_governance)" = "1" ]; then REMOTE_GOVERNANCE="1"; fi
+  if [ -n "${_gave:-}" ]; then
+    _not=""
+    case "$_gave" in *" profile "*) if [ "$_p" != "$PROFILE" ]; then _not="$_not --profile $_p (it is $PROFILE)"; fi
+      if [ "$_x" = "1" ] && [ "$SANDBOX" != "1" ]; then _not="$_not +sandbox"; fi
+      if [ "$_g" = "1" ] && [ "$REMOTE_GOVERNANCE" != "1" ]; then _not="$_not +remote"; fi;; esac
+    case "$_gave" in *" lang "*) if [ "$_l" != "auto" ] && [ "$_l" != "$LANG_PRIMARY" ]; then _not="$_not --lang $_l (it is $LANG_PRIMARY)"; fi;; esac
+    case "$_gave" in *" runner "*) if [ "$_r" != "auto" ] && [ "$_r" != "$RUNNER" ]; then _not="$_not --runner $_r (it is $RUNNER)"; fi;; esac
+    case "$_gave" in *" ui "*) if [ "$_u" != "$UI_ENABLED" ]; then _not="$_not --ui $_u (it is $UI_ENABLED)"; fi;; esac
+    case "$_gave" in *" workflow "*) if [ "$_w" != "$WORKFLOW" ]; then _not="$_not --workflow $_w (it is $WORKFLOW)"; fi;; esac
+    if [ -n "$_not" ]; then
+      echo "    note: an install that is here already keeps its options, so this was not applied:$_not"
+      echo "          \`./manage.sh enable profile NAME --write\` raises the profile. Any of them can be set by running this again with --force."
+    fi
+  fi
+fi
 # Language auto-detect: existing project markers win; empty repo defaults to python.
 if [[ "$LANG_PRIMARY" == "auto" ]]; then
   if [ -f pyproject.toml ] || [ -f setup.py ]; then LANG_PRIMARY="python"
@@ -89,8 +145,10 @@ PROJECT_SLUG="$(basename "$REPO_ROOT" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z
 # real dirs, so a legit install never trips this. (Residual: a symlink planted between this
 # `pwd -P` and the cp/sed is a sub-ms window a shell installer cannot fully close without
 # OS-level locking.)
-_safe_dest(){ local d="$1" pd ld ex; pd="$(cd "$(dirname "$d")" 2>/dev/null && pwd -P)" || { echo "bootstrap: refusing — cannot resolve destination dir for ${d#./}" >&2; exit 2; }
-  ld="$(dirname "$d")"; ld="${ld#./}"
+# What `dirname` prints, in $DIR. A process for each of 600 took a quarter of an install (v3.15.10).
+_dir(){ case "$1" in */*) DIR="${1%/*}"; DIR="${DIR:-/}";; *) DIR=".";; esac; }
+_safe_dest(){ local d="$1" pd ld ex; _dir "$d"; pd="$(cd "$DIR" 2>/dev/null && pwd -P)" || { echo "bootstrap: refusing — cannot resolve destination dir for ${d#./}" >&2; exit 2; }
+  ld="${DIR#./}"
   case "$ld" in .|"") ex="$REPO_ROOT_REAL" ;; /*) ex="$ld" ;; *) ex="$REPO_ROOT_REAL/$ld" ;; esac
   case "$ex" in "$REPO_ROOT_REAL"|"$REPO_ROOT_REAL"/*) : ;; *) echo "bootstrap: refusing write outside the repo: ${d#./} (expected parent $ex)" >&2; exit 2 ;; esac
   [ "$pd" = "$ex" ] || { echo "bootstrap: refusing — parent dir of ${d#./} is aliased/outside the repo (real: $pd, expected: $ex)" >&2; exit 2; }; }
@@ -117,8 +175,172 @@ _safe_mkdir_p(){ local dir rest comp cur
 # Optional 3rd arg = a chmod mode applied ONLY on write (v3.8.21 / bootstrap:152): chmod'ing a
 # SKIPPED pre-existing leaf could flip an external hard-linked inode's bits — so mode changes
 # happen only to the fresh file we just wrote, never to a preserved/aliased one.
-copy(){ local s="$1" d="$2" m="${3:-}"; _safe_mkdir_p "$(dirname "$d")"; _safe_dest "$d"; if [ -e "$d" ] && [ "$FORCE" != "yes" ]; then echo "    SKIP ${d#./}"; else rm -f "$d"; cp "$s" "$d"; [ -n "$m" ] && chmod "$m" "$d"; echo "    +    ${d#./}"; fi; }
-render(){ local s="$1" d="$2" m="${3:-}"; _safe_mkdir_p "$(dirname "$d")"; _safe_dest "$d"; if [ -e "$d" ] && [ "$FORCE" != "yes" ]; then echo "    SKIP ${d#./}"; else rm -f "$d"; sed -e "s/{{PROJECT_SLUG}}/$PROJECT_SLUG/g" -e "s/{{WORKFLOW}}/$WORKFLOW/g" -e "s/{{UI_ENABLED}}/$UI_ENABLED/g" -e "s/{{RUNNER}}/$RUNNER/g" -e "s/{{PROFILE}}/$PROFILE/g" -e "s/{{LANG}}/$LANG_PRIMARY/g" -e "s#{{RUN_PREFIX}}#$RUN_PREFIX#g" "$s" > "$d"; [ -n "$m" ] && chmod "$m" "$d"; echo "    +    ${d#./}"; fi; }
+# Whose a file is (v3.15.10). A file that was here before the kit was skipped, and then hashed
+# into the install record as the kit's own, so the next upgrade found it "unmodified" and replaced
+# it without a word: a project's .claude/settings.json, its .pre-commit-config.yaml, its CI
+# workflow. Now the record names what this script WROTE and nothing else, and:
+#   First install: a file already here is the project's. It is recorded (`project_files`) and left
+#     alone, and the kit's version is put beside it under .substrate/kit-version/.
+#   Later: the record says which are, and for an install older than the record, Git does. That
+#     holds with --force too: an older kit's `./manage.sh upgrade` runs this script with --force and
+#     knows nothing of any of it. Any other file that stays keeps the hash it had on record.
+# Never a reserved path: a file under scripts/ is the kit's or a collision, refused elsewhere.
+KIT_VERSION_DIR=".substrate/kit-version"
+# What this run writes, named before it is written and with the Git hash of its text (`-` for what
+# this script makes up): the record comes last, so a run that stopped half way has none. The next
+# run takes a file that still has that text for the kit's own, and writes it again. Without it the
+# second run took the project's files for the kit's, or the kit's for the project's.
+INSTALL_MARK=".substrate/.installing"; STAGED="$INSTALL_MARK.new"
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK" "$STAGED"' EXIT
+for _l in own leave had taken half edited changed loose drifted again; do : > "$WORK/$_l"; done
+_listed(){ [ -s "$WORK/$2" ] && LC_ALL=C grep -Fxq -- "${1#./}" "$WORK/$2"; }
+_here(){ [ -e "$1" ] || [ -L "$1" ]; }       # a dangling link is something, too
+_oid(){ git hash-object --no-filters -- "$1"; }
+_head=""; if [ -f "$INSTALL_MARK" ] && [ ! -L "$INSTALL_MARK" ]; then IFS= read -r _head < "$INSTALL_MARK" || true; fi
+FIRST_INSTALL="yes"
+if { [ -e .substrate/config ] || [ -e .substrate/install.json ]; } && [ "$_head" != "first install" ]; then FIRST_INSTALL="no"; fi
+if [ -n "$_head" ]; then
+  _last="$(tail -n 1 "$INSTALL_MARK")"
+  while IFS= read -r _l; do
+    _h="${_l%% *}"; _f="${_l#* }"
+    if [ "$_h" = "~" ]; then printf '%s\n' "$_f" >> "$WORK/edited"; continue; fi
+    if [ ! -f "$_f" ] || [ -L "$_f" ]; then continue; fi
+    # One this script makes up is told by its date. The last of them may be half written.
+    if [ "$_h" = "-" ]; then if [ "$_l" != "$_last" ] && [ "$_f" -nt "$INSTALL_MARK" ]; then _h="~"; fi
+    elif [ "$(_oid "$_f")" != "$_h" ]; then _h="~"; fi
+    if [ "$_h" = "~" ]; then printf '%s\n' "$_f" >> "$WORK/edited"
+    else printf '%s\n' "$_f" >> "$WORK/half"; printf '%s\n' "$_l" >> "$WORK/again"; fi
+  done < <(sed 1d "$INSTALL_MARK")
+fi
+# What cannot be done beside the files that are here is refused before anything is written.
+for _f in .gitignore .gitattributes; do
+  if [ -L "$_f" ]; then echo "bootstrap: refusing — $_f is a symlink (would append outside the repo). Nothing was changed." >&2; exit 2; fi
+done
+_py="$(command -v python3 || command -v python)"
+if [ "$FIRST_INSTALL" = "yes" ] && [ "$FORCE" != "yes" ] && [ -e docs/manifest.json ] && ! grep -Fxq docs/manifest.json "$WORK/half" \
+   && ! "$_py" -c 'import json, sys
+try: d = json.load(open("docs/manifest.json", encoding="utf-8"))
+except Exception: sys.exit(1)
+sys.exit(0 if isinstance(d, dict) and {"decisions", "knowledge_docs"} <= set(d) else 1)'; then
+  echo "bootstrap: refusing — docs/manifest.json is a file of yours, and the kit generates one at that path. Move or rename yours first, or pass --force to give it up. Nothing was changed." >&2; exit 2
+fi
+# scripts/ and manage.sh are the kit's by name, so a file of the project's there cannot stay beside
+# the kit's. It was skipped, and the next upgrade replaced it. And `--install-tools` runs manage.sh:
+# it replaced one that was not the kit's, which nobody had asked for (v3.15.10).
+_rendered(){ sed -e "s/{{PROJECT_SLUG}}/$PROJECT_SLUG/g" -e "s/{{WORKFLOW}}/$WORKFLOW/g" -e "s/{{UI_ENABLED}}/$UI_ENABLED/g" -e "s/{{RUNNER}}/$RUNNER/g" -e "s/{{PROFILE}}/$PROFILE/g" -e "s/{{LANG}}/$LANG_PRIMARY/g" -e "s#{{RUN_PREFIX}}#$RUN_PREFIX#g" "$1" > "$WORK/stage"; }
+_clash(){ if [ -e "$2" ] && [ ! -L "$2" ] && ! cmp -s "$1" "$2" && ! _listed "$2" half && ! _listed "$2" edited; then printf ' %s' "$2"; fi; }
+_rendered "$KIT_DIR/templates/manage.sh.template"
+if [ "$FIRST_INSTALL" = "yes" ] && [ "$FORCE" != "yes" ]; then
+  _taken="$(_clash "$WORK/stage" manage.sh; for _f in "$KIT_DIR"/scripts/* "$KIT_DIR"/extras/*.py; do if [ -f "$_f" ]; then _clash "$_f" "scripts/${_f##*/}"; fi; done)"
+  if [ -n "$_taken" ]; then
+    echo "bootstrap: refusing — the kit has files of its own at:$_taken" >&2
+    echo "  Move or rename yours first (tools/ is a good place). Or pass --force to have the kit's instead, which is also" >&2
+    echo "  right when an earlier install of the kit left them: commit first, --force replaces your other files too. Nothing was changed." >&2; exit 2
+  fi
+fi
+if [ "$INSTALL_TOOLS" = "yes" ] && [ "$FORCE" != "yes" ] && _here manage.sh && { [ -L manage.sh ] || ! cmp -s "$WORK/stage" manage.sh; } \
+   && ! _listed manage.sh half && ! "$_py" -c 'import hashlib, json, os, sys
+try: want = json.load(open(".substrate/install.json", encoding="utf-8"))["owned_file_sha256"]["manage.sh"]
+except Exception: sys.exit(1)
+sys.exit(0 if not os.path.islink("manage.sh") and want == hashlib.sha256(open("manage.sh", "rb").read()).hexdigest() else 1)'; then
+  echo "bootstrap: refusing — --install-tools runs manage.sh, and the one here is not as the kit wrote it. Look at it, then pass --force to have the kit's, or leave out --install-tools. Nothing was changed." >&2; exit 2
+fi
+OWN_RECORDED="yes"
+if [ -n "$LEAVE_FROM" ]; then cat "$LEAVE_FROM" > "$WORK/leave"; fi
+if [ -n "$OWN_FROM" ]; then OWN_RECORDED="no"; cat "$OWN_FROM" > "$WORK/own"      # the upgrade records it
+elif [ "$FIRST_INSTALL" = "no" ]; then
+  _rc=0
+  "$_py" -I "$KIT_DIR/scripts/substrate_upgrade.py" --root . --from "$KIT_DIR" --own-files --into "$WORK" > "$WORK/own" || _rc=$?
+  case "$_rc" in 0) ;; 4) OWN_RECORDED="no" ;;
+    3) OWN_RECORDED="no"
+      if [ "$FORCE" = "yes" ]; then
+        echo "bootstrap: refusing — this clone has only part of the Git history, so which files were the project's before the kit cannot be told, and --force would replace them. Run \`git fetch --unshallow\` first." >&2; exit 2
+      fi ;;
+    *) echo "bootstrap: FAILED — could not work out which files are the project's own (rc=$_rc); nothing was changed." >&2; exit 2 ;;
+  esac
+  # An older kit's upgrade runs this with --force, and prints nothing of what this script says. It
+  # has asked about each file that is not as the record has it, and knows of no other.
+  _first8(){ head -n 8 "$1" | while IFS= read -r _f; do printf '%q ' "$_f"; done; if [ "$(wc -l < "$1")" -gt 8 ]; then echo "..."; fi; }
+  _with(){ case "$KIT_DIR" in
+      */tmp*/extract|*/tmp*/extract/*)      # an older upgrade unpacked a release here, and removes it now
+        echo "    unpack the release you upgraded from, and with KIT for the folder in it that has bootstrap.sh:" >&2
+        echo "    python3 KIT/scripts/substrate_upgrade.py --root . --from THE-RELEASE.zip $1" >&2
+        echo "    (add --allow-unverified for a release that is not signed)" >&2 ;;
+      *) echo "    python3 \"$KIT_DIR/scripts/substrate_upgrade.py\" --root . --from \"$KIT_DIR\" --allow-unverified $1" >&2 ;;
+    esac; }
+  if [ "$FORCE" = "yes" ] && [ -s "$WORK/changed" ]; then
+    echo "bootstrap: refusing — $(wc -l < "$WORK/changed" | tr -d ' ') file(s) hold a text that is not the kit's, and the install record does not say so. --force would replace them without a word: $(_first8 "$WORK/changed")" >&2
+    echo "  Nothing was changed. The new kit's own upgrade names them and asks. Run it from this project:" >&2
+    _with --plan; exit 2
+  fi
+  if [ "$FORCE" = "yes" ] && [ -s "$WORK/loose" ]; then
+    echo "bootstrap: refusing — --force would replace $(wc -l < "$WORK/loose" | tr -d ' ') file(s) whose text Git does not have, and this copy of the kit has no history to tell whose they are: $(_first8 "$WORK/loose")" >&2
+    echo "  Nothing was changed. Commit them first (\`git add -f\` for one your .gitignore names). Doing the same again then replaces them, and Git keeps your text." >&2
+    echo "  To keep one that is yours, run the new kit's own upgrade instead, with --keep for each:" >&2
+    _with "--write --keep FILE"; exit 2
+  fi
+fi
+_over(){ local h; if [ "$FORCE" != "yes" ] || [ ! -f "$1" ] || ! _listed "$1" drifted; then return 0; fi
+  h="$(git hash-object -w --no-filters -- "$1" 2>/dev/null)" || h=""
+  echo "    OVER $1  (changed since the kit wrote it, and replaced now.${h:+ Your text: git cat-file -p ${h:0:12}})"; }
+_safe_mkdir_p .substrate; _safe_dest "$INSTALL_MARK"; rm -f "$INSTALL_MARK"
+{ if [ "$FIRST_INSTALL" = "yes" ]; then echo "first install"; else echo "again"; fi
+  cat "$WORK/again"; sed 's/^/~ /' "$WORK/edited"; } > "$INSTALL_MARK"
+# One Git process hashes them all: one for each file made an install a third slower.
+# Not on Windows: its Git is no program of the shell's, and a named pipe is.
+_ask=""
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ;;
+  *) if mkfifo "$WORK/ask" "$WORK/told" 2>/dev/null; then _ask="yes"
+    git hash-object --no-filters --stdin-paths < "$WORK/ask" > "$WORK/told" &
+    exec 8> "$WORK/ask" 9< "$WORK/told"
+    trap 'echo "bootstrap: FAILED — git hash-object stopped, or what was reading this output did. Run this again to finish." >&2; exit 2' PIPE
+  fi;; esac
+_note(){ local h="-"
+  if [ -n "${2:-}" ]; then
+    if [ -n "$_ask" ]; then printf '%s\n' "$2" >&8; IFS= read -r h <&9 || h=""; else h="$(_oid "$2")" || h=""; fi
+    if [ -z "$h" ]; then echo "bootstrap: FAILED — git hash-object gave no answer for $2. Run this again to finish." >&2; exit 2; fi
+  fi
+  printf '%s %s\n' "$h" "${1#./}" >> "$INSTALL_MARK"; }
+# A re-run fills this folder again. On a first install with --force nothing is kept beside.
+if [ "$FORCE" = "yes" ] && [ -d "$KIT_VERSION_DIR" ]; then _safe_dest "$KIT_VERSION_DIR/x"; rm -rf "$KIT_VERSION_DIR"; fi
+# A file name as it is printed: plain ASCII, because an older engine reads this output as UTF-8.
+# Under a UTF-8 locale the bash of a Mac quotes half the bytes of a character and leaves the rest.
+_shown(){ ( LC_ALL=C; case "$1" in *[!\ -~]*) printf '%q' "$1" | LC_ALL=C tr -c ' -~' '?';; *) printf '%s' "$1";; esac ); }
+# Whether the file that is here stays.
+_keep(){ _here "$1" || return 1
+  if _listed "$1" leave; then return 0; fi
+  if _listed "$1" half; then return 1; fi
+  if [ "$FORCE" != "yes" ]; then return 0; fi
+  if [ "$FIRST_INSTALL" = "yes" ]; then return 1; fi
+  [ -L "$1" ] || _listed "$1" own; }
+# A file that stays: say whose it is, and put the kit's version beside the project's.
+_beside(){ local s="$1" d="$2" m="$3" k
+  if _listed "$d" leave && ! _listed "$d" own; then echo "    SKIP $d"; return 0; fi
+  if [ -L "$d" ]; then echo "    LINK $d  (left as it is. The kit does not write through links: an upgrade stops until this is a regular file)"; return 0; fi
+  # A file with the very bytes the kit would write is the kit's, whoever put it there.
+  if cmp -s "$s" "$d" 2>/dev/null; then printf '%s\n' "$d" >> "$WORK/taken"; echo "    SKIP $d"; return 0; fi
+  if _listed "$d" edited; then    # on record goes what the kit wrote, so the next upgrade sees the change
+    mkdir -p "$WORK/as-written/$(dirname "$d")"; cp "$s" "$WORK/as-written/$d"
+    echo "    SKIP $d  (changed since the kit wrote it)"; return 0
+  fi
+  case "$d" in scripts/*|manage.sh|.substrate/*) echo "    SKIP $d"; return 0;; esac
+  if [ "$FIRST_INSTALL" != "yes" ] && ! _listed "$d" own; then echo "    SKIP $d"; return 0; fi
+  k="$KIT_VERSION_DIR/$d"; _dir "$k"; _safe_mkdir_p "$DIR"; _safe_dest "$k"; rm -f "$k"; cp "$s" "$k"; [ -z "$m" ] || chmod "$m" "$k"
+  printf '%s\n' "$d" >> "$WORK/had"; echo "    KEPT $d  (yours; the kit's version is $k)"; }
+# put FILE DEST [MODE]: the one way a finished file gets into the project.
+QUIET="no"
+put(){ local s="$1" d="${2#./}" m="${3:-}"; _dir "$d"; _safe_mkdir_p "$DIR"; _safe_dest "$d"
+  if _keep "$d"; then _beside "$s" "$d" "$m"; return 0; fi
+  _over "$d"; _note "$d" "$s"
+  if [ -e "$STAGED" ] || [ -L "$STAGED" ]; then rm -f "$STAGED"; fi
+  if [ -L "$d" ] || { [ -e "$d" ] && [ ! -f "$d" ]; }; then rm -f "$d"; fi    # `mv` replaces a file itself
+  cp "$s" "$STAGED"; [ -z "$m" ] || chmod "$m" "$STAGED"
+  mv -f "$STAGED" "$d"          # in one step: a file is here whole or not at all
+  if [ "$QUIET" != "yes" ]; then echo "    +    $d"; fi; }
+copy(){ put "$1" "$2" "${3:-}"; }
+render(){ _rendered "$1"; put "$WORK/stage" "$2" "${3:-}"; }
+# Whether a file this script writes itself is to be written.
+_need(){ _here "$1" || return 0; if _listed "$1" leave; then return 1; fi; [ "$FORCE" = "yes" ] || _listed "$1" half; }
 # wprep / wappend: the SAME per-write no-follow invariant copy()/render() inline, for the
 # DIRECT redirection sites below (render_precommit + the config/lock/sandbox/docs/metadata
 # `>`/`>>` writes). v3.8.13's _safe_dest guard was wired only into copy()/render(), so these
@@ -128,7 +350,7 @@ render(){ local s="$1" d="$2" m="${3:-}"; _safe_mkdir_p "$(dirname "$d")"; _safe
 #          creates a fresh regular file instead of following a planted link.
 #   wappend (`>>` to .gitattributes/.gitignore, which must KEEP existing content): validate the
 #          parent and REFUSE if the leaf is a symlink (a legit tracked dotfile is a regular file).
-wprep(){ _safe_mkdir_p "$(dirname "$1")"; _safe_dest "$1"; rm -f "$1"; }
+wprep(){ _dir "$1"; _safe_mkdir_p "$DIR"; _safe_dest "$1"; _over "$1"; _note "$1"; rm -f "$1"; }
 # Portable hard-link count / permission bits (GNU `stat -c` else BSD `stat -f`; fallbacks are safe).
 _nlink(){ stat -c %h "$1" 2>/dev/null || stat -f %l "$1" 2>/dev/null || echo 1; }
 _pmode(){ stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null || echo ""; }
@@ -142,15 +364,47 @@ _pmode(){ stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null || echo ""
 wappend(){ _safe_dest "$1"; if [ -L "$1" ]; then echo "bootstrap: refusing — $1 is a symlink (would append outside the repo)" >&2; exit 2; fi
   if [ -e "$1" ] && [ "$(_nlink "$1")" -gt 1 ]; then
     local t m; m="$(_pmode "$1")"; t="$(mktemp "$(dirname "$1")/.wa.XXXXXX")" || { echo "bootstrap: cannot stage $1" >&2; exit 2; }
-    cat "$1" > "$t"; [ -n "$m" ] && chmod "$m" "$t"; mv -f "$t" "$1"; fi; }
+    cat "$1" > "$t"; [ -n "$m" ] && chmod "$m" "$t"; mv -f "$t" "$1"; fi
+  # A last line without a newline is ended first. It ran into the kit's line (v3.15.10):
+  # `private.txt` became `private.txtdocs/CURRENT_SESSION.md`, which ignores neither.
+  if [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then echo >> "$1"; fi; }
+# Take apart the two lines an earlier install joined that way: FILE, and the first line it added.
+# `packages/a/docs/CURRENT_SESSION.md` and `*docs/CURRENT_SESSION.md` may be rules of the project's
+# own. Sure is only what Git has: the file with that last line and no newline after it. Without that,
+# a line is taken apart when it reads as two (`private.txt` + `docs/...`), and else it is named.
+_part_lines(){ local f="$1" add="$2" l own c hit one asked="no"
+  if grep -Eq '^  "schema": 2,' .substrate/install.json 2>/dev/null && ! grep -Fq '"project_files_unsettled": true' .substrate/install.json; then asked="yes"; fi
+  if [ "$FIRST_INSTALL" = "yes" ] || [ ! -f "$f" ] || [ -L "$f" ] || ! LC_ALL=C grep -Fq -- "$add" "$f"; then return 0; fi
+  : > "$WORK/parted"; hit=""
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in "$add"|"#"*) ;; ?*"$add")
+      own="${l%"$add"}"
+      for c in $(git log --format=%H -- "$f" 2>/dev/null) ""; do
+        if [ -n "$c" ] && [ "$(git show "$c:./$f" 2>/dev/null | tail -n 1; echo x)" = "${own}x" ]; then break; fi
+      done
+      if [ -z "$c" ]; then case "$own" in */|*"!") own="";; *[.\ ]*[A-Za-z0-9]) ;;
+        *) if [ "$asked" = "no" ] && [ ! -d "${l%/*}" ]; then echo "    LOOK $f: \`$l\` may be two rules that an earlier install joined. If it is, put \`$add\` on a line of its own."; fi; own="";; esac; fi
+      if [ -n "$own" ] && [ ! -d "${l%/*}" ]; then
+        printf '%s\n%s\n' "$own" "$add" >> "$WORK/parted"; hit="$hit$own
+"; continue; fi;;
+    esac
+    printf '%s\n' "$l" >> "$WORK/parted"
+  done < "$f"
+  if [ -z "$hit" ]; then return 0; fi
+  wappend "$f"; cat "$WORK/parted" > "$f"
+  while IFS= read -r one; do
+    [ -n "$one" ] || continue
+    echo "    FIX  $f: an earlier install wrote its first line onto the end of your last one, so \`$one\` did not count. It is a line of its own again."
+    if [ "$f" != ".gitignore" ]; then continue; fi
+    c="$(git ls-files -c -i -x "$one" 2>/dev/null | head -n 5 | tr '\n' ' ')"
+    if [ -n "$c" ]; then echo "    FIX  $f: these are in Git although \`$one\` ignores them: ${c}(to take one out and keep the file: git rm --cached FILE)"; fi
+  done <<< "$hit"; }
 # render_precommit: render + strip profile/lang marker blocks.
 #   starter  -> strip standard + strict blocks
 #   standard -> strip strict blocks
 #   strict   -> keep all
 #   lang != python -> strip python-only blocks
-render_precommit(){ local s="$1" d="$2"; _safe_mkdir_p "$(dirname "$d")"; _safe_dest "$d"
-  if [ -e "$d" ] && [ "$FORCE" != "yes" ]; then echo "    SKIP ${d#./}"; return; fi
-  local tmp; tmp="$(mktemp)"
+render_precommit(){ local s="$1" d="$2" tmp="$WORK/precommit"
   # {{PY}} = substrate-venv python (always present after `manage.sh setup`,
   # has PyYAML + stdlib — runs validators in any language repo).
   sed -e "s#{{RUN_PREFIX}}#$RUN_PREFIX#g" -e "s#{{PY}}#.substrate/venv/bin/python#g" "$s" > "$tmp"
@@ -163,7 +417,7 @@ render_precommit(){ local s="$1" d="$2"; _safe_mkdir_p "$(dirname "$d")"; _safe_
   if [[ "$LANG_PRIMARY" != "python" ]]; then
     awk '/^ *# >>> python-only$/{skip=1} /^ *# <<< python-only$/{skip=0; next} !skip' "$tmp" > "$tmp.2" && mv "$tmp.2" "$tmp"
   fi
-  rm -f "$d"; grep -v '^ *# >>> \|^ *# <<< ' "$tmp" > "$d"; rm -f "$tmp"; echo "    +    ${d#./}"
+  grep -v '^ *# >>> \|^ *# <<< ' "$tmp" > "$WORK/stage"; put "$WORK/stage" "$d"
 }
 echo "==> Installing Agent Substrate Kit v3 into $REPO_ROOT (profile=$PROFILE lang=$LANG_PRIMARY)"
 # scripts/ is RESERVED by the substrate. If the target already has a scripts/ with the
@@ -174,8 +428,8 @@ if [ -d scripts ]; then
   _preexisting=""
   for _pf in scripts/*; do
     [ -f "$_pf" ] || continue
-    _bn="$(basename "$_pf")"
-    [ -f "$KIT_DIR/scripts/$_bn" ] && continue   # substrate-owned (about to be (re)written)
+    _bn="${_pf##*/}"
+    if [ -f "$KIT_DIR/scripts/$_bn" ] || [ -f "$KIT_DIR/extras/$_bn" ]; then continue; fi   # substrate-owned
     _preexisting="$_preexisting $_bn"
   done
   if [ -n "$_preexisting" ]; then
@@ -184,11 +438,23 @@ if [ -d scripts ]; then
   fi
 fi
 _safe_mkdir_p scripts .substrate
-for f in "$KIT_DIR"/scripts/*; do [ -f "$f" ] || continue; copy "$f" "scripts/$(basename "$f")" +x; done
+for f in "$KIT_DIR"/scripts/*; do [ -f "$f" ] || continue; copy "$f" "scripts/${f##*/}" +x; done
 # Extras (heavier ceremony) install only at strict profile.
-if [[ "$PROFILE" == "strict" ]]; then for f in "$KIT_DIR"/extras/*.py; do [ -f "$f" ] || continue; copy "$f" "scripts/$(basename "$f")" +x; done; fi
+if [[ "$PROFILE" == "strict" ]]; then for f in "$KIT_DIR"/extras/*.py; do [ -f "$f" ] || continue; copy "$f" "scripts/${f##*/}" +x; done; fi
 # Substrate config: manage.sh + doctor read this. Operator may edit LINT/TYPECHECK/TEST commands.
-if [ ! -e .substrate/config ] || [ "$FORCE" == "yes" ]; then
+# It holds commands and choices of the project's too, so a later run sets only the values it is for.
+_set(){ local v; v="$(_was "$1")"; if [ "$v" = "$2" ]; then return 0; fi
+  if [ -n "$v" ]; then sed "s/^\([[:space:]]*$1=\)[\"']\{0,1\}[A-Za-z0-9]*[\"']\{0,1\}/\1\"$2\"/" .substrate/config
+  else cat .substrate/config; if [ -n "$(tail -c 1 .substrate/config)" ]; then echo; fi; printf '%s="%s"\n' "$1" "$2"; fi > "$WORK/config"
+  _safe_dest .substrate/config; rm -f "$STAGED"; cp "$WORK/config" "$STAGED"; mv -f "$STAGED" .substrate/config
+  echo "    ~    .substrate/config: $1=\"$2\""; }
+if [ "$FIRST_INSTALL" = "no" ] && [ -f .substrate/config ] && [ ! -L .substrate/config ] && ! _listed .substrate/config half; then
+  if [ "$FORCE" = "yes" ] && ! _listed .substrate/config leave; then
+    _set SUBSTRATE_PROFILE "$PROFILE"; _set SUBSTRATE_LANG "$LANG_PRIMARY"; _set SUBSTRATE_RUNNER "$RUNNER"
+    _set SUBSTRATE_SANDBOX "$SANDBOX"; _set SUBSTRATE_REMOTE_GOVERNANCE "$REMOTE_GOVERNANCE"
+    if [ "$HOST_SANDBOX" = "off" ]; then _set SUBSTRATE_HOST_SANDBOX off; fi
+  fi
+elif _need .substrate/config; then
   wprep .substrate/config
   { echo "# Written by bootstrap.sh; parsed as DATA by scripts/_substrate_config.sh."; echo "# Do NOT source this file as shell."
     echo "SUBSTRATE_PROFILE=\"$PROFILE\""
@@ -210,16 +476,16 @@ fi
 # and the runtime hook refuse to go BELOW it, so a PR can't flip strict->standard
 # to disable strict-only behavior. CODEOWNED + frozen by the trusted-base guard;
 # lowering it is a deliberate, reviewed act. (Re)written to match the install.
-wprep .substrate/required_profile; echo "$PROFILE" > .substrate/required_profile; echo "    +    .substrate/required_profile"
+if _need .substrate/required_profile; then wprep .substrate/required_profile; echo "$PROFILE" > .substrate/required_profile; echo "    +    .substrate/required_profile"; fi
 # Sandbox LOCK: the minimum containment requirement, frozen like required_profile.
 # `--profile strict+sandbox` pins this to 1, so a PR can RAISE but never silently
 # DISABLE containment (check_substrate_config + trusted-base enforce it). v3.5.1.
-wprep .substrate/required_sandbox; echo "$SANDBOX" > .substrate/required_sandbox; echo "    +    .substrate/required_sandbox"
+if _need .substrate/required_sandbox; then wprep .substrate/required_sandbox; echo "$SANDBOX" > .substrate/required_sandbox; echo "    +    .substrate/required_sandbox"; fi
 # Remote-governance LOCK: the minimum remote-governance requirement, frozen like
 # required_profile/required_sandbox. `--profile *+remote` pins this to 1 so a PR can
 # RAISE but never silently DISABLE remote governance (check_substrate_config +
 # trusted-base enforce it). Orthogonal to the profile — decoupled from strict. v3.6.0.
-wprep .substrate/required_remote_governance; echo "$REMOTE_GOVERNANCE" > .substrate/required_remote_governance; echo "    +    .substrate/required_remote_governance"
+if _need .substrate/required_remote_governance; then wprep .substrate/required_remote_governance; echo "$REMOTE_GOVERNANCE" > .substrate/required_remote_governance; echo "    +    .substrate/required_remote_governance"; fi
 # Release/upgrade TRUST ANCHOR (v3.7.13): copy the kit maintainer's minisign public key so
 # this repo can VERIFY the authenticity of a kit release before applying an upgrade
 # (scripts/verify_release.py / `./manage.sh verify-release`). Public key only — no secret.
@@ -230,7 +496,7 @@ fi
 # Written always so it's discoverable + editable; only ENFORCED when SUBSTRATE_SANDBOX=1.
 # backend=auto prefers @anthropic-ai/sandbox-runtime (srt) if present, else the OS-native
 # primitive (Linux bubblewrap / macOS seatbelt), else none (fail-closed in strict+sandbox).
-if [ ! -e .substrate/sandbox.json ] || [ "$FORCE" == "yes" ]; then
+if _need .substrate/sandbox.json; then
   wprep .substrate/sandbox.json
   { echo '{'
     echo '  "backend": "auto",'
@@ -253,23 +519,52 @@ if [[ "$LANG_PRIMARY" == "python" ]]; then render "$KIT_DIR/templates/pyproject.
   # we tell the operator instead of editing their file.
   if [ -f pyproject.toml ] && ! grep -q '^\[tool\.ruff' pyproject.toml; then
     echo "    note: pyproject.toml is yours (kept as-is) and has no [tool.ruff] section."
-    echo "          The substrate's own gates already skip substrate-owned dirs, but for direct"
-    echo "          \`ruff\`/editor runs add:  [tool.ruff]  extend-exclude = [\"scripts\", \"extras\"]"
+    echo "          The kit's commit hooks skip the kit's own files, but for direct"
+    echo "          \`ruff\`/editor runs add:  [tool.ruff]  extend-exclude = [\"scripts\", \".substrate\"]"
   fi
 fi
 render_precommit "$KIT_DIR/templates/pre-commit-config.yaml.template" .pre-commit-config.yaml
+# --install-tools runs `./manage.sh setup`, so one that is not the kit's was refused above (v3.8.22).
 render "$KIT_DIR/templates/manage.sh.template" manage.sh +x
 render "$KIT_DIR/templates/codex/config.toml.template" .codex/config.toml; render "$KIT_DIR/templates/codex/hooks.json.template" .codex/hooks.json; render "$KIT_DIR/templates/claude/settings.json.template" .claude/settings.json
-# Skills: copy the whole skill dir (SKILL.md + any references/) to both harnesses.
-for sd in "$KIT_DIR"/skills/*; do [ -d "$sd" ] || continue; sn="$(basename "$sd")"; _safe_mkdir_p ".agents/skills" ".claude/skills"; _safe_dest ".claude/skills/$sn"; _safe_dest ".agents/skills/$sn"
-  if [ -d ".claude/skills/$sn" ] && [ "$FORCE" != "yes" ]; then echo "    SKIP .claude/skills/$sn"; else rm -rf ".claude/skills/$sn"; cp -R "$sd" ".claude/skills/$sn"; echo "    +    .claude/skills/$sn"; fi
-  if [ -d ".agents/skills/$sn" ] && [ "$FORCE" != "yes" ]; then echo "    SKIP .agents/skills/$sn"; else rm -rf ".agents/skills/$sn"; cp -R "$sd" ".agents/skills/$sn"; echo "    +    .agents/skills/$sn"; fi
+# Skills: the whole skill folder (SKILL.md + any references/) for both harnesses. A folder of that
+# name that was here first stays as it is. Later the kit's files in it are replaced, and what is
+# known to be the project's is never moved: it was set aside and put back, and a run that was
+# stopped in between lost it.
+_ours_in(){ local f any=""       # whether folder $1 is empty, or holds a file an earlier run of this script wrote
+  while IFS= read -r f; do any="yes"; if _listed "$f" half || _listed "$f" edited; then return 0; fi; done < <(find "$1" ! -type d)
+  [ -z "$any" ]; }
+put_skill(){ local s="$1" d="$2" f QUIET="yes"
+  if [ -L "$d" ] && { [ "$FORCE" != "yes" ] || [ "$FIRST_INSTALL" = "no" ]; }; then
+    echo "    LINK $d  (left as it is. The kit does not write through links: an upgrade stops until this is a regular folder)"; return 0
+  fi
+  if [ -d "$d" ] && [ "$FORCE" != "yes" ] && ! _ours_in "$d"; then
+    while IFS= read -r f; do
+      if cmp -s "$f" "$s/${f#"$d"/}"; then printf '%s\n' "$f" >> "$WORK/taken"
+      elif [ "$FIRST_INSTALL" = "yes" ] || _listed "$f" own; then printf '%s\n' "$f" >> "$WORK/had"; fi
+    done < <(find "$d" -type f)
+    echo "    SKIP $d"; return 0
+  fi
+  if [ -L "$d" ]; then rm -f "$d"; fi
+  if [ -d "$d" ]; then
+    while IFS= read -r -d '' f; do
+      if [ "$FORCE" != "yes" ]; then if ! _listed "$f" half; then continue; fi
+      elif [ "$FIRST_INSTALL" = "no" ] && _listed "$f" own; then
+        if [ ! -e "$s/${f#"$d"/}" ]; then echo "    KEPT $(_shown "$f")  (yours)"; fi; continue
+      elif [ -L "$f" ]; then echo "    -    $(_shown "$f")  (a link in a folder the kit replaces)"; fi
+      _over "$f"; rm -f "$f"
+    done < <(find "$d" ! -type d -print0)
+  fi
+  while IFS= read -r f; do put "$f" "$d/${f#"$s"/}"; done < <(find "$s" -type f | LC_ALL=C sort)
+  echo "    +    $d"; }
+for sd in "$KIT_DIR"/skills/*; do [ -d "$sd" ] || continue; sn="${sd##*/}"; _safe_mkdir_p ".agents/skills" ".claude/skills"; _safe_dest ".claude/skills/$sn"; _safe_dest ".agents/skills/$sn"
+  put_skill "$sd" ".claude/skills/$sn"; put_skill "$sd" ".agents/skills/$sn"
 done
-_safe_mkdir_p .claude/agents .codex/agents; for f in "$KIT_DIR"/agents/claude/*; do [ -f "$f" ] && copy "$f" ".claude/agents/$(basename "$f")"; done; for f in "$KIT_DIR"/agents/codex/*; do [ -f "$f" ] && copy "$f" ".codex/agents/$(basename "$f")"; done
+_safe_mkdir_p .claude/agents .codex/agents; for f in "$KIT_DIR"/agents/claude/*; do [ -f "$f" ] && copy "$f" ".claude/agents/${f##*/}"; done; for f in "$KIT_DIR"/agents/codex/*; do [ -f "$f" ] && copy "$f" ".codex/agents/${f##*/}"; done
 _safe_mkdir_p docs/decisions docs/postmortems docs/knowledge docs/templates docs/blind-spot-checklists
 copy "$KIT_DIR/templates/0000-adr-template.md" docs/decisions/0000-template.md; copy "$KIT_DIR/templates/postmortem_template.md" docs/postmortems/_template.md; copy "$KIT_DIR/templates/knowledge_doc_template.md" docs/knowledge/_template.md; copy "$KIT_DIR/templates/finding_response.md" docs/templates/finding_response.md; copy "$KIT_DIR/templates/diy_ultrareview_prompts.md" docs/templates/diy_ultrareview_prompts.md
-for f in "$KIT_DIR"/templates/blind-spot-checklists/*.md; do [ -f "$f" ] && copy "$f" "docs/blind-spot-checklists/$(basename "$f")"; done
-if [ ! -e docs/HISTORY.md ] || [ "$FORCE" == "yes" ]; then wprep docs/HISTORY.md; cat > docs/HISTORY.md <<'HISTORY'
+for f in "$KIT_DIR"/templates/blind-spot-checklists/*.md; do [ -f "$f" ] && copy "$f" "docs/blind-spot-checklists/${f##*/}"; done
+if _need docs/HISTORY.md; then wprep docs/HISTORY.md; cat > docs/HISTORY.md <<'HISTORY'
 # HISTORY.md — Append-only project changelog
 
 **DO NOT EDIT prior entries.** Update only via `scripts/append_history.py`.
@@ -277,7 +572,7 @@ This file is `merge=union` in `.gitattributes` so concurrent branch entries comb
 
 HISTORY
 echo "    +    docs/HISTORY.md"; fi
-if [ ! -e docs/REJECTED.md ] || [ "$FORCE" == "yes" ]; then wprep docs/REJECTED.md; cat > docs/REJECTED.md <<'REJECTED'
+if _need docs/REJECTED.md; then wprep docs/REJECTED.md; cat > docs/REJECTED.md <<'REJECTED'
 # REJECTED.md — Append-only log of rejected approaches
 
 **DO NOT EDIT prior entries.** Append only via `./manage.sh reject`
@@ -290,8 +585,8 @@ For a decision that needs full context and consequences, write an ADR in
 `docs/decisions/` instead; this file is for one-liners.
 
 REJECTED
-echo "    +    docs/HISTORY.md"; fi
-if [ ! -e docs/README.md ] || [ "$FORCE" == "yes" ]; then wprep docs/README.md; cat > docs/README.md <<'DOCS'
+echo "    +    docs/REJECTED.md"; fi
+if _need docs/README.md; then wprep docs/README.md; cat > docs/README.md <<'DOCS'
 # docs/
 
 Project documentation index.
@@ -311,7 +606,7 @@ TODO.' > docs/ARCHITECTURE.md; echo "    +    docs/ARCHITECTURE.md"; }
 [ -e docs/INTENT.md ] || { wprep docs/INTENT.md; echo '# Intent
 
 TODO.' > docs/INTENT.md; echo "    +    docs/INTENT.md"; }
-if [ ! -e docs/knowledge/00_substrate.md ] || [ "$FORCE" == "yes" ]; then wprep docs/knowledge/00_substrate.md; { echo '---'; echo 'purpose: Universal Agent Substrate Kit v3 files installed in this repo.'; echo "last_human_reviewed: $TODAY"; echo 'covers:'; find scripts -maxdepth 1 -type f \( -name '*.py' -o -name '*.sh' \) | sort | while read -r p; do echo "  - $p"; done; echo '---'; echo; echo '# Substrate'; echo; echo 'This document covers the installed AI/self-audit substrate scripts.'; } > docs/knowledge/00_substrate.md; echo "    +    docs/knowledge/00_substrate.md"; fi
+if _need docs/knowledge/00_substrate.md; then wprep docs/knowledge/00_substrate.md; { echo '---'; echo 'purpose: Universal Agent Substrate Kit v3 files installed in this repo.'; echo "last_human_reviewed: $TODAY"; echo 'covers:'; find scripts -maxdepth 1 -type f \( -name '*.py' -o -name '*.sh' \) | sort | while read -r p; do echo "  - $p"; done; echo '---'; echo; echo '# Substrate'; echo; echo 'This document covers the installed AI/self-audit substrate scripts.'; } > docs/knowledge/00_substrate.md; echo "    +    docs/knowledge/00_substrate.md"; fi
 # Consumer install OMITS the kit's heavy behavioral self-tests (test_hook_scripts,
 # test_doc_consistency): on byte-identical vendored code they re-prove what the kit's
 # OWN CI already proves, adding ~2 min to every consumer CI run for ~zero marginal
@@ -328,7 +623,7 @@ if [[ "$DEV_TESTS" != "yes" ]]; then
 fi
 for f in "$KIT_DIR"/tests/*.py; do
   [ -f "$f" ] || continue
-  bn="$(basename "$f")"
+  bn="${f##*/}"
   if [[ -n "$STRIP_TESTS" ]] && printf '%s\n' "$STRIP_TESTS" | grep -qxF "$bn"; then
     echo "    -    tests/$bn  (kit self-test; omitted from install — see --dev-tests)"; continue
   fi
@@ -353,7 +648,7 @@ done
 # no kit checkout, no re-bootstrap. Same dormant-staging pattern as the workflow tiers.
 copy "$KIT_DIR/templates/pre-commit-config.yaml.template" .substrate/pre-commit-config.yaml.template
 for _xf in "$KIT_DIR"/extras/*.py; do
-  [ -f "$_xf" ] && copy "$_xf" ".substrate/extras/$(basename "$_xf")"
+  [ -f "$_xf" ] && copy "$_xf" ".substrate/extras/${_xf##*/}"
 done
 # Strict root-of-trust: run base-branch validators against PR content so a PR
 # cannot weaken both the policy and its own validator. This is a REMOTE-governance
@@ -366,25 +661,25 @@ copy "$KIT_DIR/templates/pull_request_template.md" .github/pull_request_template
 # GitHub Copilot reads .github/copilot-instructions.md natively; point it at AGENTS.md.
 copy "$KIT_DIR/templates/copilot-instructions.md" .github/copilot-instructions.md
 # Path-scoped Copilot instructions (the dir copilot-instructions.md references).
-_safe_mkdir_p .github/instructions; for f in "$KIT_DIR"/templates/github/*.instructions.md; do [ -f "$f" ] && copy "$f" ".github/instructions/$(basename "$f")"; done
+_safe_mkdir_p .github/instructions; for f in "$KIT_DIR"/templates/github/*.instructions.md; do [ -f "$f" ] && copy "$f" ".github/instructions/${f##*/}"; done
 # Copilot coding-agent hooks (preToolUse exfil guard via adapter + session handoff).
 _safe_mkdir_p .github/hooks; copy "$KIT_DIR/templates/github/exfil-guard.hook.json" .github/hooks/exfil-guard.json
 # Language-aware Dependabot: the project ecosystem + github-actions. The project
 # entry excludes scripts/ (v3.10.7): a pip entry at / otherwise finds
 # scripts/substrate-requirements.txt and proposes bumps to a substrate-owned file,
 # which strict's trusted-base audit refuses and, once merged, makes upgrade refuse.
-if [ ! -e .github/dependabot.yml ] || [ "$FORCE" == "yes" ]; then
-  wprep .github/dependabot.yml
+dependabot(){ local ECO
   case "$LANG_PRIMARY" in node) ECO="npm";; go) ECO="gomod";; python) ECO="pip";; *) ECO="";; esac
   { echo "# Dependabot — generated for lang=$LANG_PRIMARY. See docs for tuning."; echo "version: 2"; echo "updates:";
     if [ -n "$ECO" ]; then echo "  - package-ecosystem: \"$ECO\""; echo "    directory: \"/\""; echo "    schedule: {interval: \"weekly\"}"; echo "    open-pull-requests-limit: 5"; echo "    labels: [\"dependencies\", \"$LANG_PRIMARY\"]"; echo "    # scripts/ is substrate-owned: its tool pins arrive with kit upgrades."; echo "    exclude-paths:"; echo "      - \"scripts/**\""; fi
     echo "  - package-ecosystem: \"github-actions\""; echo "    directory: \"/\""; echo "    schedule: {interval: \"weekly\"}"; echo "    open-pull-requests-limit: 3"; echo "    labels: [\"dependencies\", \"ci\"]";
     echo "    groups:"; echo "      actions:"; echo "        patterns: [\"*\"]";
-  } > .github/dependabot.yml; echo "    +    .github/dependabot.yml"
-fi
+  } > "$WORK/stage"; put "$WORK/stage" .github/dependabot.yml; }
+dependabot
 if [ "$UI_ENABLED" == "yes" ]; then _safe_mkdir_p design-system/pages design-system/tokens; [ -e design-system/MASTER.md ] || { wprep design-system/MASTER.md; echo '# Design System Master
 
 TODO.' > design-system/MASTER.md; echo "    +    design-system/MASTER.md"; }; fi
+_part_lines .gitattributes 'docs/HISTORY.md merge=union'; _part_lines .gitignore docs/CURRENT_SESSION.md
 if [ ! -e .gitattributes ] || ! grep -q 'docs/HISTORY.md' .gitattributes; then wappend .gitattributes; echo 'docs/HISTORY.md merge=union' >> .gitattributes; echo "    +    .gitattributes"; fi
 # docs/REJECTED.md is append-only like HISTORY, so it needs the same union driver
 # (v3.8.28). Separate guard so an EXISTING install that already has the HISTORY
@@ -396,7 +691,7 @@ if ! grep -q 'docs/REJECTED.md' .gitattributes 2>/dev/null; then wappend .gitatt
 # the reader could not parse. Seed it only when ABSENT — never overwrite a bus.
 if ! grep -q 'AGENT_BUS.md' .gitattributes 2>/dev/null; then wappend .gitattributes; echo 'AGENT_BUS.md merge=union' >> .gitattributes; fi
 if [ ! -e AGENT_BUS.md ] && [ -f "$KIT_DIR/templates/AGENT_BUS.md.template" ]; then copy "$KIT_DIR/templates/AGENT_BUS.md.template" AGENT_BUS.md; fi
-wappend .gitignore; [ -e .gitignore ] || touch .gitignore; for line in docs/CURRENT_SESSION.md docs/.todo_state.json .claude/settings.local.json .substrate/memory/ .substrate/traces/ .substrate/receipts/ .substrate/usage/ .substrate/audits/ .substrate/venv/ .substrate/dep_cooldown_cache.json 'ai/audits/*/audit-report.json' __pycache__/ .venv/ .pytest_cache/ .ruff_cache/ .mypy_cache/ node_modules/ dist/ build/; do grep -qxF "$line" .gitignore || echo "$line" >> .gitignore; done
+wappend .gitignore; [ -e .gitignore ] || touch .gitignore; for line in docs/CURRENT_SESSION.md docs/.todo_state.json .claude/settings.local.json .substrate/memory/ .substrate/traces/ .substrate/receipts/ .substrate/usage/ .substrate/audits/ .substrate/venv/ '.substrate/.installing*' .substrate/dep_cooldown_cache.json 'ai/audits/*/audit-report.json' __pycache__/ .venv/ .pytest_cache/ .ruff_cache/ .mypy_cache/ node_modules/ dist/ build/; do grep -qxF "$line" .gitignore || echo "$line" >> .gitignore; done
 [ -e docs/.todo_state.json ] || { wprep docs/.todo_state.json; echo '{"version":1,"items":[]}' > docs/.todo_state.json; }
 # Run substrate tools from the KIT, never the target's `scripts/` copy (v3.8.21 / bootstrap:323):
 # on a non-force install into a repo with a pre-existing `scripts/update_manifest.py` collision,
@@ -413,7 +708,16 @@ KIT_VER="$(tr -d '[:space:]' < "$KIT_DIR/VERSION" 2>/dev/null || echo 0.0.0)"
 KIT_COMMIT="${SUBSTRATE_KIT_COMMIT:-$(git -C "$KIT_DIR" rev-parse --short HEAD 2>/dev/null || echo none)}"
 KIT_SRC="${SUBSTRATE_KIT_SOURCE:-$(git -C "$KIT_DIR" remote get-url origin 2>/dev/null || echo "$KIT_DIR")}"
 _WJ_RC=0
-python3 "$KIT_DIR/scripts/write_install_json.py" --root . --version "$KIT_VER" --commit "$KIT_COMMIT" \
+# The record names what this run wrote. A file it skipped keeps the hash it had: hashing the folders
+# again made every local change to a kit file "unmodified", and the next upgrade removed it.
+# When Git had to be asked what the project's files are, the next upgrade asks again and tells the
+# person what it finds: nobody sees what an older kit's upgrade makes this script print.
+{ sed -e 1d -e '/^~ /d' -e 's/^[^ ]* //' "$INSTALL_MARK"; cat "$WORK/taken"; } | LC_ALL=C sort -u > "$WORK/wrote"
+LC_ALL=C sort -u "$WORK/own" "$WORK/had" | while IFS= read -r _f; do if [ -f "$_f" ] && ! _listed "$_f" taken; then printf '%s\n' "$_f"; fi; done > "$WORK/project"
+_WJ=(--wrote-from "$WORK/wrote" --as-written "$WORK/as-written" --project-files-from "$WORK/project"); RECORDS="the older version"
+if [ "$FIRST_INSTALL" = "yes" ]; then _WJ+=(--first); RECORDS="$KIT_VER"; elif [ "$FORCE" = "yes" ]; then _WJ+=(--full); RECORDS="$KIT_VER"; fi
+if [ "$OWN_RECORDED" = "no" ]; then _WJ+=(--unsettled); fi
+python3 "$KIT_DIR/scripts/write_install_json.py" --root . --version "$KIT_VER" --commit "$KIT_COMMIT" "${_WJ[@]}" \
   --source "$KIT_SRC" --installed-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --profile "$PROFILE" --lang "$LANG_PRIMARY" --runner "$RUNNER" --ui "$UI_ENABLED" \
   --workflow "$WORKFLOW" --sandbox "$SANDBOX" --remote-governance "$REMOTE_GOVERNANCE" >/dev/null 2>&1 \
@@ -436,7 +740,8 @@ try:
     d = json.load(open(".substrate/install.json"))
 except Exception:
     sys.exit(1)
-if not isinstance(d, dict) or d.get("kit_version") != sys.argv[1]:
+# A run that skips what is here leaves the project at the version it was (v3.15.10).
+if not isinstance(d, dict) or not d.get("kit_version") or sys.argv[2] == sys.argv[1] != d["kit_version"]:
     sys.exit(1)
 owned = d.get("owned_file_sha256")
 if not isinstance(owned, dict) or not owned:
@@ -445,20 +750,21 @@ try:
     live = hashlib.sha256(open("manage.sh", "rb").read()).hexdigest()
 except Exception:
     sys.exit(1)
-sys.exit(0 if owned.get("manage.sh") == live else 1)' "$KIT_VER" 2>/dev/null; }
+sys.exit(0 if owned.get("manage.sh") == live or sys.argv[3] == "skipped" else 1)' "$KIT_VER" "$RECORDS" "$(if grep -Fxq manage.sh "$WORK/wrote"; then echo written; else echo skipped; fi)" 2>/dev/null; }
 # python3 first, then `python` — same interpreter fallback the other bootstrap tool calls use, so a
 # host that only has `python` is not hard-failed here after succeeding everywhere else (v3.8.23 auditor).
 if [ "${_WJ_RC:-1}" -ne 0 ] || [ ! -f .substrate/install.json ] || [ -L .substrate/install.json ] || \
    ! { _prov_records_this_install python3 || _prov_records_this_install python; }; then
   echo "bootstrap: FAILED — provenance/drift baseline (.substrate/install.json) could not be written (writer rc=${_WJ_RC:-?}), is missing/not a regular file, or does not vouch for THIS install (kit_version=$KIT_VER + a matching manage.sh hash); the drift gate would be absent or vouch for the wrong tree. Remove the colliding path and re-run." >&2; exit 2
 fi
+rm -f "$INSTALL_MARK"       # the record is written and vouches for this tree: installed
+if [ -n "$_ask" ]; then exec 8>&- 9<&-; trap - PIPE; fi
+_at="$(sed -n 's/^  "kit_version": "\(.*\)",*$/\1/p' .substrate/install.json)"
+if [ "$_at" != "$KIT_VER" ]; then
+  echo "    note: files that were here were left as they are, so this project stays at v$_at. To bring it to v$KIT_VER:"
+  echo "          python3 \"$KIT_DIR/scripts/substrate_upgrade.py\" --root . --from \"$KIT_DIR\" --allow-unverified --plan"
+fi
 if [ "$INSTALL_TOOLS" == "yes" ]; then
-  # --install-tools runs `./manage.sh setup`, which EXECUTES the local manage.sh. On a non-force
-  # install into a repo with a pre-existing `manage.sh` collision, `render` SKIPped it, so the
-  # target's (attacker's) manage.sh would run as trusted setup code (v3.8.22 / bootstrap:368).
-  # manage.sh is substrate-OWNED, so force-render the kit's version here before executing it —
-  # the trusted entrypoint runs, and a collision is replaced by the kit copy rather than trusted.
-  _saved_force="$FORCE"; FORCE="yes"; render "$KIT_DIR/templates/manage.sh.template" manage.sh +x; FORCE="$_saved_force"
   # Do NOT swallow setup failure (v3.8.23 / bootstrap:388): `|| true` let bootstrap print the
   # normal "installed" message with rc=0 while setup had failed (e.g. `.substrate/venv` pre-created
   # as a regular FILE, so the venv could never be created) — the operator explicitly asked for the

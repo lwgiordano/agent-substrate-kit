@@ -14,7 +14,10 @@ unchanged. Every short text after `NAME=` is given to the vault's scanner:
 where it accepts the text, each reader must read what the vault reads.
 
 In the kit's own CI python-dotenv (a dev dependency) and Node (on the runner)
-must both be there: a missing reader fails. The dotenv package for Node is
+must both be there: a missing reader fails. python-dotenv is run by whichever
+Python has it, the one running the tests or the project's `.venv`: the weekly
+audit runs the suite from `.substrate/venv`, which has the kit's tools only, and
+its first run with these tests failed (2026-12-21). The dotenv package for Node is
 used where `node` can load it (`NODE_PATH`), and is not installed by CI.
 Kit-only: a project's install does not carry this file.
 """
@@ -22,7 +25,6 @@ Kit-only: a project's install does not carry this file.
 from __future__ import annotations
 
 import importlib.util
-import io
 import itertools
 import json
 import os
@@ -75,19 +77,41 @@ def _missing(what: str) -> None:
     pytest.skip(f"{what} is not installed")
 
 
-def _python_dotenv(cases: dict) -> dict:
-    if importlib.util.find_spec("dotenv") is None:
-        _missing("python-dotenv")
-    from dotenv import dotenv_values
+_DOTENV = """
+import io, json, sys
+from dotenv import dotenv_values
+cases = json.load(open(sys.argv[1], encoding="utf-8"))
+out = {}
+for key, text in cases.items():
+    try:
+        # As a program gets it from a file: read with universal newlines.
+        out[key] = dict(dotenv_values(stream=io.StringIO(text, newline=None)))
+    except Exception as e:  # a reader that raises has not agreed
+        out[key] = {"__error": str(e)}
+json.dump(out, open(sys.argv[2], "w", encoding="utf-8"))
+"""
 
-    out = {}
-    for key, text in cases.items():
+
+def _python_with_dotenv(root: Path = KIT, here: str = sys.executable) -> str | None:
+    """The first Python that can load python-dotenv: this one, or the project's."""
+    for python in (here, str(root / ".venv" / "bin" / "python")):
         try:
-            # As a program gets it from a file: read with universal newlines.
-            out[key] = dict(dotenv_values(stream=io.StringIO(text, newline=None)))
-        except Exception as e:  # noqa: BLE001  (a reader that raises has not agreed)
-            out[key] = {"__error": str(e)}
-    return out
+            if subprocess.run([python, "-c", "import dotenv"], capture_output=True,
+                              timeout=60).returncode == 0:
+                return python
+        except OSError:
+            continue
+    return None
+
+
+def _python_dotenv(cases: dict, tmp_path: Path) -> dict:
+    python = _python_with_dotenv()
+    if python is None:
+        _missing("python-dotenv")
+    src, dst = tmp_path / "py-cases.json", tmp_path / "py-read.json"
+    src.write_text(json.dumps(cases), encoding="utf-8")
+    subprocess.run([python, "-c", _DOTENV, str(src), str(dst)], check=True, timeout=300)
+    return json.loads(dst.read_text(encoding="utf-8"))
 
 
 def _node_readers(cases: dict, tmp_path: Path) -> dict:
@@ -108,7 +132,7 @@ def _node_readers(cases: dict, tmp_path: Path) -> dict:
 def _readers(cases: dict, tmp_path: Path, monkeypatch) -> dict:
     # A name a value may reference: a reader that expands `${a}` shows itself.
     monkeypatch.setenv("a", "EXPANDED")
-    return {"python-dotenv": _python_dotenv(cases), **_node_readers(cases, tmp_path)}
+    return {"python-dotenv": _python_dotenv(cases, tmp_path), **_node_readers(cases, tmp_path)}
 
 
 def _texts(alphabet: list[str], upto: int, longer: int):
@@ -123,6 +147,23 @@ def _texts(alphabet: list[str], upto: int, longer: int):
 def _report(problems: list[str], accepted: int) -> None:
     assert accepted > 1000, f"only {accepted} cases reached the readers"
     assert not problems, f"{len(problems)} disagreement(s), the first:\n" + "\n".join(problems[:12])
+
+
+def test_the_reader_is_found_in_the_projects_environment_too(tmp_path) -> None:
+    """The weekly audit runs this suite from `.substrate/venv`, where python-dotenv
+    is not installed. The project's `.venv` has it, and is asked next."""
+    def fake(path: Path, code: int) -> str:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/bin/sh\nexit {code}\n", encoding="utf-8")
+        path.chmod(0o755)
+        return str(path)
+
+    without = fake(tmp_path / "tools" / "python", 1)
+    assert _python_with_dotenv(tmp_path, without) is None, "no environment has it"
+    project = fake(tmp_path / ".venv" / "bin" / "python", 0)
+    assert _python_with_dotenv(tmp_path, without) == project
+    has = fake(tmp_path / "has" / "python", 0)
+    assert _python_with_dotenv(tmp_path, has) == has, "the one running the tests comes first"
 
 
 def test_what_the_vault_writes_every_reader_reads_back(tmp_path, monkeypatch) -> None:

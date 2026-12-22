@@ -180,7 +180,7 @@ def inventory(root: Path) -> list[tuple[str, str, bytes]]:
 
 def _blob_id(data: bytes, like: str) -> str:
     """The id Git gives a blob with this content, in the repository's hash."""
-    h = hashlib.sha256() if len(like) == 64 else hashlib.sha1()  # noqa: S324 - Git's object id
+    h = hashlib.sha256() if len(like) == 64 else hashlib.sha1(usedforsecurity=False)  # Git's object id
     h.update(b"blob %d\0" % len(data))
     h.update(data)
     return h.hexdigest()

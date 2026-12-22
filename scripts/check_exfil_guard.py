@@ -242,6 +242,13 @@ def _command_cwd(hook: dict) -> str:
     return os.getcwd()
 
 
+# Claude Code's tools whose input is a command line. Monitor streams the output of
+# one, and is a second way to run any command; PowerShell is the shell on Windows.
+# Only Bash was guarded (v3.15.10). The matcher in .claude/settings.json names the
+# same three, and the doctor compares the two.
+SHELL_TOOLS = ("Bash", "Monitor", "PowerShell")
+
+
 def main() -> int:
     started = time.monotonic()
     # Compute the containment requirement BEFORE parsing, so a malformed Bash
@@ -259,11 +266,24 @@ def main() -> int:
     try:
         raw = sys.stdin.read()
         hook = json.loads(raw) if raw.strip() else {}
+    except RecursionError:
+        # Nested past what this reader takes, and not malformed: the host has read it and
+        # would run the command. Letting it go is an allow nobody decided (v3.15.10).
+        print("exfil-guard: BLOCKED. The tool call is nested too deeply to be read, so it was "
+              "not judged.", file=sys.stderr)
+        _usage(_r, "deny", "payload nested past the reader", started)
+        return 2
     except Exception:
         return _block_required("hook input was malformed") if required else 0
-    # Only guard the shell tool; non-Bash tools are NOT shell execution (governed
-    # by Read/Edit permission rules). None (absent) falls through to inspection.
-    if hook.get("tool_name") not in (None, "Bash"):
+    # A list or a string raised here, the hook exited 1, and a host does not read
+    # that as a refusal: a payload that is no object is a malformed one (v3.15.10).
+    if not isinstance(hook, dict):
+        return _block_required("hook input was not an object") if required else 0
+    # Only guard the tools that run shell text; the others are NOT shell execution
+    # (governed by Read/Edit permission rules). An absent name, or one that is no
+    # name, falls through to inspection.
+    tool = hook.get("tool_name")
+    if isinstance(tool, str) and tool not in SHELL_TOOLS:
         return 0
     tool_input = hook.get("tool_input")
     if not isinstance(tool_input, dict):

@@ -112,11 +112,26 @@ _SENSITIVE = re.compile(
     r"\.aws/credentials|\.ssh/id_(?!\w+\.pub)|\.netrc|\.npmrc|\.pypirc|"
     r"service[_-]?account.*\.json|gcloud.*credentials)"
 )
+def _flags(takes_word: str) -> str:
+    """Flags between an interpreter and its inline script: `python3.12 -u -X utf8 -c`.
+    At most six, so the search stays linear. A word of its own follows a long flag or
+    one of the letters in `takes_word`, and nothing else: in `python3 -u app.py -c x`
+    the -c is the script's, and in `python3 -m pytest -c x` the module's."""
+    return (r"(?:\s+(?:--[\w=.:,/@-]+(?:\s+(?!-)[\w=.:,/@-]+)?"
+            r"|-(?!-)[\w=.:,/@-]+"
+            r"(?:(?<=(?-i:[" + takes_word + r"]))\s+(?!-)[\w=.:,/@-]+)?)){0,6}?")
+
+
 _READ_VERBS = re.compile(
     r"(?i)\b(?:cat|bat|less|more|head|tail|nl|xxd|od|strings|"
     r"grep|egrep|fgrep|rgrep|zgrep|zegrep|zfgrep|bzgrep|xzgrep|ugrep|ug|pcre2?grep|rg|ag|ack|"
     r"awk|sed|sort|uniq|cut|"
-    r"base64|openssl|gpg|python3?\s+-c|node\s+-e|ruby\s+-e|perl\s+-e)\b"
+    r"base64|openssl|gpg|"
+    # Only `python -c`, `python3 -c` and `node -e` were read, so the everyday
+    # `python3.12 -c` and `python3 -u -c` passed (v3.15.10).
+    r"(?:python|pypy|ipython)[\d.]*" + _flags("WXQ") + r"\s+-[A-Za-z]*c|"
+    r"(?:node|nodejs|bun)" + _flags("rC") + r"\s+(?:-[A-Za-z]*[ep]|--eval|--print)|deno\s+eval|"
+    r"(?:ruby|perl|lua)[\d.]*" + _flags("CEFIrl") + r"\s+-[A-Za-z]*e|php[\d.]*" + _flags("cdz") + r"\s+-r)\b"
 )
 # A file whose NAME alone says it holds secrets: the dotenv family (not the
 # example files), direnv's .envrc, SSH private keys (not the .pub half),

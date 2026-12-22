@@ -710,6 +710,15 @@ def _is_shallow_clone() -> bool:
     return r.returncode == 0 and r.stdout.strip() == "true"
 
 
+def _header_lines() -> set[str]:
+    """The lines append_history writes above the first entry of a new file."""
+    try:
+        from append_history import HISTORY_HEADER
+    except Exception:  # noqa: BLE001 - a stripped install: the count below still decides
+        return set()
+    return set(HISTORY_HEADER.splitlines())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument(
@@ -779,6 +788,8 @@ def main() -> int:
             line for line in text.splitlines()
             if line.strip() and not line.startswith("#") and not line.startswith("**")
         ]
+        # The header append_history itself writes has more lines than bootstrap's.
+        body_lines = [line for line in body_lines if line not in _header_lines()]
         if len(body_lines) <= 2:
             print(
                 "check-history-sha: HISTORY.md has no entries yet — fresh "

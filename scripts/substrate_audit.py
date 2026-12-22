@@ -33,13 +33,14 @@ except Exception:  # pragma: no cover - stripped install
         raise OSError("redact_secrets unavailable — refusing to store unredacted output")
 
 ROOT=Path.cwd()
-# Every check gets a bounded run. The full pytest suite runs close to five minutes
+# Every check gets a bounded run. The full pytest suite ran close to five minutes
 # on a hosted runner, so a fixed 300 s cap turned ordinary runner variance into
-# intermittent failures (v3.10.2). Its limit is separate and configurable.
+# intermittent failures (v3.10.2). Its limit is separate and configurable, and below
+# the suite's own bound (tests/conftest.py): v3.15.8 took 17 of the 20 minutes it had.
 QUICK_TIMEOUT=300
 PYTEST_TIMEOUT_ENV='SUBSTRATE_AUDIT_PYTEST_TIMEOUT'
-PYTEST_TIMEOUT_DEFAULT=1200
-PYTEST_TIMEOUT_RANGE=(60,1800)
+PYTEST_TIMEOUT_DEFAULT=2400
+PYTEST_TIMEOUT_RANGE=(60,3000)
 def pytest_timeout():
     """The pytest limit in seconds. An invalid value is an error, never a silent default."""
     raw=os.environ.get(PYTEST_TIMEOUT_ENV,'').strip()

@@ -14,7 +14,11 @@ if command -v uv >/dev/null 2>&1 && [ -f pyproject.toml ]; then RUN=(uv run); el
 # the /bin/bash on macOS — expanding an EMPTY array under `set -u` aborts, so a
 # consumer with no venv and no pyproject could not run the gate at all. The
 # fallback existed and was unreachable on exactly the hosts that needed it.
-run_py(){ if [ -x "$SUBVENV/bin/python" ]; then "$SUBVENV/bin/python" -I "$@"; else ${RUN[@]+"${RUN[@]}"} python3 -I "$@" 2>/dev/null || ${RUN[@]+"${RUN[@]}"} python -I "$@"; fi; }
+run_py(){ if [ -x "$SUBVENV/bin/python" ]; then "$SUBVENV/bin/python" -I "$@"; return; fi
+  # One interpreter is chosen and then run. `python3 ... 2>/dev/null || python ...` ran the
+  # validator a second time when it FAILED and threw away what it had said (v3.15.10).
+  local py=python3; ${RUN[@]+"${RUN[@]}"} python3 -I -c "" >/dev/null 2>&1 || py=python
+  ${RUN[@]+"${RUN[@]}"} "$py" -I "$@"; }
 # Substrate tools (pre-commit) ALWAYS come from the substrate venv —
 # never ambient PATH (the v3.2 release-gate `pre-commit: command not
 # found` bug in node/go repos).
@@ -146,6 +150,12 @@ if [ -e .substrate/memory/events.jsonl ]; then
   else
     run_py scripts/memory_log.py verify
   fi
+elif [ "$SUBSTRATE_PROFILE" = "strict" ]; then
+  # Strict requires the anchor unconditionally. The log is Git-ignored, so removing it is
+  # invisible, and with no log this block was skipped: a wiped memory passed the gate that
+  # exists to notice it (v3.15.10). With neither log nor anchor the message says how to start.
+  echo "==> Memory chain"
+  run_py scripts/memory_log.py verify --anchor
 fi
 if [ "$SUBSTRATE_LANG" = "python" ]; then
   echo "==> Tests (pytest)"; run_tool pytest tests/ -q

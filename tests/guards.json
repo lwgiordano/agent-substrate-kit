@@ -10672,14 +10672,124 @@
       "why": "a first install rewrites a rule no earlier install can have joined"
     },
     {
-      "id": "record-names-a-script-of-the-projects",
+      "id": "record-leaves-out-a-script-the-kit-does-not-have",
       "file": "scripts/write_install_json.py",
-      "find": "        data[\"project_scripts\"] = had\n",
+      "find": "        owned = {r: h for r, h in owned.items() if not r.startswith(\"scripts/\") or r in kits}\n",
       "replace": "        pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_of_the_projects_own_stops_no_upgrade"
+      ],
+      "why": "a project's own script stays on record as the kit's, and a later kit's script of that name replaces it"
+    },
+    {
+      "id": "record-keeps-the-scripts-of-a-higher-profile",
+      "file": "scripts/write_install_json.py",
+      "find": "for d in (\"scripts\", \"extras\") for p in",
+      "replace": "for d in (\"scripts\",) for p in",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_scripts_of_a_higher_profile_stay_on_record"
+      ],
+      "why": "a strict-only script of the kit's loses its hash where the profile is lowered"
+    },
+    {
+      "id": "upgrade-a-new-script-of-the-projects-is-no-drift",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "            if replaces(rel) and rel not in ownkeys and rel not in stopped:\n",
+      "replace": "            if rel not in ownkeys and rel not in stopped:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_of_the_projects_own_stops_no_upgrade"
+      ],
+      "why": "a script the project adds, or new-validator makes, stops every later upgrade"
+    },
+    {
+      "id": "upgrade-a-changed-script-of-the-projects-is-no-drift",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "_RESERVED = (\".substrate/\",)\n",
+      "replace": "_RESERVED = (\"scripts/\", \".substrate/\")\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_of_the_projects_own_stops_no_upgrade"
+      ],
+      "why": "a change to a script an older install hashed stops the upgrade as an edit of the kit"
+    },
+    {
+      "id": "upgrade-names-a-script-that-is-in-the-way",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "    out += _in_the_way(root, kit)\n",
+      "replace": "    pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "scripts/yaml.py of the project's is what the kit's scripts load for YAML after an upgrade"
+    },
+    {
+      "id": "upgrade-knows-what-a-kit-script-imports",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "                out |= {one.name.split(\".\")[0] for one in node.names}\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "scripts/yaml.py is taken for any other script of the project's"
+    },
+    {
+      "id": "upgrade-a-package-can-be-in-the-way",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "for f in ([p / f\"__init__{end}\" for end in _IMPORTABLE] if p.is_dir() else [p]):",
+      "replace": "for f in [p]:",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "a folder scripts/check_agent_harness/ comes before the kit's check_agent_harness.py unseen"
+    },
+    {
+      "id": "upgrade-the-kits-own-modules-can-be-stood-in-for",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        out.add(source.stem)  ",
+      "replace": "        pass  ",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "a package named like a kit module that is imported by a string runs in place of the check it is named after"
+    },
+    {
+      "id": "upgrade-a-compiled-module-can-be-in-the-way",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "_IMPORTABLE = (\".py\", \".pyc\", \".so\", \".pyd\")\n",
+      "replace": "_IMPORTABLE = (\".py\",)\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "scripts/command_policy.*.so is loaded before the kit's command_policy.py unseen"
+    },
+    {
+      "id": "upgrade-a-file-name-starts-no-line",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "c if c.isprintable() else c.encode(\"unicode_escape\").decode(\"ascii\") for c in text",
+      "replace": "c for c in text",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_name_starts_no_line_of_its_own_in_the_plan"
+      ],
+      "why": "a file name with a newline writes a line of its own into the plan, such as DRIFT: none"
+    },
+    {
+      "id": "upgrade-does-not-trust-the-scripts-v3-15-10-recorded",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "    trusted = settled and (baseline or {}).get(\"kit_version\") != \"3.15.10\"\n",
+      "replace": "    trusted = settled\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_v3_15_10_left_on_record_is_named_when_the_kit_brings_one"
+      ],
+      "why": "a script of the project's that v3.15.10 left on record is replaced by a later kit's without a word"
+    },
+    {
+      "id": "upgrade-reads-the-project-scripts-of-v3-15-10",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "    theirs = baseline.get(\"project_scripts\")\n",
+      "replace": "    theirs = None\n",
       "tests": [
         "tests/test_existing_projects.py::test_a_file_of_the_projects_at_a_reserved_path_stops_the_install"
       ],
-      "why": "a later kit replaces a project's script of the same name without a word"
+      "why": "an archive of a later kit replaces a script v3.15.10 recorded as the project's"
     },
     {
       "id": "record-a-folder-called-venv-is-no-reason",
@@ -10865,7 +10975,7 @@
     {
       "id": "upgrade-names-a-script-an-older-install-hashed",
       "file": "scripts/substrate_upgrade.py",
-      "find": "    if kits.exact and not settled:\n",
+      "find": "    if kits.exact and not trusted:\n",
       "replace": "    if False:\n",
       "tests": [
         "tests/test_existing_projects.py::test_a_script_an_older_install_put_on_record_is_named"

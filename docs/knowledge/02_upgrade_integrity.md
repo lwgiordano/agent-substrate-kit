@@ -59,9 +59,9 @@ proof of no drift.
 
 Replaced directory roots and owned destinations are checked for escaping
 symlinks. Drift is computed against the live target state and covers the files
-the render would replace and everything under `scripts/` and `.substrate/`. The
-baseline is taken over whole folders (`tests/`, `.github/workflows/`, `.claude/`)
-where the project keeps files of its own; a change to one of those is not drift.
+the render would replace and everything on record under `.substrate/`. An older
+baseline holds the project's own files in `tests/`, `scripts/` and other folders
+too; a change to one of those is not drift.
 
 Ownership migrations retire obsolete serialized entries before they make drift
 or destination-safety decisions. In v3.8.32, pre-existing baseline entries for
@@ -101,11 +101,9 @@ Three files are never drift-checked and never hashed into the baseline, because
 a render never overwrites them: `.gitignore` and `.gitattributes`, which an
 install only appends to, and `.claude/settings.local.json`, the machine's own
 file, into which the upgrade only merges the sandbox block. Each changes in
-ordinary use. A person or the vault adds an ignore line; Claude Code writes the
-settings file each time a permission is saved. Until v3.15.2 all three were
-baselined, and the first such change made every later upgrade refuse as
-"locally-modified machinery". A record written before then still holds their
-hashes, so the upgrade skips them by name as well. An edit to a file the render
+ordinary use: a person or the vault adds an ignore line, Claude Code saves a
+permission. A record from before v3.15.2 still holds their hashes, so the
+upgrade skips them by name as well. An edit to a file the render
 does overwrite still refuses, and a link at either file an install appends to
 is refused before the render starts, as it is for a baselined file.
 
@@ -143,10 +141,9 @@ intact instead of claiming a consistent apply.
 ## Files that were the project's before the kit
 
 Until v3.15.10 the baseline was a hash of every file in the kit's folders, whoever
-had written it. A project's own `.claude/settings.json`, commit config or CI
-workflow was "unmodified" at the next upgrade and was replaced without a word
+had written it, so a project's own `.claude/settings.json` or CI workflow was
+"unmodified" at the next upgrade and was replaced without a word
 ([postmortem](../postmortems/2026-12-22-the-installer-took-the-projects-files.md)).
-Running the installer again also made any change to a kit file "unmodified".
 
 Now the record names two things. `owned_file_sha256` holds what the kit wrote, with
 the hash from when it wrote it: a file the installer skipped keeps its old hash or has
@@ -186,10 +183,16 @@ text is the kit's, and any other was changed since.
 The record is a file an agent can write, and a path in it is one an upgrade does
 not restore. `scripts/`, `manage.sh` and `.substrate/` can therefore never be
 claimed, in the writer or in the engine. `.claude/settings.json` can: whether its
-hooks are wired is the doctor's question, which reads the file as it is. A script the
-project had in `scripts/` is in `project_scripts`, and an upgrade that brings one of
-that name stops. A kit file the record leaves out is a change unless it has, line for
-line, what the installed version or the new one writes. An archive knows only the new.
+hooks are wired is the doctor's question, which reads the file as it is. A kit file the
+record leaves out is a change unless it has, line for line, what the installed version or
+the new one writes. An archive knows only the new.
+
+In `scripts/` the kit's names are reserved, not the folder. Any other file there is the
+project's, and the plan lists it as left alone
+([postmortem](../postmortems/2026-12-22-the-kit-claimed-every-script.md)). Two kinds stop
+an upgrade: one with a name a later kit brings, and a module the kit's scripts would
+import in place of the one they mean (`scripts/yaml.py`). v3.15.10 may have left a hash
+for a script of the project's on record; the kit's history tells, an archive cannot.
 
 ## Project-owned files the upgrade keeps
 
@@ -201,9 +204,7 @@ fixtures (the substrate-owned `tests/conftest.py` loads it). Both are in
 `conftest_project.py` is also in `_BASELINE_EXCLUDE`, so editing it is never
 reported as substrate drift. So are, since v3.15.10, the starting texts a project
 fills in (`SECURITY.md`, `CONTRIBUTING.md`, the pull request template), which
-every upgrade put back to the starting text. Before v3.9.1 the bus was baselined but not
-preserved, so any consumer whose bus had grown saw upgrade refuse on
-"locally modified" drift. Nested session worktrees are skipped by the baseline
+every upgrade put back to the starting text. Nested session worktrees are skipped by the baseline
 walk and the coverage re-derivation (see
 [agent context governance](07_agent_context_governance.md)).
 
@@ -211,7 +212,6 @@ Render authority reads of the frozen locks refuse the upgrade when a lock is
 present but unreadable or invalid; only a genuinely absent lock yields the
 documented default. A reader that fell back to the lowest tier on error would
 let an unreadable lock silently drop a required tier.
-
 
 Every `.substrate/config` read in the doctor, the profile resolver, and the
 config gate goes through the shared guarded reader, so a linked or non-regular

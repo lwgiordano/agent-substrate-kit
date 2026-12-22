@@ -23,6 +23,8 @@ preserve list. Managed-region merge of AGENTS.md/CLAUDE.md is deferred to Phase 
 from __future__ import annotations
 
 import argparse
+import ast
+import functools
 import hashlib
 import json
 import os
@@ -214,7 +216,7 @@ _ANSWERS = (".substrate/config", ".substrate/required_profile", ".substrate/requ
 # refused every later upgrade as "locally-modified machinery". A change to them
 # is not something a render can lose. write_install_json no longer hashes them;
 # they are listed here as well because an older baseline still holds their hashes.
-_RESERVED = ("scripts/", ".substrate/")
+_RESERVED = (".substrate/",)
 APPENDED_TO = (".gitignore", ".gitattributes")
 NEVER_OVERWRITTEN = (*APPENDED_TO, ".claude/settings.local.json")
 _DRIFT_EXCLUDE = {".substrate/install.json", *NEVER_OVERWRITTEN}
@@ -551,9 +553,11 @@ def _project_files(root: Path, baseline: dict | None, kit: Path, asked=()) -> _T
                 and (root / rel).is_file() and not (root / rel).is_symlink():
             here.add(rel)
     here -= mine
+    # v3.15.10 took over what an older record said of scripts/, the project's own among them.
+    trusted = settled and (baseline or {}).get("kit_version") != "3.15.10"
     if settled:
         here = {rel for rel in here if rel not in owned or rel in asked}
-        if not here:
+        if not here and trusted:
             return _Theirs(sorted(mine), {}, "recorded", [])
     before, whole = _before_the_kit(root)
     known = "recorded" if settled else "partial history" if not (before or whole) else "git" if kits.exact else "by text"
@@ -601,7 +605,7 @@ def _project_files(root: Path, baseline: dict | None, kit: Path, asked=()) -> _T
         elif (same or rel not in owned) and not kits.wrote(rel, now):
             # Never committed. It was here at the last install, or nothing knows it: then it is asked about.
             (mine.add if same and little else changed.append)(rel)
-    if kits.exact and not settled:
+    if kits.exact and not trusted:
         # A reserved path is never the project's. All the same it may hold a text of the project's,
         # with a hash on record: an install skipped what was there and then hashed it.
         ours = [rel for rel, src in kits.sources.items() if src and rel.startswith(("scripts/", "manage.sh"))
@@ -629,8 +633,10 @@ def _their_manifest(root: Path) -> str:
 
 
 def _shown(rel: str) -> str:
-    """A path as it can be printed: a file name need not be UTF-8."""
-    return rel.encode("utf-8", "backslashreplace").decode("utf-8")
+    """A path as it can be printed: a file name need not be UTF-8, and may hold a newline,
+    which would start a line of its own in the plan."""
+    text = rel.encode("utf-8", "backslashreplace").decode("utf-8")
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in text)
 
 
 def _unsure(root: Path, kit: Path, baseline: dict | None, theirs: "_Theirs") -> set[str]:
@@ -844,6 +850,51 @@ def _resolve_kit(src: Path, root: Path, allow_unverified: bool, tmp: Path) -> tu
     raise SystemExit("upgrade: extracted archive has no bootstrap.sh")
 
 
+def _own_scripts(root: Path, kit: Path) -> list[str]:
+    """The files in scripts/ that no render writes: the project's."""
+    base, replaces = root / "scripts", _would_replace(kit)
+    if not base.is_dir() or base.is_symlink():
+        return []
+    names = sorted(p.relative_to(root).as_posix() for p in base.rglob("*") if p.is_file()
+                   and not _SYMLINK_SCAN_SKIP & set(p.relative_to(root).parts))
+    return [rel for rel in names if not replaces(rel)]
+
+
+@functools.lru_cache(maxsize=4)
+def _imported(kit: Path) -> frozenset[str]:
+    """The names a script of the kit can mean by an import."""
+    out = set(sys.stdlib_module_names)
+    for rel, source in _kit_sources(kit).items():
+        if not source or not rel.startswith("scripts/") or not rel.endswith(".py"):
+            continue
+        out.add(source.stem)        # run_smoke_verification.py imports by a name in a string
+        try:
+            tree = ast.parse(_safe_read_bytes(source, kit, max_bytes=8 << 20) or b"")
+        except (SyntaxError, ValueError, RecursionError):
+            raise SystemExit(f"upgrade: this Python cannot read the kit's {rel}, so nothing was changed") from None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                out |= {one.name.split(".")[0] for one in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                out.add(node.module.split(".")[0])
+    return frozenset(out)
+
+
+def _in_the_way(root: Path, kit: Path) -> list[str]:
+    """Those of them a script of the kit would import in place of what it means: scripts/ comes
+    first on its path. That is a module, compiled or not, or a package with the name of one of
+    Python's, of one of the kit's, or of one a script of the kit imports (`yaml`)."""
+    base, replaces, out = root / "scripts", _would_replace(kit), []
+    if not base.is_dir() or base.is_symlink():
+        return []
+    for p in sorted(base.iterdir()):
+        for f in ([p / f"__init__{end}" for end in _IMPORTABLE] if p.is_dir() else [p]):
+            rel = f.relative_to(root).as_posix()
+            if f.suffix in _IMPORTABLE and not replaces(rel) and p.name.split(".")[0] in _imported(kit) and f.is_file():
+                out.append(rel)
+    return out
+
+
 def _drifted(root: Path, baseline: dict | None, kit: Path,
              coverage: set[str], project_files=(), changed=()) -> list[str]:
     """Machinery files whose local hash differs from the baseline (user edited a substrate
@@ -887,9 +938,7 @@ def _drifted(root: Path, baseline: dict | None, kit: Path,
     # Completeness cross-check (v3.8.15 / P2): the owned map is agent-writable, so an attacker
     # can EDIT an owned file AND DELETE its entry so the hash loop above never sees it. Scan the
     # security-critical managed dir(s): any regular file present that the render would overwrite
-    # but that has NO baseline hash is UNVERIFIABLE -> flag as drift (needs --force). (Project
-    # files legitimately never live under scripts/ — it is substrate-reserved by the hard rules —
-    # so this does not false-flag a well-behaved repo.)
+    # but that has NO baseline hash is UNVERIFIABLE -> flag as drift (needs --force).
     # Only a well-formed path/hash pair vouches for content. A null/list hash is
     # skipped by the comparison loop above and must stay absent here too; counting
     # its key as vouched lets forged provenance suppress the completeness check.
@@ -907,10 +956,12 @@ def _drifted(root: Path, baseline: dict | None, kit: Path,
             if not p.is_file() or p.is_symlink() or p.suffix not in _COMPLETENESS_SCAN_EXTS:
                 continue
             rel = p.relative_to(root).as_posix()
-            if rel in preserve or rel in _DRIFT_EXCLUDE or any(rel.startswith(pd + "/") for pd in PRESERVE_DIRS):
-                continue
-            if rel not in ownkeys and rel not in stopped:
+            if replaces(rel) and rel not in ownkeys and rel not in stopped:
                 unvouched.append(rel)   # present under a managed dir but unvouched by the baseline
+    # The other files there are the project's, and no render writes or deletes them. Until
+    # v3.15.11 each .py and .sh among them stopped every upgrade, those `./manage.sh
+    # new-validator` makes too, and so did a change to one that was there at the install.
+    out += _in_the_way(root, kit)
     # v3.8.17 (P2, finding upgrade:252): the dir scan above missed RESERVED top-level managed
     # FILES (e.g. `manage.sh`) — an attacker could edit manage.sh AND delete its owned-map entry
     # and the completeness cross-check would never see it (it lives under no scanned dir). Extend
@@ -918,7 +969,7 @@ def _drifted(root: Path, baseline: dict | None, kit: Path,
     # whole write_install_json owned set (tests/, .claude/, .github/workflows/, docs/knowledge/):
     # projects legitimately add their own files there, so an unvouched file is expected, not
     # tamper — scanning them would FALSE-FLAG a well-behaved repo (cut functionality). Only
-    # substrate-RESERVED surfaces (scripts/ by the hard rules, plus the fixed entrypoints below)
+    # substrate-RESERVED surfaces (the kit's names in scripts/, plus the fixed entrypoints below)
     # are safe to treat "present-but-unvouched" as drift.
     for rel in _COMPLETENESS_SCAN_FILES:
         if rel in preserve or rel in _DRIFT_EXCLUDE:
@@ -1074,6 +1125,7 @@ def _baseline_coverage(root: Path, kit: Path) -> set[str] | None:
                 sys.modules[name] = previous
 
 
+_IMPORTABLE = (".py", ".pyc", ".so", ".pyd")
 _COMPLETENESS_SCAN_DIRS = ("scripts",)
 _COMPLETENESS_SCAN_EXTS = (".py", ".sh")
 # Reserved top-level managed files a project never authors (unlike tests/ or .claude/), so a
@@ -1619,9 +1671,17 @@ def _main_after_args(a) -> int:
             print("  note: no .substrate/install.json baseline (pre-1b install) — drift cannot be "
                   "checked; --write requires --force.")
         if drift:
-            print(f"  DRIFT: {len(drift)} locally-modified machinery file(s) would be overwritten:")
+            block = set(_in_the_way(root, kit)) & set(drift)
+            if set(drift) - block:
+                print(f"  DRIFT: {len(set(drift) - block)} locally-modified machinery file(s) would be overwritten:")
             for d in drift:
-                print(f"    ~ {_shown(d)}" + ("   (a link)" if (root / d).is_symlink() else ""))
+                if d not in block:
+                    print(f"    ~ {_shown(d)}" + ("   (a link)" if (root / d).is_symlink() else ""))
+            if block:
+                print(f"  IN THE WAY: {len(block)} file(s) of yours in scripts/ that the kit's scripts would import "
+                      "in place of\n    the module they mean:")
+                for d in sorted(block):
+                    print(f"    ~ {_shown(d)}")
             if any(_claimable(d) and not (root / d).is_symlink() for d in drift):
                 print("    If one of them is your own file, keep it with:  --keep PATH")
             if any(d.startswith("scripts/") for d in drift):
@@ -1632,6 +1692,10 @@ def _main_after_args(a) -> int:
         if mine:
             print(f"  yours, left as they are: {', '.join(map(_shown, mine))}\n"
                   f"    (the kit's version of each goes to {KIT_VERSION_DIR}/; delete yours to take it)")
+        stay = [rel for rel in _own_scripts(root, kit) if rel not in drift]
+        if stay:
+            print(f"  yours in scripts/, left as they are: {', '.join(map(_shown, stay[:8]))}"
+                  + (f" and {len(stay) - 8} more" if len(stay) > 8 else ""))
         lost = [rel for rel in replaced if rel not in bring_back]
         if lost:
             print(f"  REPLACED BEFORE: {len(lost)} file(s) held a text of yours and hold the kit's now. Before "
@@ -1680,6 +1744,10 @@ def _main_after_args(a) -> int:
         if unsaved:
             print(f"upgrade: --keep {unsaved[0]}: it has changes that are not committed, and bringing your "
                   "earlier version back would lose them. Commit or undo them first.", file=sys.stderr)
+            return 2
+        if drift and not a.force and set(drift) <= set(_in_the_way(root, kit)):
+            print("upgrade: refusing while a file of yours in scripts/ would be imported in place of a module "
+                  "the kit's scripts mean. Move it to tools/, or pass --force to leave it there.", file=sys.stderr)
             return 2
         if drift and not a.force:
             print("upgrade: refusing to overwrite locally-modified machinery files without --force "

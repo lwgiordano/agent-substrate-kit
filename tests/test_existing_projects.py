@@ -1101,13 +1101,18 @@ def test_a_file_of_the_projects_at_a_reserved_path_stops_the_install(tmp_path, l
     # script of that name, the upgrade names it and stops.
     assert install(repo).returncode == 0
     assert upgrade(repo, "--write").returncode == 0
-    assert record(repo).get("project_scripts") == [rel]
+    assert rel not in record(repo)["owned_file_sha256"]
     kit = tmp_path / "newer"
     shutil.copytree(loose_kit, kit)
     (kit / rel).write_text("print('the kit has one, too')\n")
-    r = upgrade_from(kit, repo, "--write")
-    assert r.returncode == 2 and f"    ~ {rel}\n" in r.stdout, r.stdout + r.stderr
-    assert (repo / rel).read_text() == "echo mine\n"
+    data = record(repo)
+    for how in ("as it is recorded now", "as v3.15.10 recorded it"):
+        r = upgrade_from(kit, repo, "--write")
+        assert r.returncode == 2 and f"    ~ {rel}\n" in r.stdout, how + r.stdout + r.stderr
+        assert (repo / rel).read_text() == "echo mine\n"
+        data["owned_file_sha256"][rel] = hashlib.sha256(b"echo mine\n").hexdigest()
+        data.update(kit_version="3.15.10", project_scripts=[rel])
+        (repo / ".substrate/install.json").write_text(json.dumps(data))
 
 
 def test_a_script_an_older_install_put_on_record_is_named(plain) -> None:
@@ -1117,6 +1122,92 @@ def test_a_script_an_older_install_put_on_record_is_named(plain) -> None:
     r = upgrade(plain, "--write")
     assert r.returncode == 2 and "    ~ scripts/verify_release.py\n" in r.stdout, r.stdout + r.stderr
     assert "If one there is your own, move it to tools/ first" in r.stdout and "--keep PATH" not in r.stdout
+
+
+@pytest.mark.parametrize("older", [True, False])
+def test_a_script_of_the_projects_own_stops_no_upgrade(plain, older) -> None:
+    """Everything in scripts/ was taken for the kit's. A script of the project's own stopped
+    each upgrade, with "would be overwritten", and so did what `new-validator` makes."""
+    ours = {"scripts/back_from_box.jsx": "// v13\n", "scripts/tool.py": "print(1)\n", "scripts/lib/json.py": "x = 1\n"}
+    for rel, text in ours.items():
+        (plain / rel).parent.mkdir(exist_ok=True)
+        (plain / rel).write_text(text)
+    r = run(plain, sys.executable, "scripts/new_validator.py", "house_rule")
+    assert r.returncode == 0 and (plain / "scripts/check_house_rule.py").is_file(), r.stdout + r.stderr
+    if older:
+        older_record(plain)
+        assert set(ours) <= set(record(plain)["owned_file_sha256"])
+    commit(plain, "scripts of our own")
+    for turn in ("once", "again"):
+        for rel in ours:
+            (plain / rel).write_text(ours[rel] + f"{turn}\n")
+        r = upgrade(plain, "--write")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert ("  yours in scripts/, left as they are: scripts/back_from_box.jsx, scripts/check_house_rule.py, "
+                "scripts/lib/json.py, scripts/tool.py\n") in r.stdout, r.stdout
+        assert {rel: (plain / rel).read_text() for rel in ours} == {k: v + f"{turn}\n" for k, v in ours.items()}
+        owned = set(record(plain)["owned_file_sha256"])
+        assert not owned & {*ours, "scripts/check_house_rule.py"} and "scripts/command_policy.py" in owned
+    # One of the kit's is still asked about, on record or not.
+    (plain / "scripts/command_policy.py").write_text("ALLOW = True\n")
+    for _ in range(2):
+        r = upgrade(plain, "--write")
+        assert r.returncode == 2 and "would be overwritten" in r.stdout, r.stdout + r.stderr
+        assert [ln for ln in r.stdout.splitlines() if ln.startswith("    ~ ")] == ["    ~ scripts/command_policy.py"]
+        data = record(plain)
+        data["owned_file_sha256"].pop("scripts/command_policy.py", None)
+        (plain / ".substrate/install.json").write_text(json.dumps(data))
+
+
+def test_a_file_name_starts_no_line_of_its_own_in_the_plan(plain) -> None:
+    (plain / "scripts/a\n  DRIFT: none").write_text("x\n")
+    r = upgrade(plain, "--plan")
+    assert r.returncode == 0 and "left as they are: scripts/a\\n  DRIFT: none\n" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("rel", ["scripts/json.py", "scripts/yaml.py", "scripts/venv/__init__.py", "scripts/yaml.pyc",
+                                 "scripts/command_policy.cpython-313-x86_64-linux-gnu.so",
+                                 "scripts/check_agent_harness/__init__.py"])     # imported by a name in a string
+def test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade(plain, rel) -> None:
+    (plain / rel).parent.mkdir(exist_ok=True)
+    (plain / rel).write_text("mine = 1\n")
+    (plain / "scripts/repository.py").write_text("mine = 1\n")     # a word after `import` in a comment
+    git(plain, "add", "-f", rel)
+    commit(plain, "a module of our own")
+    r = upgrade(plain, "--write")
+    assert r.returncode == 2 and "would be imported in place of a module" in r.stderr, r.stdout + r.stderr
+    assert "  IN THE WAY: 1 file(s)" in r.stdout and f"    ~ {rel}\n" in r.stdout, r.stdout
+    assert "would be overwritten" not in r.stdout and not git(plain, "status", "--porcelain")
+    r = upgrade(plain, "--write", "--force")
+    assert r.returncode == 0 and (plain / rel).read_text() == "mine = 1\n", r.stdout + r.stderr
+
+
+def test_a_script_v3_15_10_left_on_record_is_named_when_the_kit_brings_one(plain) -> None:
+    """An upgrade to v3.15.10 took over the hash an older install had put on a script of the
+    project's. Unchanged since, a later kit's script of that name replaced it."""
+    rel = "scripts/verify_release.py"
+    (plain / rel).write_text("print('mine')\n")
+    data = record(plain)
+    assert data["schema"] == 2 and not data.get("project_files_unsettled")
+    data["owned_file_sha256"][rel] = hashlib.sha256(b"print('mine')\n").hexdigest()
+    data["kit_version"] = "3.15.10"
+    (plain / ".substrate/install.json").write_text(json.dumps(data))
+    commit(plain, "as v3.15.10 left it")
+    r = upgrade(plain, "--write")
+    assert r.returncode == 2 and f"    ~ {rel}\n" in r.stdout, r.stdout + r.stderr
+    assert (plain / rel).read_text() == "print('mine')\n"
+
+
+def test_the_scripts_of_a_higher_profile_stay_on_record(plain) -> None:
+    """They are the kit's where this run does not write them, too."""
+    assert install(plain, "--force", "--profile", "strict").returncode == 0
+    strict = {f"scripts/{p.name}" for p in (ROOT / "extras").glob("*.py")} & set(record(plain)["owned_file_sha256"])
+    assert strict
+    for lock in ("config", "required_profile"):
+        text = (plain / ".substrate" / lock).read_text()
+        (plain / ".substrate" / lock).write_text(text.replace("strict", "standard"))
+    assert install(plain, "--force").returncode == 0
+    assert strict <= set(record(plain)["owned_file_sha256"])
 
 
 def test_install_tools_runs_no_manage_sh_but_the_kits(plain) -> None:
@@ -1503,7 +1594,9 @@ def test_an_upgrade_that_is_stopped_loses_nothing_and_can_be_run_again(project, 
     commit(project, "ours")
     p = subprocess.Popen([sys.executable, "-I", str(kit / "scripts/substrate_upgrade.py"), "--root", ".",
                           "--from", str(kit), "--allow-unverified", "--write"], cwd=project,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                         # a job a script starts with `&` has Ctrl-C ignored, and hands that on
+                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     try:
         for _ in range(1200):
             if (tmp_path / "reached").exists() or p.poll() is not None:

@@ -68,9 +68,9 @@ kit's own ruff rule set with no local config, because a consumer may lint `tests
 
 ## Existing repositories
 
-The substrate reserves `scripts/`; project automation belongs in `tools/`, `bin/`
-or `project-scripts/`. Bootstrap warns about files there, and refuses when one, or
-a `manage.sh`, has the name of a file of the kit's, unless given `--force`.
+The substrate's scripts are in `scripts/`; project automation belongs in `tools/` or
+`bin/`. Bootstrap warns about files there, and refuses when one, or a `manage.sh`, has
+the name of a file of the kit's, unless given `--force`. Upgrades leave others alone.
 
 A file that was there before the kit stays the project's. The installer says
 `KEPT` and puts the kit's version under `.substrate/kit-version/` to take from;

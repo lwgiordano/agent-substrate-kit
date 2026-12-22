@@ -70,5 +70,29 @@ def git_lines(root, *args: str, timeout: int = 15) -> list[str]:
         return []
 
 
+def git_changed(root, *args: str, timeout: int = 15) -> list[tuple[str, str]] | None:
+    """(status, path) for each change `git status` reports, read NUL-separated.
+    None when Git gave no answer, which is not the same as no change.
+
+    The plain form quotes a name with a space or a non-ASCII letter
+    (`"caf\\303\\251.txt"`), so a caller that strips the quotes looks for a file
+    that is not there, and it writes a rename as `old -> new`. A renamed file is
+    listed once, under its new name (v3.15.10)."""
+    try:
+        p = subprocess.run(["git", "status", "--porcelain=v1", "-z", *args], cwd=root,
+                           capture_output=True, timeout=timeout)
+    except Exception:
+        return None
+    if p.returncode != 0:
+        return None
+    out, fields = [], iter(p.stdout.decode("utf-8", "surrogateescape").split("\0"))
+    for rec in fields:
+        if len(rec) > 3:
+            out.append((rec[:2], rec[3:]))
+            if "R" in rec[:2] or "C" in rec[:2]:
+                next(fields, None)      # the old name follows as a field of its own
+    return out
+
+
 if __name__ == "__main__":
     print(substrate_root())

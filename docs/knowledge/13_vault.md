@@ -1,6 +1,7 @@
 ---
 purpose: The vault, which saves keys from the person to a dotenv file without the agent seeing them.
 asserts:
+  - scripts/vault.py::def _save_entry
   - scripts/vault.py::def ask_value(name: str, facts: dict, dest, terminal: bool, removed=None, forced=None) -> str | None:
   - scripts/vault.py::def _records(text: str) -> list[tuple]:
   - scripts/vault.py::def _preflight(name: str, sentry: dict, root: Path, old_shared: str | None) -> tuple[list, list]:
@@ -11,7 +12,7 @@ asserts:
   - scripts/vault.py::def shared_values() -> Path:
   - scripts/sandbox_detect.py::VAULT_STORE = "~/.agent-substrate/vault"
   - templates/claude/settings.json.template::Read(~/.agent-substrate/vault/**)
-last_human_reviewed: 2026-12-20
+last_human_reviewed: 2026-12-22
 covers:
   - scripts/vault.py
   - tests/test_vault_readers.py
@@ -151,6 +152,11 @@ refused. `use` copies a shared key into the project after the person allows
 it. The projects a shared key went into are listed under `linked`, written
 only by `add --shared` and `use`; `link --project` records a fact and never
 adds to it.
+
+A window can stay open for minutes while another vault command runs. So a save
+writes its one entry into the index as it is by then (`_save_entry`), and a yes
+about a record that changed in the meantime changes nothing. When the value is
+saved and its record cannot be, the command exits 4 and says so.
 
 A shared key has an `id`, made when it is first shared. A project is using it
 when both sides say so: the shared index lists the project, and the project's

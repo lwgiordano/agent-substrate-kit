@@ -107,7 +107,8 @@ _GATE_TIMEOUT = _seconds("SUBSTRATE_LESSONS_GATE_TIMEOUT", 7200)
 
 def _env(root: Path) -> dict[str, str]:
     """The caller's environment without the variables that point a test at
-    another repository, with no bytecode written into this one, and with the
+    another repository, asking the tests to write no bytecode into this one (a
+    child run with -I ignores the environment; it is given -B), and with the
     tree's own tools findable: a test that skips for want of a linter the tree
     carries has not run, and a test that has not run confirms nothing. It also
     says which repository is being confirmed, so a child cannot start again."""
@@ -250,7 +251,7 @@ def eval_task_ids(source: str) -> dict[str, str]:
 
 def run_evals(root: Path, fns: list[str]) -> dict[str, tuple[bool, str]]:
     ids = eval_task_ids(safe_read_text(root / _EVALS, root, max_bytes=16 << 20) or "")
-    rc, out, err = _run([sys.executable, "-I", _EVALS, "--json", "--no-trace"], root, _TIMEOUT)
+    rc, out, err = _run([sys.executable, "-I", "-B", _EVALS, "--json", "--no-trace"], root, _TIMEOUT)
     try:
         data = json.loads(out)
     except (ValueError, RecursionError):
@@ -280,7 +281,7 @@ def run_gates(root: Path, scripts: list[str]) -> dict[str, tuple[bool, str]]:
             verdicts[rel] = (False, "not a regular file in this repository")
             continue
         print(f"lessons-confirm: running {rel} ...", flush=True)
-        rc, out, err = _run([sys.executable, "-I", rel], root, _GATE_TIMEOUT)
+        rc, out, err = _run([sys.executable, "-I", "-B", rel], root, _GATE_TIMEOUT)
         verdicts[rel] = ((True, "exit 0") if rc == 0 else
                          (False, f"exit {rc}: {_last_line(err or out)}"))
     return verdicts

@@ -23,6 +23,12 @@ SENSITIVE = f"cat .env.{MARKER}"
 READ_RULE = "read of a sensitive file (.env / credential / key)"
 
 
+@pytest.fixture(autouse=True)
+def _a_project(tmp_path):
+    """The log is kept only in a project that has the kit (v3.15.10)."""
+    (tmp_path / ".substrate").mkdir()
+
+
 def _env(root: Path, **extra) -> dict:
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDE_PROJECT_DIR", "SUBSTRATE_ALLOW_SECRET_CMD", "SUBSTRATE_HOOK_HOST")}

@@ -63,8 +63,24 @@ HOOK_BINDINGS = (
     ('PostToolUse', ('Edit', 'Write', 'MultiEdit'), 'lint_on_write.py', ''),
     ('PostToolUse', ('TodoWrite',), 'todo_state_hook.py', ''),
     ('PreCompact', (), 'session_handoff.py', 'capture'),
+    # A session that ends without a compaction is saved by this one alone.
+    ('SessionEnd', (), 'session_handoff.py', 'capture'),
     ('SessionStart', (), 'session_handoff.py', 'restore'),
+    ('Stop', (), 'completion_gate.py', ''),
 )
+# Other tools that run a command line (check_exfil_guard.SHELL_TOOLS). A settings
+# file written before v3.15.10 names Bash alone: worth a line, not a block.
+ALSO_SHELLS = ('Monitor', 'PowerShell')
+def _kit_version_of(rel):
+    """Where the kit's own text of a file the project kept can be read, or ''."""
+    for at in ('.substrate/kit-version/' + rel,
+               '.substrate/pre-commit-config.yaml.template' if rel == '.pre-commit-config.yaml' else ''):
+        if at and (ROOT/at).is_file(): return at
+    return ''
+def _where_the_hooks_are():
+    """For a project that kept its own settings file: where the kit's hooks can be copied from."""
+    at = _kit_version_of('.claude/settings.json')
+    return f' (the file is the project\'s own; add the hooks from {at} to it)' if at else ''
 _HOOK_RUNNERS = {'python', 'python3', 'py', 'bash', 'sh'}
 _ENV_WORD = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=.*', re.S)
 def _matcher_covers(matcher, tool):
@@ -133,6 +149,12 @@ def _hook_findings(cfg):
     for event, tools, script, arg in HOOK_BINDINGS:
         missing = _binding_missing(hooks, event, tools, script, arg)
         if missing: b.append(missing)
+        elif script == 'check_exfil_guard.py':
+            open_=[t for t in ALSO_SHELLS if _binding_missing(hooks, event, (t,), script, arg)]
+            if open_: w.append(f'the shell guard does not run for {" or ".join(open_)}, which also run commands: '
+                               'make its matcher "Bash|Monitor|PowerShell"')
+    if any(x.startswith('hook not wired') for x in b) and _where_the_hooks_are():
+        b.append('.claude/settings.json lacks them' + _where_the_hooks_are())
     if '$CLAUDE_PROJECT_DIR' not in flat: w.append('hooks should use absolute paths ($CLAUDE_PROJECT_DIR)')
     missing_timeout=[h.get('command','?') for ms in hooks.values() if isinstance(ms, list)
                      for m in ms if isinstance(m, dict)
@@ -302,7 +324,7 @@ except Exception:  # pragma: no cover - fall back if inventory unreadable
     _SENSITIVE_OPTIONAL_DIRS=['.github/skills','docs/postmortems','design-system','templates']
     _SENSITIVE_GOVERNED_DIRS=['docs/knowledge']
     _SENSITIVE_GOVERNED_OPTIONAL_DIRS=['docs/superpowers']
-    _COVERAGE_SKIP_PARTS={'__pycache__','venv','node_modules','.pytest_cache','.ruff_cache','.mypy_cache'}
+    _COVERAGE_SKIP_PARTS={'__pycache__','venv','node_modules','.pytest_cache','.ruff_cache','.mypy_cache','.DS_Store'}
 def _sensitive_files_on_disk():
     """Enumerate the actual privileged files that must be owned, plus the
     ACTIVE CODEOWNERS file itself (wherever GitHub loads it from)."""
@@ -509,6 +531,44 @@ def run(cmd):
     try:
         p=subprocess.run(cmd,cwd=ROOT,capture_output=True,text=True,timeout=60); return p.returncode,(p.stdout+p.stderr).strip()
     except Exception as e: return 1,str(e)
+def _commit_hook_findings(pc):
+    """Whether a commit and a push here run the kit's checks (v3.15.10).
+
+    A project's own .pre-commit-config.yaml is kept at install, and doctor passed
+    with not one of the kit's checks in it. A hook FILE of any origin counted as
+    the kit's. And where core.hooksPath is set the advice was to run setup again,
+    which cannot install there."""
+    out=[]
+    if pc and 'scripts/check_' not in pc and 'run_python_gate.sh' not in pc:
+        at=_kit_version_of('.pre-commit-config.yaml')
+        out.append('.pre-commit-config.yaml is the project\'s own and holds none of the kit\'s checks, so a commit '
+                   'or a push runs none of them (`./manage.sh check` and CI do)'
+                   + (f'; add the hooks from {at} to it' if at else ''))
+    rc,hp=run(['git','config','--type=path','--get','core.hooksPath'])
+    hooks_path=hp.strip() if rc==0 else ''
+    for name, needed in (('pre-commit', bool(pc)), ('pre-push', 'stages: [pre-push]' in pc)):
+        if not needed: continue
+        rc,hp=run(['git','rev-parse','--git-path','hooks/'+name])
+        hook=Path(hp) if rc==0 and hp else None
+        if hook is not None and not hook.is_absolute(): hook=ROOT/hook
+        # The hooks folder may be outside this tree (a worktree keeps it in the main
+        # clone), so the read is anchored to the folder itself.
+        text=(_safe_read_text(hook, hook.parent, max_bytes=1 << 20) or 'unreadable') if hook is not None and hook.is_file() else ''
+        if 'pre-commit' in text or 'pre_commit' in text: continue
+        what='the test suite runs' if name == 'pre-push' else 'the commit checks run'
+        if hooks_path:
+            stage=' --hook-stage pre-push --all-files' if name == 'pre-push' else ''
+            out.append(f'{name} hook: core.hooksPath is {hooks_path}, and {hooks_path}/{name} does not call pre-commit, '
+                       f'so {what} at no {"push" if name == "pre-push" else "commit"}; add this line to it: '
+                       f'.substrate/venv/bin/pre-commit run{stage}')
+        elif text:
+            out.append(f'{name} hook: the one installed is not the kit\'s and does not call pre-commit, so {what} at no '
+                       f'{"push" if name == "pre-push" else "commit"}; `.substrate/venv/bin/pre-commit install` keeps it '
+                       'and runs both')
+        else:
+            out.append(f'{name} hook not installed — {what} at {"push" if name == "pre-push" else "commit"}; run '
+                       '`./manage.sh setup` (or `.substrate/venv/bin/pre-commit install`)')
+    return out
 def _operational_findings():
     """Can the substrate actually RUN? Returns (blocks, warns)."""
     b=[]; w=[]
@@ -524,13 +584,7 @@ def _operational_findings():
     # set up before v3.9.0 has only the pre-commit hook, so its tests would
     # silently stop running locally — say so instead.
     pc=_safe_read_text(ROOT/'.pre-commit-config.yaml', ROOT, max_bytes=1 << 20) or ''
-    if 'stages: [pre-push]' in pc:
-        rc,hp=run(['git','rev-parse','--git-path','hooks/pre-push'])
-        hook=Path(hp) if rc==0 and hp else None
-        if hook is not None and not hook.is_absolute(): hook=ROOT/hook
-        if hook is None or not hook.is_file():
-            w.append('pre-push hook not installed — the test suite runs at push; run '
-                     '`./manage.sh setup` (or `.substrate/venv/bin/pre-commit install`)')
+    w+=_commit_hook_findings(pc)
     # Configured language commands must resolve (empty is fine = gate skipped).
     cfg=ROOT/'.substrate/config'; vals={}
     if cfg.exists():
@@ -869,10 +923,10 @@ def main():
         if not (ROOT/r).exists(): blocks.append(f'missing required file: {r}')
     for r in WARN:
         if not (ROOT/r).exists(): warns.append(f'optional/recommended file missing: {r}')
-    if (ROOT/'CLAUDE.md').exists() and '@AGENTS.md' not in (_safe_read_text(ROOT/'CLAUDE.md', ROOT, max_bytes=8 << 20) or ''): blocks.append('CLAUDE.md does not import AGENTS.md')
+    if (ROOT/'CLAUDE.md').exists() and '@AGENTS.md' not in (_safe_read_text(ROOT/'CLAUDE.md', ROOT, max_bytes=8 << 20) or ''): blocks.append('CLAUDE.md does not import AGENTS.md (add a line with @AGENTS.md to it)')
     warns+=_instruction_warns()
     cfg=_settings()
-    if not _hooks_wired(cfg): blocks.append('.claude/settings.json missing lifecycle hooks (PreToolUse/PreCompact/SessionStart/PostToolUse)')
+    if not _hooks_wired(cfg): blocks.append('.claude/settings.json missing lifecycle hooks (PreToolUse/PreCompact/SessionStart/PostToolUse)' + _where_the_hooks_are())
     if a.security or full:
         hb,hw=_hook_findings(cfg); blocks+=hb; warns+=hw
         ex=_env_exposure()

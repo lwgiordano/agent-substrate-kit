@@ -61,13 +61,14 @@ RULES = {
         "command policy failed",
         "command policy timed out",
         "containment required: hook input was malformed",
+        "containment required: hook input was not an object",
         "containment required: the Bash payload was missing or malformed",
         "containment required: no command was provided",
         "containment required: not provably sandboxed"}),
     "lint-on-write": frozenset({"ruff", "eslint", "gofmt", "unlinted"}),
     "completion-gate": frozenset({
         "gate off", "no project change", "verified self-audit after the change",
-        "no verified self-audit after the change"}),
+        "no verified self-audit after the change", "git status gave no answer"}),
     "session-start": frozenset(),
 }
 UNRECOGNIZED = "(unrecognized rule)"
@@ -116,6 +117,11 @@ def record(hook: str, outcome: str, rule: str | None = None, *, root=None, ids=N
         if root is None:
             from _substrate_root import substrate_root
             root = substrate_root()
+        # Only in a project that has the kit. In any other folder the log made a
+        # `.substrate` there, and every folder below it with no repository of its
+        # own then took that folder for its project (v3.15.10).
+        if not (Path(root) / ".substrate").is_dir():
+            return
         _append(Path(root), (json.dumps(event, separators=(",", ":")) + "\n").encode())
     except Exception:  # noqa: BLE001 - recording is best-effort by contract
         return

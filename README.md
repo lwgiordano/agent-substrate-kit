@@ -26,13 +26,31 @@ bash /path/to/agent_substrate_kit_v3/bootstrap.sh --profile standard --lang auto
 --ui yes|no
 --profile starter|standard|strict
 --lang auto|python|node|go|none
---force                    Overwrite existing substrate-owned files
+--force                    Overwrite the files the kit writes. On a first install that
+                           includes your own, so commit first; later, yours stay, and
+                           so do your AGENTS.md, docs and .substrate/config
 --install-tools            Install dev tooling (runs `manage.sh setup`; bootstrap
                            FAILS if that setup does not complete — v3.8.23)
 --no-doctor                Skip final doctor check
 --no-host-sandbox          Leave Claude Code's own OS sandbox off (it is switched
                            on by default where this machine has it)
 ```
+
+## A project that already has files
+
+A file that is already there stays as it is, at install and at every upgrade.
+The installer prints `KEPT` for each and puts the kit's version under
+`.substrate/kit-version/`. `./manage.sh doctor` says what your own files lack for
+the kit to work, such as the hooks in `.claude/settings.json`, and where to copy
+it from.
+
+Upgrades before v3.15.10 could replace such a file. The next `./manage.sh upgrade`
+to v3.15.10 or later lists any that were replaced, with the commit that still has
+yours, and `--write --keep PATH` brings one back.
+
+`scripts/` and `manage.sh` belong to the kit. If your project has a file there with
+the name of one of the kit's, the install stops and names it. Move yours first,
+`tools/` is a good place.
 
 ## Profiles
 

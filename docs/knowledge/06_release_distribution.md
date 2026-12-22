@@ -1,6 +1,6 @@
 ---
 purpose: Release packaging, signing, manifests, and artifact verification.
-last_human_reviewed: 2026-12-21
+last_human_reviewed: 2026-12-22
 covers:
   - manage.sh
   - package_release.sh
@@ -133,8 +133,8 @@ provenance to that manifest. Review bundles include the evidence required for a
 human or another agent to reproduce the decision.
 
 The gate also verifies the tamper-evident memory chain, and in the strict
-profile requires its git-note anchor unconditionally — an absent anchor is a
-named failure, never a silent downgrade to the unanchored check (that hedge was
+profile requires the log and its git-note anchor unconditionally: a deleted log
+or an absent anchor is a named failure, never a silent downgrade to the unanchored check (that hedge was
 the v3.8.50 self-audit's P1: a trust anchor failing open on absence). Once every
 other gate has passed, each profile's release writes a fresh anchor for that
 commit, so each release re-ties the chain to a known-good state; the first

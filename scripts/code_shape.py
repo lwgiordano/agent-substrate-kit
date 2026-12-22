@@ -100,7 +100,9 @@ except Exception:
                       "tests/test_harness_usage.py", "tests/test_edit_presence.py",
                       "tests/test_agent_instructions.py", "tests/test_host_sandbox.py",
                       "tests/test_vault.py", "tests/test_vault_readers.py",
-                      "tests/test_brief_retrieval.py"}
+                      "tests/test_brief_retrieval.py",
+                      "tests/test_existing_projects.py", "tests/test_guard_hosts.py",
+                      "tests/test_session_gates.py"}
 # kit-source-only files + the kit's own test files (shipped into user repos by name).
 _OWNED_FILES |= {"bootstrap.sh", "agentsync.sh", "package_release.sh", "BENCHMARK.md", "CHANGES_V3.md"}
 _KIT_TEST_FILES = set(KIT_TEST_FILES)

@@ -51,8 +51,13 @@ jobs:
           TRUSTED="scripts manage.sh .pre-commit-config.yaml .github/workflows .substrate/required_profile .substrate/required_sandbox .substrate/required_remote_governance .substrate/required_dep_cooldown .substrate/required_security_scanners .substrate/trust installer/substrate-init/src/substrate_init/trust .substrate/trusted-base-audit.yml.template"
           # carve the one DATA file back out of scripts/ (PRs may extend it; the
           # frozen check_harness_patterns.py validates it against pinned hashes).
-          changed="$(git diff --name-only "origin/$BASE_REF...HEAD" -- $TRUSTED \
-                      | grep -v '^scripts/harness_patterns\.json$' || true)"
+          # git's own failure is an error, not an empty list: with `|| true` over both, a diff
+          # that could not be made read as "nothing frozen changed" (v3.15.10).
+          if ! frozen="$(git diff --name-only "origin/$BASE_REF...HEAD" -- $TRUSTED)"; then
+            echo "::error::cannot compare this branch with $BASE_REF, so the freeze cannot be checked"
+            exit 1
+          fi
+          changed="$(printf '%s\n' "$frozen" | grep -v '^scripts/harness_patterns\.json$' | sed '/^$/d' || true)"
           if [ -n "$changed" ]; then
             echo "::error::This PR modifies frozen policy/validator/CI code:"
             echo "$changed" | sed 's/^/::error::  - /'

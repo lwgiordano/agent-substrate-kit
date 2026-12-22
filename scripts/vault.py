@@ -873,6 +873,31 @@ def _save_index(path: Path, data: dict) -> None:
     _write(path, json.dumps(data, indent=2, sort_keys=True) + "\n", private=False)
 
 
+def _save_entry(path: Path, name: str, entry: dict | None) -> None:
+    """Save one key's record into the index as it is NOW. A person has minutes to
+    answer the window, and an index read before it was saved back whole after:
+    a key another run had saved in between lost its record, and in the shared
+    index that record is who still holds an old value (v3.15.10).
+
+    There is no lock: two commands whose answers arrive within the same few
+    milliseconds can still lose one of the two records. The values are not in it."""
+    data = _load_index(path)
+    if entry is None:
+        data["keys"].pop(name, None)
+    else:
+        data["keys"][name] = entry
+    _save_index(path, data)
+
+
+def _refuse_if_changed(path: Path, name: str, was: dict | None) -> None:
+    """What a person answered was checked against this key's record as it stood
+    before the window opened. With another one there now, they agreed to
+    something else."""
+    if _load_index(path)["keys"].get(name) != was:
+        raise VaultError(f"{name} was changed by another vault command while the window was open; "
+                         "nothing was changed. Run this again")
+
+
 def _apply_facts(entry: dict, facts: dict) -> dict:
     for k in _FACT_TEXT:
         if facts.get(k):
@@ -1172,8 +1197,8 @@ def cmd_add(args, replacing: bool) -> int:
     verb = "replace" if replacing else "add"
     facts = _facts(args)
     index_path = root / INDEX
-    index = _load_index(index_path)
-    entry = index["keys"].get(name)
+    entry = _load_index(index_path)["keys"].get(name)
+    asked_about = copy.deepcopy(entry)
     path = _target_file(root, args, entry, name, replacing)
     in_file = name in names_in(_dotenv(path))      # a file no reader agrees on is refused here
     elsewhere = _holders(root, name, skip=(path,))
@@ -1186,11 +1211,11 @@ def cmd_add(args, replacing: bool) -> int:
             old = recorded
     shared_now = bool(entry and entry.get("shared"))
     shared = args.shared or shared_now
-    sidx = sentry = None
+    sentry = shared_about = None
     targets, left = [], []
     if shared:
-        sidx = _load_index(shared_index())
-        sentry = sidx["keys"].get(name)
+        sentry = _load_index(shared_index())["keys"].get(name)
+        shared_about = copy.deepcopy(sentry)
         store_text = _dotenv(shared_values())
         try:
             old_shared = value_of(store_text, name)
@@ -1227,6 +1252,9 @@ def cmd_add(args, replacing: bool) -> int:
         value = _checked_value(ask_value(name, facts, places, args.terminal, old, forced))
     except NeedsPerson as why:
         return _needs_person(args, verb, str(why))
+    _refuse_if_changed(index_path, name, asked_about)
+    if shared:
+        _refuse_if_changed(shared_index(), name, shared_about)
     fp = _fingerprint(value)        # before anything is saved: it may fail
     if shared:
         # The store first, with everyone who is about to be written recorded
@@ -1247,23 +1275,18 @@ def cmd_add(args, replacing: bool) -> int:
             sentry["fingerprint"] = fp
         else:
             sentry.pop("fingerprint", None)
-        sidx["keys"][name] = sentry
         # The record first, then the value: once the store holds the new
         # value, whoever holds the old one is already on record.
-        _save_index(shared_index(), sidx)
+        _save_entry(shared_index(), name, sentry)
         try:
             _write(shared_values(), with_value(_dotenv(shared_values()), name, value), private=True)
         except (OSError, VaultError):
             # Nothing holds the new value. The record goes back to what it
             # was, so nobody is listed as behind a value that was never saved.
-            if before is None:
-                sidx["keys"].pop(name, None)
-            else:
-                sidx["keys"][name] = before
-            _save_index(shared_index(), sidx)
+            _save_entry(shared_index(), name, before)
             raise
     try:
-        return _after_the_store(args, root, path, old, index, entry, sidx, sentry, targets, left,
+        return _after_the_store(args, root, path, old, entry, sentry, targets, left,
                                 value, fp, facts, shared)
     except (OSError, VaultError) as e:
         if not shared:
@@ -1274,7 +1297,7 @@ def cmd_add(args, replacing: bool) -> int:
                      f"person runs in each: ./manage.sh vault use {name}", PARTIAL)
 
 
-def _after_the_store(args, root: Path, path: Path, old, index: dict, entry, sidx, sentry,
+def _after_the_store(args, root: Path, path: Path, old, entry, sentry,
                      targets: list, left: list, value: str, fp, facts: dict, shared: bool) -> int:
     """The rest of an add or replace: this project's file and index, then each
     other project. For a shared key the store already holds the new value, so
@@ -1303,16 +1326,25 @@ def _after_the_store(args, root: Path, path: Path, old, index: dict, entry, sidx
         entry["shared_id"] = sentry["id"]
     else:
         entry.pop("shared_id", None)
-    index["keys"][name] = entry
-    _save_index(index_path, index)
+    try:
+        _save_entry(index_path, name, entry)
+    except (OSError, VaultError) as e:
+        if shared:
+            raise
+        # The value IS saved. "Nothing was changed" is true of the index alone,
+        # and a second `add` would then refuse the key as already there.
+        cause = str(e).removesuffix("; nothing was changed")
+        return _fail(f"{name} is saved in {_rel(root, path)}, but its record was not: {cause}. "
+                     "Once that is fixed, the person records it by saving the same value again, "
+                     f"in their own terminal:\n  {_retry_command(args, 'replace')}", PARTIAL)
     if shared:
         _not_behind(sentry, root)
-        _save_index(shared_index(), sidx)
+        _save_entry(shared_index(), name, sentry)
         for listed, other, opath in targets:
             why = _update_other_project(other, opath, name, value, fp, sentry)
             if why is None:
                 _not_behind(sentry, other)
-                _save_index(shared_index(), sidx)
+                _save_entry(shared_index(), name, sentry)
                 notes.append(f"{listed}: updated")
             else:
                 notes.append(f"{listed}: {why}")
@@ -1370,8 +1402,8 @@ def cmd_use(args) -> int:
     value = value_of(_dotenv(shared_values()), name)
     if value is None:
         return _fail(f"{name} is not in the shared store; add it with: vault add {name} --shared")
-    index = _load_index(root / INDEX)
-    entry = index["keys"].get(name)
+    entry = _load_index(root / INDEX)["keys"].get(name)
+    asked_about = copy.deepcopy(entry)
     path = _target_file(root, args, entry, name, True)
     _refuse_tracked(root, path)
     replaces = name in names_in(_dotenv(path))
@@ -1385,6 +1417,13 @@ def cmd_use(args) -> int:
         return _needs_person(args, "use", str(why))
     if not allowed:
         return _fail("cancelled; nothing was saved")
+    _refuse_if_changed(root / INDEX, name, asked_about)
+    # The value was read before the window opened. A replace that ended meanwhile
+    # wrote every project it knew of, and this one would take the old key and be
+    # recorded as up to date.
+    if value_of(_dotenv(shared_values()), name) != value:
+        raise VaultError(f"the shared {name} was changed by another vault command while the "
+                         "window was open; nothing was changed. Run this again")
     fp = _fingerprint(value)
     sidx = _load_index(shared_index())      # before anything is written: it may fail
     notes = _save_in_project(root, path, name, value)
@@ -1392,7 +1431,7 @@ def cmd_use(args) -> int:
     sentry.setdefault("id", secrets.token_hex(8))
     _link_project(sentry, root)
     _not_behind(sentry, root)
-    _save_index(shared_index(), sidx)
+    _save_entry(shared_index(), name, sentry)
     entry = entry or {"added": _today()}
     _apply_facts(entry, {**{k: sentry.get(k) for k in _FACT_TEXT},
                          "hosts": sentry.get("hosts", []), "used_by": sentry.get("used_by", [])})
@@ -1402,8 +1441,7 @@ def cmd_use(args) -> int:
         entry["fingerprint"] = fp
     else:
         entry.pop("fingerprint", None)
-    index["keys"][name] = entry
-    _save_index(root / INDEX, index)
+    _save_entry(root / INDEX, name, entry)
     _say(_report(name, value, _rel(root, path) + " from the shared store"))
     for n in notes:
         _say("  " + n)
@@ -1711,13 +1749,13 @@ def cmd_forget(args) -> int:
     it until the key is cancelled there."""
     root = project_root()
     name = args.name
-    index = _load_index(root / INDEX)
-    entry = index["keys"].get(name) or {}
+    was = _load_index(root / INDEX)["keys"].get(name)
+    entry = copy.deepcopy(was) or {}
     if args.shared:
         # Read before the person is asked and before anything is deleted: an
         # index that cannot be read stops the command with the value in place.
-        sidx = _load_index(shared_index())
-        if name not in sidx["keys"] and name not in names_in(_dotenv(shared_values())):
+        was = _load_index(shared_index())["keys"].get(name)
+        if was is None and name not in names_in(_dotenv(shared_values())):
             return _fail(f"{name} is not in the shared store; nothing was deleted")
         where = "your shared store (projects that use it keep their copy)"
         path = None
@@ -1729,7 +1767,7 @@ def cmd_forget(args) -> int:
         # edit, and a `file` it cannot name stops the command here.
         recorded = value_file(root, entry["file"]) if entry.get("file") else path
         held = name in names_in(_dotenv(path))
-        if not held and name not in index["keys"]:
+        if not held and was is None:
             return _fail(f"{name} is not in the vault; nothing was deleted")
         where = _places([path])
     try:
@@ -1738,12 +1776,12 @@ def cmd_forget(args) -> int:
         return _needs_person(args, "forget", str(why))
     if not allowed:
         return _fail("cancelled; nothing was deleted")
+    _refuse_if_changed(shared_index() if args.shared else root / INDEX, name, was)
     if args.shared:
         if shared_values().exists():
             _write(shared_values(), with_value(_dotenv(shared_values()), name, None), private=True)
-        sentry = sidx["keys"].pop(name, None)
-        _save_index(shared_index(), sidx)
-        left = (sentry or {}).get("linked", [])
+        _save_entry(shared_index(), name, None)
+        left = (was or {}).get("linked", [])
         _say(f"removed {name} from the shared store"
              + (f"; these projects keep their copy: {', '.join(left)}" if left else ""))
         return 0
@@ -1753,9 +1791,8 @@ def cmd_forget(args) -> int:
             raise VaultError(f"{name} is still in {path.name} after the delete")
     done = (f"removed {name} from {_rel(root, path)}" if held
             else f"{name} had no value in {_rel(root, path)}; removed it")
-    if recorded == path and name in index["keys"]:
-        index["keys"].pop(name)
-        _save_index(root / INDEX, index)
+    if recorded == path and was is not None:
+        _save_entry(root / INDEX, name, None)
         done += " and the index" if held else " from the index"
         if entry.get("shared"):
             try:

@@ -35,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    from _substrate_root import git_lines as _git_lines_impl
+    from _substrate_root import git_changed as _git_changed
     from _substrate_root import git_output as _git_output
     from _substrate_root import substrate_root as _sr
     ROOT = _sr()
@@ -47,12 +47,8 @@ except Exception:
             return p.stdout.strip() if p.returncode == 0 else ""
         except Exception:
             return ""
-    def _git_lines_impl(root, *args, timeout=10):
-        try:
-            p = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=timeout)
-            return p.stdout.splitlines() if p.returncode == 0 else []
-        except Exception:
-            return []
+    def _git_changed(root, *args, timeout=10):
+        return None
 
 SESSION_START = ROOT / ".substrate" / "memory" / "session_start.json"
 EVENTS = ROOT / ".substrate" / "memory" / "events.jsonl"
@@ -102,15 +98,16 @@ _REMEDIATION = (
     "validator chain and records its real result. Disable this nudge with "
     "SUBSTRATE_COMPLETION_GATE=0."
 )
+# A status Git could not give used to read as "no change", and the gate said nothing.
+_NO_STATUS = (
+    "Substrate completion gate: `git status` gave no answer here, so whether project "
+    "files changed since the last self-audit is not known. Run `git status`, fix what "
+    "it reports, then run the self-audit skill if this session changed files."
+)
 
 
 def _git(*args: str) -> str:
     return _git_output(ROOT, *args, timeout=10)
-
-
-def _git_lines(*args: str) -> list[str]:
-    # UNSTRIPPED lines — `git status --porcelain` paths are position-encoded.
-    return _git_lines_impl(ROOT, *args, timeout=10)
 
 
 def _enabled() -> bool:
@@ -128,12 +125,15 @@ def _enabled() -> bool:
     return False
 
 
-def _project_dirty_files() -> list[str]:
+def _project_dirty_files() -> list[str] | None:
+    """None when Git gave no answer."""
     out = []
     # -uall: list untracked files individually — a collapsed "?? docs/" would
     # hide bookkeeping files (docs/.todo_state.json) behind a directory path.
-    for line in _git_lines("status", "--porcelain", "-uall"):
-        path = line[3:].strip().strip('"')
+    changed = _git_changed(ROOT, "-uall")
+    if changed is None:
+        return None
+    for _status, path in changed:
         if not path or path.startswith(_BOOKKEEPING_PREFIXES) or path in _BOOKKEEPING_FILES:
             continue
         # Bytecode is an interpreter side effect, not project work — running
@@ -159,12 +159,18 @@ def _last_project_change() -> datetime | None:
     head_time = _parse_ts(_git("log", "-1", "--format=%cI"))
     if head_time is not None:
         candidates.append(head_time)
-    for rel in _project_dirty_files()[:100]:
+    for rel in (_project_dirty_files() or [])[:100]:
         try:
             mtime = (ROOT / rel).stat().st_mtime
-            candidates.append(datetime.fromtimestamp(mtime, tz=UTC))
-        except Exception:
-            continue
+        except (OSError, ValueError):       # ValueError: a name this locale cannot encode
+            # Deleted, or not readable: when is not on record in the file, but the
+            # folder it was in changed when it went. Skipping it let an audit from
+            # before the deletion count as covering it.
+            try:
+                mtime = next(p for p in (ROOT / rel).parents if p.is_dir()).stat().st_mtime
+            except (OSError, ValueError, StopIteration):
+                continue
+        candidates.append(datetime.fromtimestamp(mtime, tz=UTC))
     if not candidates:
         return None
     # Event timestamps are second-resolution (memory_log floors microseconds);
@@ -221,8 +227,11 @@ def _audit_event_after(cutoff: datetime | None) -> bool:
     return False
 
 
-def _work_happened() -> tuple[bool, datetime | None]:
+def _work_happened() -> tuple[bool | None, datetime | None]:
+    """(None, None) when this is a repository and Git gave no answer."""
     dirty = _project_dirty_files()
+    if dirty is None and (ROOT / ".git").exists():
+        return None, None
     head_moved = False
     try:
         # v3.8.43 (round-26 P2): events.jsonl was guarded in v3.8.42 but this
@@ -265,6 +274,10 @@ def main() -> int:
             _usage("silent", "gate off")
             return 0
         changed, cutoff = _work_happened()
+        if changed is None:
+            print(json.dumps({"systemMessage": _NO_STATUS}))
+            _usage("nudge", "git status gave no answer")
+            return 0
         if not changed:
             _usage("silent", "no project change")
             return 0

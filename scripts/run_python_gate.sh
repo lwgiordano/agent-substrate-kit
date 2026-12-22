@@ -4,7 +4,7 @@
 # render ambient or mismatched commands (the v3.2.1 runner-flexibility
 # finding). Used by the python-only pre-commit hooks.
 #
-# Usage: scripts/run_python_gate.sh <format|lint|typecheck|test>
+# Usage: scripts/run_python_gate.sh <format|lint|typecheck|test|tools>
 set -euo pipefail
 SUBSTRATE_RUNNER="auto"
 # Fail CLOSED on an invalid config (don't silently run under defaults).
@@ -14,7 +14,7 @@ if [ -f scripts/_substrate_config.sh ]; then
 elif [ -f .substrate/config ]; then
   echo "run_python_gate: .substrate/config present but parser missing" >&2; exit 2
 fi
-gate="${1:?usage: run_python_gate.sh <format|lint|typecheck|test>}"; shift || true
+gate="${1:?usage: run_python_gate.sh <format|lint|typecheck|test|tools>}"; shift || true
 
 # Resolve a runner prefix deterministically. Explicit runner wins; if it
 # is unavailable we FAIL loudly rather than silently falling back (a
@@ -40,9 +40,25 @@ run_tool() {
     if [ -x ".venv/bin/$tool" ]; then cmd=(".venv/bin/$tool")
     elif [ -x ".substrate/venv/bin/$tool" ]; then cmd=(".substrate/venv/bin/$tool")
     else cmd=("$tool"); fi
-  else
+  elif $PREFIX python -c 'import shutil, sys; sys.exit(shutil.which(sys.argv[1]) is None)' "$tool" 2>/dev/null; then
     # shellcheck disable=SC2206
     cmd=($PREFIX "$tool")
+  else
+    # The project does not declare this tool and there is none on PATH (v3.15.10).
+    # `uv run ruff` then ends with "Failed to spawn", and every commit failed on it in a
+    # project whose pyproject.toml has no dev group. Borrow the version the kit is tested
+    # with: uv lays it over the project's own environment and changes no file of the project.
+    local pin; pin="$(sed -n "s/^\($tool==[^ ;#]*\).*/\1/p" "$_SCRIPTS_DIR/substrate-requirements.txt" 2>/dev/null | head -n 1)"
+    if [ "$PREFIX" = "uv run" ] && [ -n "$pin" ]; then
+      echo "run_python_gate: this project does not declare $tool; borrowing $pin (to choose your own: uv add --dev $tool)" >&2
+      cmd=(uv run --with "$pin" "$tool")
+    elif [ -x ".substrate/venv/bin/$tool" ]; then
+      echo "run_python_gate: this project's environment has no $tool; using the substrate venv's" >&2
+      cmd=(".substrate/venv/bin/$tool")
+    else
+      echo "run_python_gate: $tool is not in this project's environment ($PREFIX). Add it to the project's dev dependencies." >&2
+      exit 3
+    fi
   fi
   # Contain test/lint execution when the sandbox tier is enabled (v3.5.2): ruff/mypy/
   # pytest run project + test code. Fails closed (exit 3) if a backend is required but
@@ -53,27 +69,34 @@ run_tool() {
     "${cmd[@]}" "$@"
   fi
 }
-# Drop substrate-RESERVED paths from the ruff FILE ARGUMENTS (v3.8.26 / adoption:pyproject).
-# Bootstrap correctly REFUSES to clobber a pre-existing pyproject.toml, so a repo that already
-# had one (i.e. essentially every real Python product) never received the kit's
-# `[tool.ruff] extend-exclude` — ruff then fell back to its defaults, linted the VENDORED
-# substrate code, and E402 in scripts/*.py BLOCKED every commit. Config the operator may not
-# have cannot be the only thing standing between them and a working install, so the invariant
-# lives in the adapter. Filtering ARGUMENTS (rather than passing --config/--exclude) is purely
-# additive: it never overrides the repo's own ruff excludes, and it works identically for
-# `ruff check` and `ruff format` (which do not accept the same exclude flags).
-# `tests/` is deliberately NOT filtered: it is CONSUMER-owned (the vendored consumer tests are
-# ruff-clean), so skipping it would silently drop linting of the project's own tests.
+# Drop the KIT's files from the ruff FILE ARGUMENTS (v3.8.26, and the whole of them since
+# v3.15.10). Bootstrap refuses to clobber an existing pyproject.toml, so a project that has one
+# (essentially every real Python project) never receives the kit's `[tool.ruff]` table, and ruff
+# holds the kit's files to that project's rules, or to its own defaults. Config the project may
+# not have cannot be the only thing between it and a working install, so the rule lives here.
+# Only scripts/ and extras/ were dropped: the kit's tests and .substrate/extras/ failed the first
+# commit, were reformatted by it, and the next upgrade then refused them as locally modified.
+# Which files are the kit's is `project_paths` in _substrate_surfaces.py, the kit's own inventory.
+# The project's own files under tests/ ARE linted. Filtering ARGUMENTS (rather than passing
+# --config/--exclude) never overrides the project's own ruff excludes, and works the same for
+# `ruff check` and `ruff format`, which do not accept the same exclude flags.
 _ruff_args=()
 _had_paths="no"
-for _a in "$@"; do
-  case "$_a" in -*) _ruff_args+=("$_a"); continue;; esac
-  _had_paths="yes"
-  case "${_a#./}" in
-    scripts|extras|scripts/*|extras/*) continue;;
-    *) _ruff_args+=("$_a");;
-  esac
-done
+if [ "$gate" = "format" ] || [ "$gate" = "lint" ]; then
+  _paths=()
+  for _a in "$@"; do
+    case "$_a" in -*) _ruff_args+=("$_a");; *) _had_paths="yes"; _paths+=("$_a");; esac
+  done
+  if [ "$_had_paths" = "yes" ]; then
+    _py=".substrate/venv/bin/python"; [ -x "$_py" ] || _py="python3"
+    _mine="$(mktemp)"
+    # Fail CLOSED: with no answer nothing would be linted, and that would read as clean.
+    "$_py" -I "$_SCRIPTS_DIR/_substrate_surfaces.py" --project-paths "${_paths[@]}" > "$_mine" \
+      || { rm -f "$_mine"; echo "run_python_gate: cannot tell the project's files from the kit's (scripts/_substrate_surfaces.py failed)" >&2; exit 2; }
+    while IFS= read -r -d '' _a; do _ruff_args+=("$_a"); done < "$_mine"
+    rm -f "$_mine"
+  fi
+fi
 # If EVERY path argument was substrate-reserved, there is nothing left to lint — do NOT fall
 # through to a bare `ruff check` (with no paths ruff would walk the whole repo instead).
 _only_reserved="no"
@@ -93,6 +116,15 @@ case "$gate" in
   lint)      [ "$_only_reserved" = "yes" ] && exit 0
              run_tool ruff check --fix --force-exclude ${_ruff_args[@]+"${_ruff_args[@]}"};;
   typecheck) run_tool mypy "$@";;
-  test)      run_tool pytest tests/ -q "$@";;
+  # The suite ends itself at its time bound (tests/conftest.py) with no word in the output:
+  # pytest holds stderr, so what it was doing goes to a file. Name it (v3.15.10).
+  test)      _dump=".pytest_cache/watchdog-dump.txt"; rm -f "$_dump"; _rc=0
+             run_tool pytest tests/ -q "$@" || _rc=$?
+             if [ "$_rc" != 0 ] && [ -s "$_dump" ]; then
+               echo "run_python_gate: the suite ran past its time bound and stopped itself before it finished. $_dump says where it was. A slower machine sets SUBSTRATE_SUITE_WATCHDOG_SECONDS." >&2
+             fi
+             exit "$_rc";;
+  # What setup runs once: a borrowed tool is fetched now, so a commit works offline.
+  tools)     run_tool ruff --version && run_tool pytest --version;;
   *) echo "run_python_gate: unknown gate '$gate'" >&2; exit 2;;
 esac

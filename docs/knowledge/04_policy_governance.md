@@ -1,6 +1,7 @@
 ---
 purpose: Command policy, hooks, sandboxing, and local or remote governance.
 asserts:
+  - scripts/check_exfil_guard.py::SHELL_TOOLS = ("Bash", "Monitor", "PowerShell")
   - scripts/command_policy.py::looks_dangerous_command
   - scripts/check_substrate_config.py::def config_text_problem
   - scripts/lang_gate.sh::run_gate(){
@@ -9,7 +10,7 @@ asserts:
   - templates/claude/settings.json.template::edit_presence.py
   - scripts/check_exfil_guard.py::_first("allowUnsandboxedCommands") is False
   - scripts/check_exfil_guard.py::_first("failIfUnavailable") is True
-last_human_reviewed: 2026-12-21
+last_human_reviewed: 2026-12-22
 covers:
   - manage.sh
   - scripts/_substrate_config.sh
@@ -50,15 +51,11 @@ the runtime hook boundary, in the release gate, in the doctor's reported tier an
 in anchor-publication enforcement, and every Python reader takes it from
 `_doc_common.substrate_profile`, which mirrors `_substrate_config.sh` exactly:
 split on `\n` ONLY, skip blank and comment lines, drop a trailing ` #` comment,
-require the exact key, strip one layer of quotes, LAST assignment wins. Each rule
-is there because a private copy got it wrong: first-match made
-standard-then-strict read as base-tier, prefix matching let
-`SUBSTRATE_PROFILE_OLD=` answer, substring matching read "not strict yet" as
-strict, and `str.splitlines()` broke on VT/FF/GS where `while IFS= read -r` does
-not, so an assignment hidden after a control character inside a shell COMMENT won.
-Whoever splits the text
-decides the semantics, so the canonical parser takes RAW config text, never
-pre-split lines. The WRITERS mirror the same rule from the other side: they
+require the exact key, strip one layer of quotes, LAST assignment wins. Each rule is there because a private copy got it wrong: first-match read
+standard-then-strict as base-tier, prefix matching let `SUBSTRATE_PROFILE_OLD=`
+answer, and `str.splitlines()` broke on VT/FF/GS where `while IFS= read -r` does
+not, so an assignment hidden in a shell COMMENT won. The canonical parser takes
+RAW config text, never pre-split lines. The WRITERS mirror the same rule from the other side: they
 rewrite every assignment, because rewriting only the first leaves a later
 duplicate winning and a profile raise silently not in force. A discovery test
 fails on any new reader that does not route here. The rest of the config
@@ -85,7 +82,10 @@ of reading, copying or searching them that the [shell guard](12_shell_guard.md)
 page lists; `.env.example` and a copy's destination pass.
 
 Claude, Codex, and Copilot adapters normalize their host payloads into the same
-decision. Malformed or missing shell payloads fail closed when containment is
+decision. On Claude Code the guard is wired to each tool that runs a command
+(`SHELL_TOOLS`: Bash, Monitor, PowerShell). The Copilot adapter judges any tool
+that carries a command, in the folder its payload names, and denies when it
+fails. Malformed or missing shell payloads fail closed when containment is
 required. Hook smoke tests exercise denial, not only parsing. A runner that times out stops its process group before
 it kills it, as the [receipt](11_receipts_projects.md) timeout does: on macOS a
 group signal lands member by member, and a stopped parent cannot act between
@@ -106,7 +106,8 @@ verdict is fixed and never raises, so it cannot change one. The append walks the
 directory with `open_dir_chain`, opens with `O_NOFOLLOW`, and writes only to a
 regular file with one link; anything else is skipped. The log rotates once at
 2 MiB, is Git-ignored and left out of receipts and release packages, and is off
-with `SUBSTRATE_USAGE_LOG=0`. The test suite, evals and hook smoke turn it off.
+with `SUBSTRATE_USAGE_LOG=0`. The test suite, evals and hook smoke turn it off. A folder with no `.substrate`
+gets no log.
 The Copilot adapter decides in-process and does not record yet.
 
 `./manage.sh usage [--days N] [--json]` reports outcomes per hook, blocks and
@@ -216,7 +217,6 @@ to an attacker-controlled value; a FIFO fails fast instead of hanging the hook),
 checks `st_nlink > 1` on the fstat result (a hard link IS a regular file, so
 `O_NOFOLLOW`+`S_ISREG` alone would read a shared outside inode's value), and
 reads the whole small-bounded content (a `0`-then-padding-then-`1` file cannot
-be truncated into a lowering value). Permission flips are not content drift, so
-a malformed lock must never be cheaper than a governed edit. An absent
+be truncated into a lowering value).  An absent
 `.substrate/config` does not bypass the locks either — every pinned minimum
 above a default fails the gate rather than vanishing with the file.

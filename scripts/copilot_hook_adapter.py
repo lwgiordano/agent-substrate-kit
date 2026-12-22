@@ -18,6 +18,7 @@ Usage (wired in .github/hooks/exfil-guard.json):
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -67,15 +68,31 @@ except Exception as _e:  # pragma: no cover - guard import must never crash the 
         return True
 
 
-_SHELL_TOOLS = {"bash", "shell", "terminal", "sh", "run", "runinterminal", "exec"}
+# Compared with everything but the letters dropped: hosts write one tool as
+# `run_in_terminal`, `runInTerminal` and `run-in-terminal`.
+_SHELL_TOOLS = {"bash", "shell", "terminal", "sh", "zsh", "run", "runinterminal", "exec",
+                "execute", "executecommand", "runcommand", "runshellcommand",
+                "runterminalcommand", "localshell", "powershell", "pwsh"}
 
 
 def _tool_name(data: dict) -> str:
     for key in ("toolName", "tool_name", "tool", "name"):
         v = data.get(key)
         if isinstance(v, str):
-            return v.lower()
+            return "".join(c for c in v.lower() if c.isalpha())
     return ""
+
+
+def _payload_cwd(data: dict) -> str:
+    """Where the command will run: the payload's folder when it names one that is
+    here, else this process's. Without it the policy skips every rule that looks
+    at the folder, so `cat .e*` and `grep -r x .` beside a dotenv file were
+    allowed here and refused for Claude Code and Codex (v3.15.10)."""
+    for key in ("cwd", "workingDirectory", "working_directory", "workspaceRoot"):
+        v = data.get(key)
+        if isinstance(v, str) and v and os.path.isdir(v):
+            return v
+    return os.getcwd()
 
 
 def _coerce_args(v):
@@ -93,6 +110,15 @@ def _coerce_args(v):
     return {}
 
 
+def _command_text(v) -> str:
+    """A command given as text, or as a list of words or of lines."""
+    if isinstance(v, str):
+        return v
+    if isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+        return " ".join(v)
+    return ""
+
+
 def _extract_command(data: dict) -> str:
     """Pull the shell command out of the documented Copilot shapes.
 
@@ -104,12 +130,13 @@ def _extract_command(data: dict) -> str:
     for key in ("toolArgs", "tool_input", "toolInput", "input", "arguments", "args"):
         if key in data:
             args = _coerce_args(data[key])
-            for ck in ("command", "cmd", "script", "commandLine"):
-                if isinstance(args.get(ck), str) and args[ck]:
-                    return args[ck]
+            for ck in ("command", "cmd", "script", "commandLine", "commands"):
+                text = _command_text(args.get(ck))
+                if text:
+                    return text
     # Flat command field.
-    if isinstance(data.get("command"), str):
-        return data["command"]
+    if _command_text(data.get("command")):
+        return _command_text(data["command"])
     # Nested tool object.
     for key in ("tool", "toolUse", "tool_use"):
         v = data.get(key)
@@ -127,6 +154,15 @@ def _decide(decision: str, reason: str = "") -> int:
 
 
 def main() -> int:
+    try:
+        return _judge()
+    except Exception as e:  # noqa: BLE001 - e.g. a payload nested past the interpreter's limit
+        # With no decision printed and exit 1 a host may run the command.
+        return _decide("deny", "substrate: the Copilot hook failed on this payload "
+                               f"({e.__class__.__name__}), so it was not judged")
+
+
+def _judge() -> int:
     # Compute the containment requirement BEFORE parsing, so a malformed/missing
     # shell payload fails CLOSED (deny) under required_sandbox=1 — a payload we
     # can't read can't prove containment (v3.5.6-audit P2). Host is "copilot":
@@ -156,8 +192,10 @@ def main() -> int:
     if not isinstance(data, dict):
         return _deny_if_required("substrate: containment REQUIRED but Copilot hook input was not an object")
     # Non-shell tools (edit/view) are not this guard's concern. Absent name => inspect.
+    # A tool this does not know that carries a command line is judged like a shell:
+    # allowing it unread would be a guess about a host's names.
     tname = _tool_name(data)
-    if tname and tname not in _SHELL_TOOLS:
+    if tname and tname not in _SHELL_TOOLS and not _extract_command(data):
         return _decide("allow")
     # FAIL CLOSED (v3.7.6 audit P2): the policy/containment guard failed to import, so we
     # cannot judge this shell command at all — deny it rather than fail open. (Non-shell
@@ -183,7 +221,7 @@ def main() -> int:
     try:
         profile = _profile()
         with _deadline():
-            reason = _looks_dangerous(cmd, profile)
+            reason = _looks_dangerous(cmd, profile, _payload_cwd(data))
     except CommandPolicyUnavailable as e:
         return _decide("deny", f"substrate command policy unavailable: {e}")
     except Exception as e:  # noqa: BLE001 - a policy that failed has not allowed anything

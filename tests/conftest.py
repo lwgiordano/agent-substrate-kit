@@ -7,13 +7,14 @@
   CLAUDE_CODE_REMOTE, which changes what the anchor messages say, and the suite
   must read the same on a laptop, in CI and in the cloud. Tests of the cloud
   case set it to 1 themselves.
-- Arms a faulthandler watchdog: if the whole session runs past 30 minutes
+- Arms a faulthandler watchdog: if the whole session runs past 50 minutes
   (or the bound SUBSTRATE_SUITE_WATCHDOG_SECONDS gives, for a host that runs
   the suite slower: 10 minutes at least, 2 hours at most),
   Python dumps every thread's traceback to .pytest_cache/watchdog-dump.txt and
   exits 1, so a hang is bounded AND diagnosable. The dump used to go to stderr,
   which pytest captures, so a watchdog kill printed nothing at all and read as
-  a plain hook failure (found in a consumer, domain-lookup b061a74). Every
+  a plain hook failure (found in a consumer, domain-lookup b061a74); the gate
+  that runs the suite (scripts/run_python_gate.sh) now names that file. Every
   subprocess in the suite also carries its own timeout.
 - Loads the PROJECT's fixtures from tests/conftest_project.py when present
   (v3.9.1). This file is substrate-owned and replaced on upgrade; a consumer
@@ -56,7 +57,7 @@ def _drop_git_hook_env() -> list:
 
 _GIT_ENV_DROPPED = _drop_git_hook_env()
 
-_FULL_SUITE_WATCHDOG_SECONDS = 1800
+_FULL_SUITE_WATCHDOG_SECONDS = 3000
 _WATCHDOG_ENV = "SUBSTRATE_SUITE_WATCHDOG_SECONDS"
 
 
@@ -99,8 +100,9 @@ def pytest_configure(config):
     os.environ.setdefault("SUBSTRATE_LINT_DIRECT", "1")
     os.environ["SUBSTRATE_USAGE_LOG"] = "0"
     os.environ["SUBSTRATE_EPHEMERAL_CLONE"] = "0"
-    # Watchdog over the WHOLE session. The full suite measured 602.85s on the
-    # slow supported host in v3.8.32; 1800s keeps a finite bound with ~3x margin.
+    # Watchdog over the WHOLE session, at twice what the suite takes or more. It took
+    # 603 s in v3.8.32 and close to 1424 s in v3.15.10, where the 1800 s this was set to then
+    # stopped a healthy run at 78%.
     # The dump file is best-effort; the watchdog is not. A dump path that cannot be
     # opened falls back to stderr rather than leaving the session unbounded.
     try:

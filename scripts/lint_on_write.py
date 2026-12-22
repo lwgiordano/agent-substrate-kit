@@ -15,9 +15,17 @@ Linter resolution per extension, first available wins; a missing linter
 is a silent pass (this hook must work in polyglot repos and never block
 on environment gaps):
 
-  .py                  ruff check  (uv run ruff if uv present, else ruff)
+  .py                  ruff check  (the project's through uv, the substrate
+                       venv's, one on PATH, else the kit's pinned one if uv
+                       already has it)
   .js .jsx .ts .tsx    npx eslint  (only if an eslint config exists)
   .go                  gofmt -l
+
+A linter that ran and has something to say exits 1. Any other failure is the
+linter's own: a missing tool, a config it cannot read. The agent cannot fix that
+by editing the file, so it is a silent pass too, recorded as "unlinted".
+`uv run ruff` where the project does not declare ruff exits 2 with "Failed to
+spawn", and was handed back as lint errors on every write (v3.15.10).
 
 Skips files outside the project root and gitignored paths are not
 special-cased — if the agent writes it, it gets linted.
@@ -62,12 +70,22 @@ def _run(cmd: list[str]) -> tuple[int | None, str]:
         p = subprocess.run(
             cmd, cwd=ROOT, capture_output=True, text=True, timeout=TIMEOUT
         )
+        # A linter's findings are on stdout. With nothing there, exit 1 is the tool that would
+        # start it: `uv run` ends so when the project's dependencies do not resolve.
+        if p.returncode == 1 and not p.stdout.strip():
+            return NO_LINTER, ""
         return p.returncode, (p.stdout + p.stderr).strip()
     except FileNotFoundError:
         return NO_LINTER, ""  # linter not installed -> silent pass
     except Exception as e:
         print(f"lint-on-write: {cmd[0]} failed to run: {e}", file=sys.stderr)
         return NO_LINTER, ""
+
+
+def _ruff_pin() -> str:
+    """`ruff==X` from the kit's pin file, or ""."""
+    text = _safe_read_text(ROOT / "scripts" / "substrate-requirements.txt", ROOT, max_bytes=1 << 20) or ""
+    return next((ln.split()[0] for ln in text.splitlines() if ln.startswith("ruff==")), "")
 
 
 def _eslint_config_exists() -> bool:
@@ -99,16 +117,25 @@ def lint(path: Path) -> tuple[int | None, str]:
         # dirs are governed by their own chain, not this hook.
         direct = os.environ.get("SUBSTRATE_LINT_DIRECT", "") in ("1", "true", "yes")
         subruff = ROOT / ".substrate" / "venv" / "bin" / "ruff"
-        if not direct and shutil.which("uv") and (ROOT / "pyproject.toml").exists():
-            return _run(["uv", "run", "ruff", "check", "--quiet", "--force-exclude", rel])
+        through_uv = not direct and shutil.which("uv") and (ROOT / "pyproject.toml").exists()
+        tries = []
+        if through_uv:
+            tries.append(["uv", "run", "ruff"])
         if subruff.exists():
-            return _run([str(subruff), "check", "--quiet", "--force-exclude", rel])
+            tries.append([str(subruff)])
         if shutil.which("ruff"):
-            return _run(["ruff", "check", "--quiet", "--force-exclude", rel])
+            tries.append(["ruff"])
+        if through_uv and (pin := _ruff_pin()):
+            tries.append(["uv", "run", "--offline", "--with", pin, "ruff"])  # never fetches here
+        for cmd in tries:
+            rc, out = _run([*cmd, "check", "--quiet", "--force-exclude", rel])
+            if rc in (0, 1):
+                return rc, out
         return NO_LINTER, ""
     if suffix in (".js", ".jsx", ".ts", ".tsx"):
         if shutil.which("npx") and _eslint_config_exists():
-            return _run(["npx", "--no-install", "eslint", rel])
+            rc, out = _run(["npx", "--no-install", "eslint", rel])
+            return (rc, out) if rc in (0, 1) else (NO_LINTER, "")   # 2: its config, not the file
         return NO_LINTER, ""
     if suffix == ".go":
         if shutil.which("gofmt"):
@@ -142,6 +169,8 @@ def main() -> int:
         raw = sys.stdin.read()
         hook = json.loads(raw) if raw.strip() else {}
     except Exception:
+        return 0
+    if not isinstance(hook, dict):
         return 0
     tool_input = hook.get("tool_input")
     if not isinstance(tool_input, dict):

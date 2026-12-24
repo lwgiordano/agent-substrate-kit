@@ -33,7 +33,6 @@ import json
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -158,14 +157,14 @@ def _install_json(root: Path) -> dict | None:
 
 
 def _precommit_drifted(root: Path, baseline: dict | None) -> bool:
-    """True when .pre-commit-config.yaml no longer matches the install
-    baseline (hand-edited) — overwriting it then needs --force."""
+    """True when .pre-commit-config.yaml is not what the kit wrote (hand-edited,
+    or the project's own) — overwriting it then needs --force."""
     pc = root / ".pre-commit-config.yaml"
     if not pc.is_file():
         return False
     recorded = ((baseline or {}).get("owned_file_sha256") or {}).get(".pre-commit-config.yaml")
-    if recorded is None:
-        return baseline is None  # no baseline at all -> treat as unknown/drifted
+    if recorded is None:        # no baseline, or one that does not name it: not the kit's
+        return True
     got = _sha256(pc, root)
     # An unhashable leaf is not "unchanged": treat it as drift so the overwrite
     # requires --force rather than silently proceeding.
@@ -237,6 +236,13 @@ def _write(root: Path, target: str, cfg: dict[str, str], force: bool) -> int:
               file=sys.stderr)
         return 2
     baseline = _install_json(root)
+    baseline = baseline if isinstance(baseline, dict) else None
+    own = (baseline or {}).get("project_files")
+    if isinstance(own, list) and ".pre-commit-config.yaml" in own and not force:
+        print("substrate-profile: .pre-commit-config.yaml was yours before the kit, and the gates of "
+              f"{target} live in that file. Nothing was changed. Commit yours, then re-run with --force to "
+              "take the kit's, and add your own hooks to it.", file=sys.stderr)
+        return 2
     if _precommit_drifted(root, baseline) and not force:
         print("substrate-profile: .pre-commit-config.yaml differs from the install.json "
               "baseline (locally edited?). Re-rendering would clobber those edits — review "
@@ -271,6 +277,7 @@ def _write(root: Path, target: str, cfg: dict[str, str], force: bool) -> int:
         _safe_atomic_write(req, target + "\n", root=root)
         print(f"substrate-profile: required_profile -> {target}")
 
+    wrote = [".pre-commit-config.yaml", ".substrate/config", ".substrate/required_profile"]
     if target == "strict":
         staged = sorted((root / ".substrate" / "extras").glob("*.py"))
         for f in staged:
@@ -283,28 +290,23 @@ def _write(root: Path, target: str, cfg: dict[str, str], force: bool) -> int:
             # and created the outside file. Anchored write instead.
             _safe_atomic_write(dest, f.read_bytes(), root=root,
                                mode=(f.stat().st_mode & 0o777) | 0o755)
+            wrote.append(f"scripts/{f.name}")
             print(f"substrate-profile: + scripts/{f.name}")
         if not staged:
             print("substrate-profile: WARNING no staged extras (.substrate/extras/) — "
                   "strict extras not installed; run `./manage.sh upgrade` to stage them.")
 
-    # Re-record install.json so upgrade drift stays clean. Reuse the recorded
-    # answers/provenance; only the profile (and the file hashes) change.
+    # Record what this wrote, so the next upgrade sees no drift in it. Only that: the whole
+    # record was made again, which put any other local change on record as the kit's (v3.15.10).
     if baseline is not None:
-        answers = baseline.get("answers") or {}
-        answers["profile"] = target
-        subprocess.run(
+        r = subprocess.run(
             [sys.executable, "-I", str(root / "scripts" / "write_install_json.py"),
-             "--root", str(root), "--version", str(baseline.get("kit_version", "unknown")),
-             "--commit", str(baseline.get("kit_commit", "none")),
-             "--source", str(baseline.get("source", "")),
-             "--installed-at", datetime.now(timezone.utc).isoformat(),
-             "--profile", target, "--lang", answers.get("lang", ""),
-             "--runner", answers.get("runner", ""), "--ui", answers.get("ui", ""),
-             "--workflow", answers.get("workflow", ""),
-             "--sandbox", str(answers.get("sandbox", "")),
-             "--remote-governance", str(answers.get("remote_governance", ""))],
+             "--root", str(root), "--profile", target, *(x for rel in wrote for x in ("--add", rel))],
             cwd=root, capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            print(f"substrate-profile: the install record could not be updated: {r.stderr[-300:]}",
+                  file=sys.stderr)
+            return 2
         print("substrate-profile: re-recorded .substrate/install.json")
     else:
         print("substrate-profile: WARNING no install.json baseline to re-record — the next "

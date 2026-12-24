@@ -874,6 +874,9 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as e:
             print(f"host sandbox: not written ({e})", file=sys.stderr)
             return 2
+        if have.get("enabled") is False and merged.get("enabled") is True:
+            # Asked for by name, so it is done; but it undoes a choice someone wrote down.
+            print(f"host sandbox: {LOCAL} said `enabled: false`; this command switched it on")
     note = keep_local_settings_out_of_git(root)
     if note:
         print(f"host sandbox: {note}", file=sys.stderr)

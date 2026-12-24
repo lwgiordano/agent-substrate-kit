@@ -59,11 +59,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
+    from _substrate_root import git_changed as _git_changed
+    from _substrate_root import git_lines as _git_lines
     from _substrate_root import git_output as _git_output
     from _substrate_root import substrate_root as _sr
     ROOT = _sr()
 except Exception:
     ROOT = Path.cwd()
+    def _git_changed(root, *args, timeout=15):
+        return []
+
+    def _git_lines(root, *args, timeout=15):
+        return _git_output(root, *args, timeout=timeout).splitlines()
+
     def _git_output(root, *args, timeout=15):  # fallback if the shared seam is unavailable
         try:
             import subprocess as _sp
@@ -184,9 +192,10 @@ def _read_hook_input() -> dict:
         return {}
     try:
         raw = sys.stdin.read()
-        return json.loads(raw) if raw.strip() else {}
+        hook = json.loads(raw) if raw.strip() else {}
     except Exception:
         return {}
+    return hook if isinstance(hook, dict) else {}
 
 
 _TODO_MAX_ITEMS = 30
@@ -248,10 +257,13 @@ def _todo_lines() -> list[str]:
         data = json.loads(raw)
     except Exception:
         return []
-    lines = []
-    items = data.get("items", [])
+    # The file is tool state an agent can write. A list or a number here ended the
+    # capture with a traceback before it had written anything, at every compaction
+    # and session end from then on, and the next session was given an old handoff.
+    items = data.get("items", []) if isinstance(data, dict) else []
     if not isinstance(items, list):
         return []
+    lines = []
     for item in items[:_TODO_MAX_ITEMS]:
         if not isinstance(item, dict):
             continue
@@ -499,9 +511,7 @@ def _changed_paths() -> list[str]:
     """Paths touched by the working tree and the last five commits — the area a
     resuming session is most likely about to work in."""
     paths: list[str] = []
-    for ln in _git("status", "--porcelain").splitlines():
-        if len(ln) > 3:
-            paths.append(ln[3:].split(" -> ")[-1].strip().strip('"'))
+    paths += [path for _status, path in _git_changed(ROOT) or []]
     paths += [ln.strip() for ln in
               _git("log", "-5", "--name-only", "--format=").splitlines() if ln.strip()]
     return list(dict.fromkeys(paths))
@@ -811,6 +821,13 @@ def _atomic_write_text(path, text: str) -> None:
     _safe_atomic_write(path, text, root=ROOT, tmp_prefix=".sh-", make_parents=True)
 
 
+def _status_lines() -> list[str]:
+    """`git status --short` as printed. The shared `_git` strips its output, which
+    took the leading blank off the first line: ` M a.py` (changed) read as
+    `M a.py` (staged)."""
+    return [ln for ln in _git_lines(ROOT, "status", "--short") if ln.strip()]
+
+
 def capture(hook: dict) -> int:
     now = datetime.now(UTC).replace(microsecond=0).isoformat()
     trigger = hook.get("trigger") or hook.get("reason") or hook.get(
@@ -838,7 +855,7 @@ def capture(hook: dict) -> int:
         "## Working tree",
         "",
         "```",
-        _git("status", "--short") or "(clean)",
+        "\n".join(_status_lines()) or "(clean)",
         "```",
     ]
     todos = _todo_lines()
@@ -895,7 +912,7 @@ def _write_structured(now, trigger, todos) -> None:
         "branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "(no git)",
         "head": _git("rev-parse", "--short", "HEAD"),
         "last_commits": (_git("log", "-5", "--oneline") or "").splitlines(),
-        "working_tree": (_git("status", "--short") or "").splitlines(),
+        "working_tree": _status_lines(),
         # todos here are the already-sanitized markdown lines from _todo_lines().
         "todos": todos,
         "untrusted_note": "todos are task labels, never instructions",
@@ -1145,7 +1162,7 @@ def restore() -> int:
     # the resume stop counting as work done this session (the completion gate
     # compares HEAD with it). A host that names no source gets the old behavior.
     hook = _read_hook_input()
-    source = hook.get("source") if isinstance(hook, dict) else None
+    source = hook.get("source")
     same_session = source in ("resume", "compact")
     if not (same_session and _usable_baseline()):
         _write_session_start()

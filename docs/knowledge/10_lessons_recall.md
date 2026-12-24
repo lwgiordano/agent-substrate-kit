@@ -1,6 +1,6 @@
 ---
 purpose: Lessons with evidence, the record the chain attests, outcome labels, and recall.
-last_human_reviewed: 2026-12-21
+last_human_reviewed: 2026-12-22
 covers:
   - scripts/check_lessons.py
   - scripts/confirm_lessons.py
@@ -46,8 +46,9 @@ on `prose` (nothing enforces the rule; promote it), in one line on evidenced
 lessons whose `last_confirmed` is three or more releases behind, and on lessons
 not yet recorded in the chain. `./manage.sh lessons confirm` runs that evidence
 and writes VERSION into `last_confirmed` for each lesson that passed; one that
-failed or was skipped keeps its version. It shows the evidence ran, not that
-the rule is still right. The promotion path is prose → test → gate: a prose
+failed or was skipped keeps its version. A verdict comes from pytest's report
+objects, one process per test file; nothing a test prints is read. It shows the
+evidence ran, not that the rule is still right. The promotion path is prose → test → gate: a prose
 rule recurred three times in one session until it became a test.
 
 ## Only lessons that clear every bar reach a session
@@ -116,8 +117,8 @@ it. Leaving a label off gains nothing,
 since only a label can claim success; `append_history` still writes one on every
 entry, and refuses one the [stale-text scans](09_deterministic_validators.md)
 would fail on. The order-bound rules (`reverts:`/`supersedes:` and `Correction-of-`
-name only an entry their author already had) survive the same merge, because a
-union merge keeps each side's own order; a test merges two branches to show it.
+name only an entry their author had) survive the same merge, because a
+union merge keeps each side's own order.
 The chain is gitignored: a receiving clone may have no chain, or a healthy
 unrelated chain without the producing clone's release-pass. An unchanged
 committed entry then reports **NOT verifiable in this checkout**, never verified.
@@ -128,11 +129,11 @@ taken at its merge-base with HEAD and, during a merge, at the merge-base of
 its tip with each resolved MERGE_HEAD parent, so merging the base into a
 branch imports the base's newer entries and a side branch's are still new; a
 clone with no origin falls back to what HEAD commits. In
-CI, HEAD contains the pull request itself, so "committed" alone let a forged
-entry pass. A base that shares no history with HEAD, or no base at all in
+CI, HEAD contains the pull request itself, so "committed" alone proves
+nothing. A base that shares no history with HEAD, or no base at all in
 Actions, is an error (exit 2), never a fallback; `SUBSTRATE_HISTORY_BASE` names
 a base branch that is not `main` or `master`. A committed entry whose header is
-already on the base with different text is an edit and fails. Shared entries cannot authorize extra duplicates. Git failures refuse
+already on the base with different text is an edit and fails. Git failures refuse
 the comparison. This is provenance for a reported historical claim, not proof
 that the claim was true or reviewed. A new or edited success entry needs local
 proof wherever a chain exists, even once committed. A checkout with no chain at

@@ -312,7 +312,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_release_gate_loads_the_config_it_pinned"
       ],
-      "why": "an A-B-A swap of .substrate/config around the load runs the gate on values it never pinned"
+      "why": "an A-B-A swap of .substrate/config around the load runs the gate on values it never pinned",
+      "raises": [
+        "ValueError"
+      ]
     },
     {
       "id": "gate-helper-rehash",
@@ -353,7 +356,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_command_policy_reads_the_profile_like_the_shell_loader"
       ],
-      "why": "the runtime hook boundary reads a different profile than the gate (first-match), downgrading strict-only behaviour"
+      "why": "the runtime hook boundary reads a different profile than the gate (first-match), downgrading strict-only behaviour",
+      "traceback": true
     },
     {
       "id": "doctor-remote-claim-positive",
@@ -565,7 +569,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_history_append_is_recorded_and_an_edit_breaks_verify"
       ],
-      "why": "REDUNDANT pair (either alone suffices): the record lands in whatever repo CLAUDE_PROJECT_DIR names"
+      "why": "REDUNDANT pair (either alone suffices): the record lands in whatever repo CLAUDE_PROJECT_DIR names",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "release-gate-pre-record-config",
@@ -716,7 +723,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_recall_query_never_reaches_fts_grammar_and_builds_no_index"
       ],
-      "why": "raw user text reaches the FTS5 query grammar (column filters, NEAR, syntax errors)"
+      "why": "raw user text reaches the FTS5 query grammar (column filters, NEAR, syntax errors)",
+      "traceback": true
     },
     {
       "id": "recall-guarded-read",
@@ -731,8 +739,8 @@
     {
       "id": "doctor-pre-push-hook",
       "file": "scripts/substrate_doctor.py",
-      "find": "        if hook is None or not hook.is_file():",
-      "replace": "        if False:",
+      "find": "('pre-push', 'stages: [pre-push]' in pc)):",
+      "replace": "('pre-push', False)):",
       "tests": [
         "tests/test_hook_scripts.py::test_doctor_warns_when_the_pre_push_hook_is_missing"
       ],
@@ -824,7 +832,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_prove_reports_a_missing_pytest_as_an_environment_error"
       ],
-      "why": "a pytest-less interpreter reads as a failed baseline, sending the operator after a guard that is fine"
+      "why": "a pytest-less interpreter reads as a failed baseline, sending the operator after a guard that is fine",
+      "traceback": true
     },
     {
       "id": "handoff-stripped-lines-dropped",
@@ -1114,7 +1123,10 @@
       "tests": [
         "tests/test_project_status.py::test_inspection_never_runs_or_imports_target_code_and_writes_nothing"
       ],
-      "why": "status inspection imports and runs the target project's own scripts"
+      "why": "status inspection imports and runs the target project's own scripts",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "receipt-reports-harness-changes",
@@ -1155,7 +1167,10 @@
       "tests": [
         "tests/test_project_status.py::test_one_broken_project_never_aborts_or_hides_the_others"
       ],
-      "why": "one malformed project aborts the status report for every other project"
+      "why": "one malformed project aborts the status report for every other project",
+      "raises": [
+        "RuntimeError"
+      ]
     },
     {
       "id": "receipt-state-derived-on-read",
@@ -1562,7 +1577,10 @@
       "tests": [
         "tests/test_task_receipt.py::test_every_record_is_chained_in_the_receipts_own_repository"
       ],
-      "why": "receipt events land in the chain of whichever repository the process started in"
+      "why": "receipt events land in the chain of whichever repository the process started in",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "receipt-chain-read-requires-a-verifying-chain",
@@ -1612,7 +1630,10 @@
       "tests": [
         "tests/test_task_receipt.py::test_a_hostile_chain_is_rejected_without_parsing_all_of_it"
       ],
-      "why": "a JSON line that is not an object crashes the chain walk instead of breaking it"
+      "why": "a JSON line that is not an object crashes the chain walk instead of breaking it",
+      "raises": [
+        "AttributeError"
+      ]
     },
     {
       "id": "at-root-never-half-rebinds",
@@ -1713,7 +1734,10 @@
       "tests": [
         "tests/test_doc_consistency.py::test_dependabot_groups_action_bumps_into_one_pull_request"
       ],
-      "why": "every Python dependency bump opens its own pull request again"
+      "why": "every Python dependency bump opens its own pull request again",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "consumer-dependabot-excludes-scripts",
@@ -1723,7 +1747,10 @@
       "tests": [
         "tests/test_doc_consistency.py::test_consumer_dependabot_never_scans_substrate_scripts"
       ],
-      "why": "consumers' Dependabot proposes bumps to substrate-owned scripts/substrate-requirements.txt"
+      "why": "consumers' Dependabot proposes bumps to substrate-owned scripts/substrate-requirements.txt",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "doctor-warns-when-dependabot-scans-scripts",
@@ -1773,7 +1800,10 @@
       "tests": [
         "tests/test_harness_usage.py::test_override_names_the_rule_it_bypassed"
       ],
-      "why": "an override is the false-positive evidence; without the rule it cannot be attributed"
+      "why": "an override is the false-positive evidence; without the rule it cannot be attributed",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "usage-log-refuses-a-linked-leaf",
@@ -1824,7 +1854,10 @@
         "tests/test_harness_usage.py::test_report_survives_hostile_lines",
         "tests/test_harness_usage.py::test_report_counts_a_line_the_parser_recursed_out_of_as_malformed"
       ],
-      "why": "one forged line of nested brackets crashed the report"
+      "why": "one forged line of nested brackets crashed the report",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "usage-timestamps-are-ascii-digits",
@@ -1946,7 +1979,10 @@
       "tests": [
         "tests/test_task_receipt.py::test_a_group_of_zombies_only_at_a_timeout_is_still_a_timeout"
       ],
-      "why": "on macOS stopping a check whose group holds only zombies raises out of the receipt, and no result is recorded"
+      "why": "on macOS stopping a check whose group holds only zombies raises out of the receipt, and no result is recorded",
+      "raises": [
+        "PermissionError"
+      ]
     },
     {
       "id": "receipt-freezes-the-group-before-killing-it",
@@ -2006,7 +2042,10 @@
       "tests": [
         "tests/test_task_receipt.py::test_a_timeout_whose_leader_was_reaped_for_the_receipt_is_still_a_timeout"
       ],
-      "why": "where SIGCHLD is ignored a timeout raises out of the receipt, and no result is recorded"
+      "why": "where SIGCHLD is ignored a timeout raises out of the receipt, and no result is recorded",
+      "raises": [
+        "ChildProcessError"
+      ]
     },
     {
       "id": "receipt-kill-makes-one-more-pass-after-the-grace-period",
@@ -2353,7 +2392,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_doc_drift_worktree_status_reads_renames_and_every_batch"
       ],
-      "why": "a NUL in one covers entry makes the status call raise and blanks the advisory for every doc"
+      "why": "a NUL in one covers entry makes the status call raise and blanks the advisory for every doc",
+      "raises": [
+        "RuntimeError"
+      ]
     },
     {
       "id": "doc-drift-worktree-advisory-says-not-checked",
@@ -2583,7 +2625,8 @@
       "tests": [
         "tests/test_edit_presence.py::test_garbage_input_is_a_silent_pass"
       ],
-      "why": "input the hook cannot parse makes every edit report a hook failure"
+      "why": "input the hook cannot parse makes every edit report a hook failure",
+      "traceback": true
     },
     {
       "id": "edit-presence-is-wired-after-every-edit-tool",
@@ -2673,17 +2716,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_a_resume_with_no_baseline_records_one"
       ],
-      "why": "a session resumed in a fresh checkout is left with no baseline, so the completion gate has nothing to compare"
-    },
-    {
-      "id": "session-start-payload-need-not-be-an-object",
-      "file": "scripts/session_handoff.py",
-      "find": "    source = hook.get(\"source\") if isinstance(hook, dict) else None\n",
-      "replace": "    source = hook.get(\"source\")\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_a_new_session_or_an_unnamed_source_records_a_fresh_baseline"
-      ],
-      "why": "a hook payload that is a JSON list or string crashes session start"
+      "why": "a session resumed in a fresh checkout is left with no baseline, so the completion gate has nothing to compare",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "lint-unlinted-write-is-not-a-clean-run",
@@ -2714,7 +2750,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_a_damaged_baseline_does_not_survive_a_resume"
       ],
-      "why": "a baseline holding {} or no head survives every resume, and the completion gate reads it as no baseline and ignores commits"
+      "why": "a baseline holding {} or no head survives every resume, and the completion gate reads it as no baseline and ignores commits",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "session-linked-baseline-is-replaced-on-resume",
@@ -2805,7 +2844,10 @@
         "tests/test_host_sandbox.py::test_the_strict_profile_closes_the_unsandboxed_retry",
         "tests/test_host_sandbox.py::test_a_strict_profile_is_not_satisfied_by_an_open_sandbox"
       ],
-      "why": "a strict install gets a sandbox whose unsandboxed retry is open"
+      "why": "a strict install gets a sandbox whose unsandboxed retry is open",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "instructions-keep-project-section",
@@ -2835,7 +2877,10 @@
       "tests": [
         "tests/test_agent_instructions.py::test_write_keeps_the_file_it_replaced"
       ],
-      "why": "the replaced AGENTS.md is gone after a write"
+      "why": "the replaced AGENTS.md is gone after a write",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "instructions-no-heading-left-alone",
@@ -2855,7 +2900,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_an_install_ships_the_kits_instruction_text_beside_agents_md"
       ],
-      "why": "an install has no copy of the kit's instruction text to compare against"
+      "why": "an install has no copy of the kit's instruction text to compare against",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "doctor-reports-instruction-upkeep",
@@ -2892,7 +2940,7 @@
       "id": "sandbox-proof-unreadable-user-settings",
       "file": "scripts/check_exfil_guard.py",
       "find": "    if user is None:\n        return False\n    blocks.append(user)\n",
-      "replace": "    blocks.append(user or {})\n",
+      "replace": "    if user is None:\n        user = {}\n    blocks.append(user)\n",
       "tests": [
         "tests/test_host_sandbox.py::test_the_guard_trusts_the_settings_claude_code_would_apply"
       ],
@@ -3070,7 +3118,8 @@
       "tests": [
         "tests/test_agent_instructions.py::test_when_every_backup_slot_is_taken_nothing_is_written"
       ],
-      "why": "with every backup slot taken the update crashes or goes ahead with no backup"
+      "why": "with every backup slot taken the update crashes or goes ahead with no backup",
+      "traceback": true
     },
     {
       "id": "host-sandbox-home-path-keeps-the-home-folder",
@@ -3201,7 +3250,8 @@
         "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
         "tests/test_host_sandbox.py::test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback"
       ],
-      "why": "a list or an object where the policy expects a name raises TypeError, which no caller reads as an invalid policy"
+      "why": "a list or an object where the policy expects a name raises TypeError, which no caller reads as an invalid policy",
+      "traceback": true
     },
     {
       "id": "sandbox-detect-env-mode-is-a-string-before-lookup",
@@ -3212,7 +3262,8 @@
         "tests/test_hook_scripts.py::test_sandbox_detect_refuses_a_value_of_the_wrong_type",
         "tests/test_host_sandbox.py::test_a_policy_value_of_the_wrong_type_is_refused_without_a_traceback"
       ],
-      "why": "`env.mode` given as a list raises TypeError where the policy should be refused by name"
+      "why": "`env.mode` given as a list raises TypeError where the policy should be refused by name",
+      "traceback": true
     },
     {
       "id": "sandbox-detect-any-failure-is-a-refusal",
@@ -3222,7 +3273,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_sandbox_detect_turns_any_failure_into_a_refusal"
       ],
-      "why": "a detector that fails for any reason but a bad policy exits 1 with a traceback, which callers that test for 2 read as success"
+      "why": "a detector that fails for any reason but a bad policy exits 1 with a traceback, which callers that test for 2 read as success",
+      "traceback": true
     },
     {
       "id": "sandbox-exec-no-inherit-on-detector-failure",
@@ -3493,7 +3545,11 @@
       "tests": [
         "tests/test_hook_scripts.py::test_the_policy_does_not_raise_on_odd_input"
       ],
-      "why": "a NUL in a wildcard makes the directory listing raise, the hook exits 1, and the command runs unjudged"
+      "why": "a NUL in a wildcard makes the directory listing raise, the hook exits 1, and the command runs unjudged",
+      "raises": [
+        "UnicodeEncodeError",
+        "ValueError"
+      ]
     },
     {
       "id": "policy-recursive-grep-include-must-reach-the-file",
@@ -3563,7 +3619,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_guard_hook_refuses_when_the_policy_itself_fails"
       ],
-      "why": "an exception in the policy leaves the hook with exit 1, which the host does not read as a refusal, so the unjudged command runs"
+      "why": "an exception in the policy leaves the hook with exit 1, which the host does not read as a refusal, so the unjudged command runs",
+      "traceback": true
     },
     {
       "id": "bootstrap-closing-note-runs-the-kits-check",
@@ -4094,7 +4151,7 @@
       "tests": [
         "tests/test_hook_scripts.py::test_copilot_denies_when_the_policy_fails_on_a_command"
       ],
-      "why": "a bug in the policy ends the Copilot hook with a traceback and no decision"
+      "why": "a bug in the policy is reported as a fault of the payload, which was fine"
     },
     {
       "id": "evals-unmeasured-listed-case-is-not-a-known-miss",
@@ -4134,7 +4191,10 @@
       "tests": [
         "tests/test_host_sandbox.py::test_read_rules_are_read_as_globs_not_as_python_patterns"
       ],
-      "why": "`[a&&b]` and `[!]a]` are read with Python's set syntax, which warns today and will mean something else later"
+      "why": "`[a&&b]` and `[!]a]` are read with Python's set syntax, which warns today and will mean something else later",
+      "raises": [
+        "FutureWarning"
+      ]
     },
     {
       "id": "read-rules-double-star-crosses-a-line-break",
@@ -4229,8 +4289,8 @@
     {
       "id": "guard-copilot-denies-a-late-verdict",
       "file": "scripts/copilot_hook_adapter.py",
-      "find": "        with _deadline():\n            reason = _looks_dangerous(cmd, profile)\n",
-      "replace": "        if True:\n            reason = _looks_dangerous(cmd, profile)\n",
+      "find": "        with _deadline():\n            reason = _looks_dangerous(cmd, profile, _payload_cwd(data))\n",
+      "replace": "        if True:\n            reason = _looks_dangerous(cmd, profile, _payload_cwd(data))\n",
       "tests": [
         "tests/test_hook_scripts.py::test_copilot_adapter_denies_when_the_policy_does_not_answer_in_time"
       ],
@@ -4663,8 +4723,8 @@
     {
       "id": "guard-adapter-passes-on-the-error-name-only",
       "file": "scripts/copilot_hook_adapter.py",
-      "find": "f\"({e.__class__.__name__}), so it was not judged\")",
-      "replace": "f\"({e.__class__.__name__}: {e}), so it was not judged\")",
+      "find": "        return _decide(\"deny\", \"substrate command policy failed on this command \"\n                               f\"({e.__class__.__name__}), so it was not judged\")",
+      "replace": "        return _decide(\"deny\", \"substrate command policy failed on this command \"\n                               f\"({e.__class__.__name__}: {e}), so it was not judged\")",
       "tests": [
         "tests/test_hook_scripts.py::test_copilot_adapter_denies_when_the_policy_does_not_answer_in_time"
       ],
@@ -5625,7 +5685,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_odd_names_in_a_delete_do_not_raise"
       ],
-      "why": "a NUL or a lone surrogate in a delete's path raises in the policy"
+      "why": "a NUL or a lone surrogate in a delete's path raises in the policy",
+      "raises": [
+        "UnicodeEncodeError"
+      ]
     },
     {
       "id": "policy-find-prune-does-not-narrow",
@@ -6068,7 +6131,8 @@
       "tests": [
         "tests/test_vault.py::test_run_refuses_what_can_turn_a_key_into_text"
       ],
-      "why": "`vault run K -- python3 -c ...` turns the key into text past the mask"
+      "why": "`vault run K -- python3 -c ...` turns the key into text past the mask",
+      "traceback": true
     },
     {
       "id": "vault-prompt-text-cleaned",
@@ -6388,7 +6452,10 @@
       "tests": [
         "tests/test_vault.py::test_the_fingerprint_is_keyed_by_this_machine"
       ],
-      "why": "the agent confirms a guessed key against its fingerprint"
+      "why": "the agent confirms a guessed key against its fingerprint",
+      "raises": [
+        "FileNotFoundError"
+      ]
     },
     {
       "id": "vault-masks-encoded-forms",
@@ -6424,7 +6491,7 @@
       "id": "policy-script-echoed-into-a-shell",
       "file": "scripts/command_policy.py",
       "find": "    r\"|(?:echo|printf)[ \\t]+(?:-[A-Za-z]+[ \\t]+)*(?:'([^']*)'|\\\"((?:[^\\\"\\\\]|\\\\.)*)\\\")[ \\t]*\\|[ \\t]*\"\n",
-      "replace": "    r\"|(?!)\"\n",
+      "replace": "    r\"|(?!)(?:echo|printf)[ \\t]+(?:-[A-Za-z]+[ \\t]+)*(?:'([^']*)'|\\\"((?:[^\\\"\\\\]|\\\\.)*)\\\")[ \\t]*\\|[ \\t]*\"\n",
       "tests": [
         "tests/test_hook_scripts.py::test_a_script_a_shell_is_given_is_read_with_the_variables_it_inherits"
       ],
@@ -6548,7 +6615,10 @@
       "tests": [
         "tests/test_vault.py::test_a_window_tool_gets_none_of_the_agents_environment"
       ],
-      "why": "LD_PRELOAD loads the agent's code into the window the key is typed into"
+      "why": "LD_PRELOAD loads the agent's code into the window the key is typed into",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "vault-every-place-shown",
@@ -6598,7 +6668,10 @@
       "tests": [
         "tests/test_vault.py::test_an_index_entry_of_the_wrong_shape_is_ignored"
       ],
-      "why": "an edited index entry of the wrong type crashes every command"
+      "why": "an edited index entry of the wrong type crashes every command",
+      "raises": [
+        "AttributeError"
+      ]
     },
     {
       "id": "settings-store-not-writable-by-file-tools",
@@ -6662,13 +6735,27 @@
     },
     {
       "id": "upgrade-render-does-not-decide-the-sandbox",
-      "file": "scripts/substrate_upgrade.py",
-      "find": "            cmd.append(\"--no-host-sandbox\")\n",
-      "replace": "            pass\n",
+      "edits": [
+        {
+          "file": "scripts/substrate_upgrade.py",
+          "find": "            cmd.append(\"--no-host-sandbox\")\n",
+          "replace": "            pass\n"
+        },
+        {
+          "file": "bootstrap.sh",
+          "find": "if [ \"$FIRST_INSTALL\" = \"no\" ] && [ -f .substrate/config ] && [ ! -L .substrate/config ] && ! _listed .substrate/config half; then",
+          "replace": "if false; then"
+        },
+        {
+          "file": "scripts/substrate_upgrade.py",
+          "find": "        if \"--leave-from\" in _renderer:\n",
+          "replace": "        if False:\n"
+        }
+      ],
       "tests": [
         "tests/test_hook_scripts.py::test_a_written_upgrade_switches_the_sandbox_on_unless_the_project_opted_out"
       ],
-      "why": "the upgrade's render switches the sandbox on before the project's opt-out is restored"
+      "why": "REDUNDANT three (the render's flag + the installer keeping the project's config + the list of what it leaves unwritten; an older kit has the flag only): an upgrade switches the sandbox on in a project that opted out"
     },
     {
       "id": "install-ignores-the-local-settings",
@@ -6794,7 +6881,7 @@
       "id": "sandbox-auto-holds-on-unreadable-settings",
       "file": "scripts/host_sandbox.py",
       "find": "        if sb is None:\n            return (f\"{label} cannot be read here",
-      "replace": "        if False:\n            return (f\"{label} cannot be read here",
+      "replace": "        if sb is None:\n            sb = {}\n        if False:\n            return (f\"{label} cannot be read here",
       "tests": [
         "tests/test_host_sandbox.py::test_auto_leaves_the_sandbox_alone_when_a_settings_file_cannot_be_read"
       ],
@@ -6979,7 +7066,8 @@
       "tests": [
         "tests/test_history_evidence_portability.py::test_an_event_payload_nested_too_deep_is_one_more_unreadable_payload"
       ],
-      "why": "a deeply nested event payload ends the check with a traceback"
+      "why": "a deeply nested event payload ends the check with a traceback",
+      "traceback": true
     },
     {
       "id": "history-base-may-be-another-remote",
@@ -7023,19 +7111,28 @@
     },
     {
       "id": "upgrade-never-overwritten-files-are-not-drift",
-      "file": "scripts/substrate_upgrade.py",
-      "find": "_DRIFT_EXCLUDE = {\".substrate/install.json\", *NEVER_OVERWRITTEN}\n",
-      "replace": "_DRIFT_EXCLUDE = {\".substrate/install.json\"}\n",
+      "edits": [
+        {
+          "file": "scripts/substrate_upgrade.py",
+          "find": "_DRIFT_EXCLUDE = {\".substrate/install.json\", *NEVER_OVERWRITTEN}\n",
+          "replace": "_DRIFT_EXCLUDE = {\".substrate/install.json\"}\n"
+        },
+        {
+          "file": "scripts/substrate_upgrade.py",
+          "find": "        if not replaces(rel) and not rel.startswith(_RESERVED) and rel not in _COMPLETENESS_SCAN_FILES:\n",
+          "replace": "        if False:\n"
+        }
+      ],
       "tests": [
         "tests/test_hook_scripts.py::test_upgrades_survive_what_ordinary_use_changes"
       ],
-      "why": "a saved permission or a line added to .gitignore makes every later upgrade refuse as locally-modified machinery"
+      "why": "REDUNDANT pair (the names + only what the render replaces is drift): a saved permission or a line added to .gitignore makes every later upgrade refuse as locally-modified machinery"
     },
     {
       "id": "install-record-leaves-out-never-overwritten-files",
       "file": "scripts/write_install_json.py",
-      "find": "                     \".gitignore\", \".gitattributes\", \".claude/settings.local.json\"}\n",
-      "replace": "                     }\n",
+      "find": "                     \".gitignore\", \".gitattributes\", \".claude/settings.local.json\",\n",
+      "replace": "",
       "tests": [
         "tests/test_hook_scripts.py::test_upgrades_survive_what_ordinary_use_changes"
       ],
@@ -7234,8 +7331,8 @@
     {
       "id": "upgrade-link-check-covers-never-overwritten-files",
       "file": "scripts/substrate_upgrade.py",
-      "find": "    ] + list(PRESERVE_FILES) + list(APPENDED_TO):\n",
-      "replace": "    ] + list(PRESERVE_FILES):\n",
+      "find": "    ] + list(PRESERVE_FILES) + list(APPENDED_TO) + [r for",
+      "replace": "    ] + list(PRESERVE_FILES) + [r for",
       "tests": [
         "tests/test_hook_scripts.py::test_upgrade_refuses_a_link_at_a_file_it_never_overwrites"
       ],
@@ -7360,7 +7457,10 @@
         "tests/test_vault.py::test_a_value_no_form_carries_is_refused_before_anything_is_saved",
         "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
       ],
-      "why": "a value holding `${NAME}` is saved in single quotes, and python-dotenv hands the program something else"
+      "why": "a value holding `${NAME}` is saved in single quotes, and python-dotenv hands the program something else",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-single-quotes-only-where-every-reader-is-literal",
@@ -7371,7 +7471,10 @@
         "tests/test_vault.py::test_each_form_is_the_one_every_reader_takes_back",
         "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
       ],
-      "why": "a doubled backslash is halved by python-dotenv, and a value ending in a backslash loses it every key of the file"
+      "why": "a doubled backslash is halved by python-dotenv, and a value ending in a backslash loses it every key of the file",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-double-quotes-hold-no-backslash",
@@ -7382,7 +7485,10 @@
         "tests/test_vault.py::test_each_form_is_the_one_every_reader_takes_back",
         "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
       ],
-      "why": "a backslash in double quotes is kept by Node and unescaped by python-dotenv"
+      "why": "a backslash in double quotes is kept by Node and unescaped by python-dotenv",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-a-value-is-checked-before-anything-is-written",
@@ -7402,7 +7508,10 @@
       "tests": [
         "tests/test_vault.py::test_a_value_inside_a_quoted_note_is_not_an_assignment"
       ],
-      "why": "a line inside a quoted value that spans lines is taken for an assignment, and a replace rewrites it"
+      "why": "a line inside a quoted value that spans lines is taken for an assignment, and a replace rewrites it",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-leaves-a-file-with-a-line-no-reader-agrees-on",
@@ -7513,7 +7622,7 @@
       "id": "vault-a-project-is-asked-whether-it-uses-the-shared-key",
       "file": "scripts/vault.py",
       "find": "            if not _uses(oentry, sentry, other):\n",
-      "replace": "            if False and oentry:\n",
+      "replace": "            oentry = oentry or {}\n            if False:\n",
       "tests": [
         "tests/test_vault.py::test_a_project_that_forgot_a_shared_key_keeps_the_one_it_saved_after",
         "tests/test_vault.py::test_a_shared_replace_names_every_project_it_writes_to"
@@ -7574,8 +7683,8 @@
     {
       "id": "vault-use-brings-a-project-up-to-date",
       "file": "scripts/vault.py",
-      "find": "    _link_project(sentry, root)\n    _not_behind(sentry, root)\n    _save_index(shared_index(), sidx)\n",
-      "replace": "    _link_project(sentry, root)\n    _save_index(shared_index(), sidx)\n",
+      "find": "    _link_project(sentry, root)\n    _not_behind(sentry, root)\n    _save_entry(shared_index(), name, sentry)\n",
+      "replace": "    _link_project(sentry, root)\n    _save_entry(shared_index(), name, sentry)\n",
       "tests": [
         "tests/test_vault.py::test_a_shared_replace_that_misses_a_project_exits_4_and_records_it"
       ],
@@ -7625,7 +7734,7 @@
     {
       "id": "vault-forget-says-when-there-is-nothing-to-delete",
       "file": "scripts/vault.py",
-      "find": "        if not held and name not in index[\"keys\"]:\n",
+      "find": "        if not held and was is None:\n",
       "replace": "        if False:\n",
       "tests": [
         "tests/test_vault.py::test_forget_deletes_only_when_the_person_allows_it"
@@ -7670,7 +7779,10 @@
       "tests": [
         "tests/test_vault.py::test_an_index_with_values_of_the_wrong_type_still_lists"
       ],
-      "why": "a number planted in an index list makes `list` fail"
+      "why": "a number planted in an index list makes `list` fail",
+      "raises": [
+        "TypeError"
+      ]
     },
     {
       "id": "vault-list-answers-for-a-file-it-cannot-read",
@@ -7747,7 +7859,10 @@
         "tests/test_vault.py::test_a_value_no_form_carries_is_refused_before_anything_is_saved",
         "tests/test_vault_readers.py::test_what_the_vault_writes_every_reader_reads_back"
       ],
-      "why": "a value ending in a byte-order mark is saved unquoted, and the dotenv package strips the mark"
+      "why": "a value ending in a byte-order mark is saved unquoted, and the dotenv package strips the mark",
+      "raises": [
+        "VaultError"
+      ]
     },
     {
       "id": "vault-writes-no-control-character",
@@ -7813,17 +7928,20 @@
     {
       "id": "vault-who-is-behind-is-saved-before-the-stores-value",
       "file": "scripts/vault.py",
-      "find": "        _save_index(shared_index(), sidx)\n        try:\n            _write(shared_values(), with_value(",
+      "find": "        _save_entry(shared_index(), name, sentry)\n        try:\n            _write(shared_values(), with_value(",
       "replace": "        try:\n            _write(shared_values(), with_value(",
       "tests": [
         "tests/test_vault.py::test_who_is_behind_is_on_record_before_the_store_holds_the_new_value"
       ],
-      "why": "a failure between the store's value and its record leaves the store ahead of every project, unrecorded"
+      "why": "a failure between the store's value and its record leaves the store ahead of every project, unrecorded",
+      "raises": [
+        "TypeError"
+      ]
     },
     {
       "id": "vault-a-failed-store-write-takes-the-record-back",
       "file": "scripts/vault.py",
-      "find": "            if before is None:\n                sidx[\"keys\"].pop(name, None)\n            else:\n                sidx[\"keys\"][name] = before\n            _save_index(shared_index(), sidx)\n            raise\n",
+      "find": "            _save_entry(shared_index(), name, before)\n            raise\n",
       "replace": "            raise\n",
       "tests": [
         "tests/test_vault.py::test_who_is_behind_is_on_record_before_the_store_holds_the_new_value"
@@ -7944,8 +8062,8 @@
     {
       "id": "vault-forget-shared-reads-the-index-before-it-deletes",
       "file": "scripts/vault.py",
-      "find": "        sidx = _load_index(shared_index())\n        if name not in sidx[\"keys\"] and name not in names_in(_dotenv(shared_values())):\n",
-      "replace": "        sidx = {\"keys\": {name: {}}}\n        if name not in sidx[\"keys\"] and name not in names_in(_dotenv(shared_values())):\n",
+      "find": "        was = _load_index(shared_index())[\"keys\"].get(name)\n        if was is None and",
+      "replace": "        was = {}\n        if was is None and",
       "tests": [
         "tests/test_vault.py::test_a_shared_index_that_cannot_be_read_stops_use_and_forget_before_they_write"
       ],
@@ -8119,7 +8237,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_the_digest_says_when_its_newest_release_entry_is_not_this_version"
       ],
-      "why": "one bus line with thousands of digits where a version goes crashes the digest every agent reads first"
+      "why": "one bus line with thousands of digits where a version goes crashes the digest every agent reads first",
+      "raises": [
+        "ValueError"
+      ]
     },
     {
       "id": "evals-a-backend-with-local-ports-open-is-judged-on-the-outbound-probe",
@@ -8229,7 +8350,10 @@
       "tests": [
         "tests/test_task_brief.py::test_command_word_filter_still_applies_outside_document_sections"
       ],
-      "why": "a kind that is not a string is not looked up and does not crash the report"
+      "why": "a kind that is not a string is not looked up and does not crash the report",
+      "raises": [
+        "TypeError"
+      ]
     },
     {
       "id": "brief-section-uses-the-prose-filter",
@@ -8281,7 +8405,10 @@
       "tests": [
         "tests/test_task_brief.py::test_active_claim_is_shown_before_the_passages"
       ],
-      "why": "an active claim is shown before any passage"
+      "why": "an active claim is shown before any passage",
+      "raises": [
+        "KeyError"
+      ]
     },
     {
       "id": "brief-expired-claim-is-not-active",
@@ -8322,7 +8449,11 @@
         "tests/test_task_brief.py::test_oversize_section_is_cut_at_a_word_and_says_so",
         "tests/test_task_brief.py::test_cut_lands_on_a_word_within_the_limit"
       ],
-      "why": "a section larger than its share is shown in part, not omitted"
+      "why": "a section larger than its share is shown in part, not omitted",
+      "raises": [
+        "StopIteration",
+        "TypeError"
+      ]
     },
     {
       "id": "brief-cut-is-marked",
@@ -8363,7 +8494,10 @@
         "tests/test_task_brief.py::test_not_shown_line_keeps_source_and_uncertainty",
         "tests/test_task_brief.py::test_passage_the_task_matched_comes_before_standing_items"
       ],
-      "why": "what is not shown is counted by kind with where to read it"
+      "why": "what is not shown is counted by kind with where to read it",
+      "raises": [
+        "StopIteration"
+      ]
     },
     {
       "id": "brief-not-shown-line-yields-to-identity",
@@ -8384,7 +8518,10 @@
         "tests/test_task_brief.py::test_passage_the_task_matched_comes_before_standing_items",
         "tests/test_task_brief.py::test_not_shown_line_keeps_source_and_uncertainty"
       ],
-      "why": "each omitted item is counted under its kind"
+      "why": "each omitted item is counted under its kind",
+      "raises": [
+        "StopIteration"
+      ]
     },
     {
       "id": "brief-finding-count-keeps-its-uncertainty",
@@ -8576,7 +8713,10 @@
       "tests": [
         "tests/test_task_brief.py::test_json_nested_past_the_reader_is_a_diagnostic_not_a_crash"
       ],
-      "why": "a coverage map nested past the JSON reader is a diagnostic, not a traceback"
+      "why": "a coverage map nested past the JSON reader is a diagnostic, not a traceback",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "lessons-nested-too-deep",
@@ -8586,7 +8726,10 @@
       "tests": [
         "tests/test_task_brief.py::test_json_nested_past_the_reader_is_a_diagnostic_not_a_crash"
       ],
-      "why": "a lesson line nested past the JSON reader is reported and the others still load"
+      "why": "a lesson line nested past the JSON reader is reported and the others still load",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "brief-manifest-covers-is-a-list",
@@ -8717,7 +8860,10 @@
       "tests": [
         "tests/test_vault.py::test_an_index_nested_past_the_json_reader_is_refused_in_words"
       ],
-      "why": "a vault index nested past the JSON reader is refused in words, not a traceback"
+      "why": "a vault index nested past the JSON reader is refused in words, not a traceback",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "sandbox-settings-nested-too-deep",
@@ -8737,7 +8883,10 @@
       "tests": [
         "tests/test_task_brief.py::test_lesson_record_units_survive_json_nested_past_the_reader"
       ],
-      "why": "a lesson line nested past the JSON reader is one unit of the record, not a crash"
+      "why": "a lesson line nested past the JSON reader is one unit of the record, not a crash",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "brief-closing-tags-found-in-bounded-time",
@@ -8820,7 +8969,8 @@
       "tests": [
         "tests/test_host_sandbox.py::test_settings_nested_past_the_json_reader_are_refused_without_a_traceback"
       ],
-      "why": "settings that parse and nest past the merge are refused without a traceback"
+      "why": "settings that parse and nest past the merge are refused without a traceback",
+      "traceback": true
     },
     {
       "id": "lessons-validator-nested-too-deep",
@@ -8830,7 +8980,10 @@
       "tests": [
         "tests/test_task_brief.py::test_lesson_record_units_survive_json_nested_past_the_reader"
       ],
-      "why": "the lessons validator reports a line nested past the JSON reader as a finding"
+      "why": "the lessons validator reports a line nested past the JSON reader as a finding",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "brief-line-check-reads-single-spaces",
@@ -8850,7 +9003,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_coverage_floors_refuse_a_report_they_cannot_read"
       ],
-      "why": "a coverage report nested past the JSON reader is refused in words"
+      "why": "a coverage report nested past the JSON reader is refused in words",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "coverage-report-bad-json",
@@ -8860,7 +9016,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_coverage_floors_refuse_a_report_they_cannot_read"
       ],
-      "why": "a coverage report that is not JSON is refused in words, where it raised"
+      "why": "a coverage report that is not JSON is refused in words, where it raised",
+      "raises": [
+        "JSONDecodeError"
+      ]
     },
     {
       "id": "coverage-report-is-an-object",
@@ -8880,7 +9039,11 @@
       "tests": [
         "tests/test_hook_scripts.py::test_bandit_baseline_refuses_a_report_it_cannot_read"
       ],
-      "why": "a bandit report nested past the JSON reader, or not an object, is refused in words"
+      "why": "a bandit report nested past the JSON reader, or not an object, is refused in words",
+      "raises": [
+        "RecursionError",
+        "ValueError"
+      ]
     },
     {
       "id": "registry-answer-nested-too-deep",
@@ -8890,7 +9053,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_dep_cooldown_skips_an_answer_nested_past_the_reader"
       ],
-      "why": "a registry answer nested past the JSON reader is skipped as unknown, not a traceback"
+      "why": "a registry answer nested past the JSON reader is skipped as unknown, not a traceback",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "api-answer-nested-too-deep",
@@ -8900,7 +9066,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_governance_check_says_it_could_not_read_the_answer"
       ],
-      "why": "an API answer nested past the JSON reader is a value error in the reader itself"
+      "why": "an API answer nested past the JSON reader is a value error in the reader itself",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "guard-registry-nested-too-deep",
@@ -8910,7 +9079,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_guard_registry_nested_past_the_reader_is_refused_in_words"
       ],
-      "why": "a guard registry nested past the JSON reader is refused in words"
+      "why": "a guard registry nested past the JSON reader is refused in words",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "json-read-search-sees-an-unhandled-read",
@@ -8930,7 +9102,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_harness_scanner_says_it_cannot_load_its_patterns"
       ],
-      "why": "a pattern file nested past the JSON reader ends the scanner in one line"
+      "why": "a pattern file nested past the JSON reader ends the scanner in one line",
+      "traceback": true
     },
     {
       "id": "scanner-patterns-unusable",
@@ -8940,7 +9113,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_harness_scanner_says_it_cannot_load_its_patterns"
       ],
-      "why": "a pattern file that is not JSON, not an object or holds a bad pattern ends the scanner in one line"
+      "why": "a pattern file that is not JSON, not an object or holds a bad pattern ends the scanner in one line",
+      "traceback": true
     },
     {
       "id": "eval-task-that-raises-is-a-failed-task",
@@ -8950,7 +9124,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_an_eval_task_that_raises_is_a_failed_task_not_a_traceback"
       ],
-      "why": "an eval task that raises is recorded as a failed task"
+      "why": "an eval task that raises is recorded as a failed task",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "eval-inproc-task-that-raises-is-a-failed-task",
@@ -8960,7 +9137,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_an_eval_task_that_raises_is_a_failed_task_not_a_traceback"
       ],
-      "why": "an in-process eval task that raises is recorded as a failed task"
+      "why": "an in-process eval task that raises is recorded as a failed task",
+      "raises": [
+        "RecursionError"
+      ]
     },
     {
       "id": "scanner-pattern-too-large-to-compile",
@@ -8970,7 +9150,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_harness_scanner_says_it_cannot_load_its_patterns"
       ],
-      "why": "a pattern with a repeat count too large to compile ends the scanner in one line"
+      "why": "a pattern with a repeat count too large to compile ends the scanner in one line",
+      "traceback": true
     },
     {
       "id": "smoke-run-survives-a-check-that-exits-loading",
@@ -8980,7 +9161,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_smoke_run_goes_on_after_a_check_that_exits_while_loading"
       ],
-      "why": "a check that exits while loading is that check's failure, and the run goes on"
+      "why": "a check that exits while loading is that check's failure, and the run goes on",
+      "raises": [
+        "SystemExit"
+      ]
     },
     {
       "id": "smoke-run-reads-an-exit-message",
@@ -8990,7 +9174,10 @@
       "tests": [
         "tests/test_hook_scripts.py::test_smoke_run_goes_on_after_a_check_that_exits_while_loading"
       ],
-      "why": "an exit given text is status 1 with that text, not a crash on converting it"
+      "why": "an exit given text is status 1 with that text, not a crash on converting it",
+      "raises": [
+        "ValueError"
+      ]
     },
     {
       "id": "prove-refuses-a-removal-that-does-not-parse",
@@ -9102,47 +9289,6 @@
         "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
       ],
       "why": "a lesson whose test was skipped on this host is marked confirmed"
-    },
-    {
-      "id": "lessons-confirm-an-unexpected-pass-is-not-a-pass",
-      "file": "scripts/confirm_lessons.py",
-      "find": "        if word == \"PASSED\":\n",
-      "replace": "        if word in (\"PASSED\", \"XPASS\"):\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
-      ],
-      "why": "a lesson whose test is marked to fail is confirmed when the test happens to pass"
-    },
-    {
-      "id": "lessons-confirm-a-teardown-error-does-not-confirm",
-      "file": "scripts/confirm_lessons.py",
-      "find": "        elif word in (\"FAILED\", \"ERROR\"):\n",
-      "replace": "        elif word == \"FAILED\":\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
-      ],
-      "why": "a lesson whose test body passed and whose teardown raised is marked confirmed"
-    },
-    {
-      "id": "lessons-confirm-reads-the-last-summary-block",
-      "file": "scripts/confirm_lessons.py",
-      "find": "    for ln in out[heads[-1].end():].split(\"\\n\")[1:]:\n",
-      "replace": "    for ln in out[heads[0].end():].split(\"\\n\")[1:]:\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_reads_only_the_closing_summary",
-        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
-      ],
-      "why": "a failing test that prints a summary heading and a PASSED line confirms a lesson whose own test was skipped"
-    },
-    {
-      "id": "lessons-confirm-a-verdict-is-inside-the-summary",
-      "file": "scripts/confirm_lessons.py",
-      "find": "        if m is None:\n            break\n",
-      "replace": "        if m is None:\n            continue\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_reads_only_the_closing_summary"
-      ],
-      "why": "a line printed after pytest's summary ended is read as a verdict"
     },
     {
       "id": "lessons-confirm-an-eval-record-must-say-ok",
@@ -9317,16 +9463,6 @@
       "why": "evidence is run and the file rewritten from lessons the validator refuses"
     },
     {
-      "id": "lessons-confirm-one-bad-node-does-not-unconfirm-the-rest",
-      "file": "scripts/confirm_lessons.py",
-      "find": "    if rc in (0, 1):\n        return _node_verdicts(nodes, out)\n",
-      "replace": "    if True:\n        return _node_verdicts(nodes, out)\n",
-      "tests": [
-        "tests/test_hook_scripts.py::test_lessons_confirm_runs_a_node_alone_when_the_run_was_not_a_test_result"
-      ],
-      "why": "one test pytest cannot find leaves every other lesson unconfirmed, with the wrong reason"
-    },
-    {
       "id": "lessons-confirm-a-timeout-that-is-not-a-number",
       "file": "scripts/confirm_lessons.py",
       "find": "    except ValueError:\n        return default\n",
@@ -9334,7 +9470,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_lessons_confirm_runs_a_node_alone_when_the_run_was_not_a_test_result"
       ],
-      "why": "a mistyped timeout in the environment ends the command with a traceback"
+      "why": "a mistyped timeout in the environment ends the command with a traceback",
+      "traceback": true
     },
     {
       "id": "lessons-confirm-skip-gates-runs-no-gate",
@@ -9354,7 +9491,8 @@
       "tests": [
         "tests/test_hook_scripts.py::test_lessons_confirm_needs_a_version_to_write"
       ],
-      "why": "without a VERSION, confirm runs the evidence and has nothing valid to write"
+      "why": "a missing or malformed VERSION ends the command with a traceback, where one line saying so is owed",
+      "traceback": true
     },
     {
       "id": "lessons-confirm-version-is-ascii-digits",
@@ -9435,6 +9573,2274 @@
         "tests/test_hook_scripts.py::test_lessons_confirm_does_not_wait_on_a_child_that_left_the_group"
       ],
       "why": "a process that left the killed group holds the output pipe, and the command waits for it to exit"
+    },
+    {
+      "id": "prove-wants-a-failure-explained",
+      "file": "scripts/prove_guards.py",
+      "find": "                why_not = unexplained(gd, seen)\n",
+      "replace": "                why_not = \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a guard whose removal only broke the code is printed as proven"
+    },
+    {
+      "id": "prove-a-raised-type-must-be-named",
+      "file": "scripts/prove_guards.py",
+      "find": "    odd = sorted({t for rec in failed for t in rec[\"raised\"]}\n                 - ASSERTS - set(gd.get(\"raises\", ())))\n",
+      "replace": "    odd = []\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry",
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a test that raised instead of asserting counts as proof, whatever it raised"
+    },
+    {
+      "id": "prove-a-traceback-must-be-named",
+      "file": "scripts/prove_guards.py",
+      "find": "    if any(rec[\"traceback\"] for rec in failed) and gd.get(\"traceback\") is not True:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry",
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a test that asserts on a script which crashed counts as proof of the guard"
+    },
+    {
+      "id": "prove-no-report-is-not-proof",
+      "file": "scripts/prove_guards.py",
+      "find": "    if seen is None:\n        return \"the run left no report of what its tests raised\"\n",
+      "replace": "    if seen is None:\n        return \"\"\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry"
+      ],
+      "why": "a run that left no record of what its tests raised is taken as explained"
+    },
+    {
+      "id": "prove-reads-every-case-of-a-mapped-test",
+      "file": "scripts/prove_guards.py",
+      "find": "    failed = [rec for nodeid, rec in seen.items() if rec[\"failed\"]\n              and (nodeid in mapped or nodeid.split(\"[\", 1)[0] in mapped)]\n",
+      "replace": "    failed = [rec for nodeid, rec in seen.items() if rec[\"failed\"]\n              and nodeid in mapped]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry"
+      ],
+      "why": "a parametrized test's cases are not read, so what they raised is never asked about"
+    },
+    {
+      "id": "prove-an-explanation-names-exceptions",
+      "file": "scripts/prove_guards.py",
+      "find": "                isinstance(t, str) and _EXC_NAME.fullmatch(t) for t in raises) \\\n",
+      "replace": "                isinstance(t, str) for t in raises) \\\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_refuses_an_explanation_it_cannot_read"
+      ],
+      "why": "a `raises` entry that is no exception name is accepted and can never match"
+    },
+    {
+      "id": "prove-an-explanation-traceback-is-a-bool",
+      "file": "scripts/prove_guards.py",
+      "find": "                or (\"traceback\" in gd and not isinstance(gd[\"traceback\"], bool)):\n",
+      "replace": "                or False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_refuses_an_explanation_it_cannot_read"
+      ],
+      "why": "a `traceback` of \"no\" or 1 is read as given, and means what nobody decided"
+    },
+    {
+      "id": "prove-a-failure-pytest-made-is-not-an-assertion",
+      "file": "scripts/prove_guards.py",
+      "find": "    if any(not rec[\"raised\"] for rec in failed):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_failure_is_explained_by_an_assertion_or_by_the_registry",
+        "tests/test_hook_scripts.py::test_prove_does_not_take_a_failure_pytest_made_itself_for_an_assertion"
+      ],
+      "why": "a test marked to fail strictly, which pytest fails when it passes, counts as an assertion"
+    },
+    {
+      "id": "prove-tells-of-an-explanation-nothing-showed",
+      "file": "scripts/prove_guards.py",
+      "find": "                    extra = unshown(gd, seen)\n",
+      "replace": "                    extra = []\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_prove_tells_of_an_explanation_the_tests_did_not_show"
+      ],
+      "why": "an entry keeps naming a failure its tests stopped showing, and nobody is told"
+    },
+    {
+      "id": "report-is-not-read-past-its-size",
+      "file": "scripts/prove_guards.py",
+      "find": "        if os.path.getsize(path) > _REPORT_MAX:\n            return None\n",
+      "replace": "        if False:\n            return None\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_report_that_cannot_be_read_is_no_report"
+      ],
+      "why": "a report file of any size is read whole into memory"
+    },
+    {
+      "id": "reporter-a-marked-test-that-passes-is-not-a-pass",
+      "file": "scripts/prove_guards.py",
+      "find": "        elif report.when == \"call\" and not marked:\n",
+      "replace": "        elif report.when == \"call\":\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed",
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson whose test is marked to fail is confirmed when the test happens to pass"
+    },
+    {
+      "id": "lessons-confirm-a-teardown-error-does-not-confirm",
+      "file": "scripts/prove_guards.py",
+      "find": "        if report.failed:\n            rec[\"failed\"] += 1\n",
+      "replace": "        if report.failed and report.when == \"call\":\n            rec[\"failed\"] += 1\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed",
+        "tests/test_hook_scripts.py::test_lessons_confirm_moves_only_the_lessons_whose_evidence_passed"
+      ],
+      "why": "a lesson whose test body passed and whose teardown raised is marked confirmed"
+    },
+    {
+      "id": "reporter-starts-where-pytest-would",
+      "file": "scripts/prove_guards.py",
+      "find": "sys.path[0] = os.getcwd()\n",
+      "replace": "sys.path[0] = sys.path[0]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed"
+      ],
+      "why": "the empty path entry of `python -c` makes imports follow a test's chdir"
+    },
+    {
+      "id": "reporter-keeps-its-file-out-of-the-arguments",
+      "file": "scripts/prove_guards.py",
+      "find": "out = sys.argv.pop(1)\n",
+      "replace": "out = sys.argv[1]\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed"
+      ],
+      "why": "the report file is passed to pytest as a test to run, and shown to every test"
+    },
+    {
+      "id": "reporter-sees-a-traceback-in-captured-output",
+      "file": "scripts/prove_guards.py",
+      "find": "            if MARK in report.capstdout + report.capstderr:\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed",
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a script that crashed, with its traceback only in the captured output, is not seen"
+    },
+    {
+      "id": "reporter-sees-a-traceback-in-the-message",
+      "file": "scripts/prove_guards.py",
+      "find": "        if MARK in str(call.excinfo.value):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_reporter_writes_what_each_test_did_and_nothing_it_printed",
+        "tests/test_hook_scripts.py::test_prove_wants_a_failure_that_is_not_an_assertion_explained"
+      ],
+      "why": "a script that crashed, with its traceback in the assertion's message, is not seen"
+    },
+    {
+      "id": "report-counts-are-counts",
+      "file": "scripts/prove_guards.py",
+      "find": "        if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0\n",
+      "replace": "        if not all(isinstance(v, int)\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_report_that_cannot_be_read_is_no_report"
+      ],
+      "why": "a report whose count is true or negative is read as a count"
+    },
+    {
+      "id": "report-raised-is-a-list-of-names",
+      "file": "scripts/prove_guards.py",
+      "find": "                or not isinstance(raised, list) or not all(isinstance(t, str) for t in raised):\n",
+      "replace": "                or False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_report_that_cannot_be_read_is_no_report"
+      ],
+      "why": "a report whose raised types are not a list of names reaches the set arithmetic"
+    },
+    {
+      "id": "report-nested-too-deep",
+      "file": "scripts/prove_guards.py",
+      "find": "    except (OSError, ValueError, RecursionError):\n        return None\n    nodes = data.get(\"nodes\")",
+      "replace": "    except (OSError, ValueError):\n        return None\n    nodes = data.get(\"nodes\")",
+      "tests": [
+        "tests/test_hook_scripts.py::test_a_report_that_cannot_be_read_is_no_report"
+      ],
+      "why": "a report nested past the JSON reader ends the prover with a traceback",
+      "raises": [
+        "RecursionError"
+      ]
+    },
+    {
+      "id": "lessons-confirm-one-process-per-test-file",
+      "file": "scripts/confirm_lessons.py",
+      "find": "    for group in _by_file(nodes):\n",
+      "replace": "    for group in [nodes]:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_a_test_cannot_report_on_a_test_in_another_file"
+      ],
+      "why": "a test that reaches the reporter writes a pass for a skipped test in another file"
+    },
+    {
+      "id": "lessons-confirm-no-report-confirms-nothing",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        if rc in (0, 1) and seen is not None:\n            verdicts.update(_node_verdicts(group, seen))\n",
+      "replace": "        if rc in (0, 1):\n            verdicts.update(_node_verdicts(group, seen or {}))\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_a_run_that_leaves_no_report_confirms_nothing"
+      ],
+      "why": "a test that ends the process leaves the other tests of its file unjudged and unconfirmed"
+    },
+    {
+      "id": "lessons-confirm-says-when-a-run-left-no-report",
+      "file": "scripts/confirm_lessons.py",
+      "find": "            elif rc in (0, 1):\n",
+      "replace": "            elif False:\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_a_run_that_leaves_no_report_confirms_nothing"
+      ],
+      "why": "a run that ended with exit 0 and no report is described as a pytest error"
+    },
+    {
+      "id": "lessons-confirm-one-bad-node-does-not-unconfirm-the-rest",
+      "file": "scripts/confirm_lessons.py",
+      "find": "        for node in group:\n            rc, seen, last = _pytest(root, [node])\n",
+      "replace": "        for node in group:\n            last = _last\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_lessons_confirm_runs_a_node_alone_when_the_run_was_not_a_test_result"
+      ],
+      "why": "one test pytest cannot find leaves every other lesson of its file unconfirmed"
+    },
+    {
+      "id": "manage-manifest-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  manifest) run_py_system scripts/update_manifest.py --fix ;;\n",
+      "replace": "  manifest) run_py scripts/update_manifest.py --fix ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh manifest` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-manifest-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  manifest) run_py_system scripts/update_manifest.py --fix ;;\n",
+      "replace": "  manifest) run_py scripts/update_manifest.py --fix ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh manifest` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-handoff-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  handoff) run_py_system scripts/session_handoff.py capture ;;\n",
+      "replace": "  handoff) run_py scripts/session_handoff.py capture ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh handoff` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-handoff-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  handoff) run_py_system scripts/session_handoff.py capture ;;\n",
+      "replace": "  handoff) run_py scripts/session_handoff.py capture ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh handoff` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-memory-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  memory) run_py_system scripts/memory_log.py \"$@\" ;;\n",
+      "replace": "  memory) run_py scripts/memory_log.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh memory` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-memory-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  memory) run_py_system scripts/memory_log.py \"$@\" ;;\n",
+      "replace": "  memory) run_py scripts/memory_log.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv",
+        "tests/test_hook_scripts.py::test_a_command_that_only_reads_leaves_a_project_without_a_venv_as_it_was"
+      ],
+      "why": "`./manage.sh memory` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-reject-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  reject) run_py_system scripts/append_rejected.py \"$@\" ;;\n",
+      "replace": "  reject) run_py scripts/append_rejected.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh reject` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-reject-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  reject) run_py_system scripts/append_rejected.py \"$@\" ;;\n",
+      "replace": "  reject) run_py scripts/append_rejected.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh reject` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-lessons-report-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "    else run_py_system scripts/check_lessons.py \"$@\"; fi ;;\n",
+      "replace": "    else run_py scripts/check_lessons.py \"$@\"; fi ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh lessons` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-lessons-report-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "    else run_py_system scripts/check_lessons.py \"$@\"; fi ;;\n",
+      "replace": "    else run_py scripts/check_lessons.py \"$@\"; fi ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv",
+        "tests/test_hook_scripts.py::test_a_command_that_only_reads_leaves_a_project_without_a_venv_as_it_was"
+      ],
+      "why": "`./manage.sh lessons` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-recall-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  recall) run_py_system scripts/recall.py \"$@\" ;;\n",
+      "replace": "  recall) run_py scripts/recall.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh recall` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-recall-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  recall) run_py_system scripts/recall.py \"$@\" ;;\n",
+      "replace": "  recall) run_py scripts/recall.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv",
+        "tests/test_hook_scripts.py::test_a_command_that_only_reads_leaves_a_project_without_a_venv_as_it_was"
+      ],
+      "why": "`./manage.sh recall` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-sync-pins-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  sync-pins) run_py_system scripts/sync_action_pins.py \"$@\" ;;\n",
+      "replace": "  sync-pins) run_py scripts/sync_action_pins.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh sync-pins` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-sync-pins-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  sync-pins) run_py_system scripts/sync_action_pins.py \"$@\" ;;\n",
+      "replace": "  sync-pins) run_py scripts/sync_action_pins.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh sync-pins` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-bus-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  bus) run_py_system scripts/bus_claims.py \"$@\" ;;\n",
+      "replace": "  bus) run_py scripts/bus_claims.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh bus` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-bus-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  bus) run_py_system scripts/bus_claims.py \"$@\" ;;\n",
+      "replace": "  bus) run_py scripts/bus_claims.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv",
+        "tests/test_hook_scripts.py::test_a_command_that_only_reads_leaves_a_project_without_a_venv_as_it_was"
+      ],
+      "why": "`./manage.sh bus` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "manage-new-validator-cannot-reach-uv",
+      "file": "manage.sh",
+      "find": "  new-validator) run_py_system scripts/new_validator.py \"$@\" ;;\n",
+      "replace": "  new-validator) run_py scripts/new_validator.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh new-validator` in the kit's own checkout with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "template-new-validator-cannot-reach-uv",
+      "file": "templates/manage.sh.template",
+      "find": "  new-validator) run_py_system scripts/new_validator.py \"$@\" ;;\n",
+      "replace": "  new-validator) run_py scripts/new_validator.py \"$@\" ;;\n",
+      "tests": [
+        "tests/test_hook_scripts.py::test_only_a_command_that_runs_the_projects_tools_may_fall_back_to_uv"
+      ],
+      "why": "`./manage.sh new-validator` in an installed project with no substrate venv makes uv write a .venv and a uv.lock into the project"
+    },
+    {
+      "id": "install-records-what-the-project-had",
+      "file": "bootstrap.sh",
+      "find": "  printf '%s\\n' \"$d\" >> \"$WORK/had\"; echo",
+      "replace": "  echo",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_keeps_the_projects_files_says_so_and_records_them"
+      ],
+      "why": "a project's own file is not on record as its own, and the next upgrade has to guess"
+    },
+    {
+      "id": "install-the-kits-own-bytes-are-the-kits",
+      "file": "bootstrap.sh",
+      "find": "  if cmp -s \"$s\" \"$d\" 2>/dev/null; then",
+      "replace": "  if false; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_with_the_kits_own_bytes_is_the_kits"
+      ],
+      "why": "a file identical to the kit's is claimed for the project and never upgraded again"
+    },
+    {
+      "id": "install-only-a-first-install-claims",
+      "file": "bootstrap.sh",
+      "find": "  if [ \"$FIRST_INSTALL\" != \"yes\" ] && ! _listed \"$d\" own; then echo \"    SKIP $d\"; return 0; fi\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_second_run_of_the_installer_does_not_claim_the_kits_files"
+      ],
+      "why": "running the installer again hands the kit's own files to the project"
+    },
+    {
+      "id": "install-force-leaves-the-projects-files",
+      "file": "bootstrap.sh",
+      "find": "  [ -L \"$1\" ] || _listed \"$1\" own; }",
+      "replace": "  [ -L \"$1\" ]; }",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_route_that_does_not_know_whose_a_file_is_replaces_none_and_does_not_say_none"
+      ],
+      "why": "a project's own older upgrade command replaces every file of its own"
+    },
+    {
+      "id": "install-force-leaves-a-link",
+      "file": "bootstrap.sh",
+      "find": "  [ -L \"$1\" ] || _listed \"$1\" own; }",
+      "replace": "  _listed \"$1\" own; }",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_link_where_the_kit_writes_is_said_and_never_replaced"
+      ],
+      "why": "an older upgrade command puts a file in place of the project's link"
+    },
+    {
+      "id": "install-says-a-link-is-not-kept-current",
+      "file": "bootstrap.sh",
+      "find": "  if [ -L \"$d\" ]; then echo \"    LINK $d",
+      "replace": "  if false; then echo \"    LINK $d",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_link_where_the_kit_writes_is_said_and_never_replaced"
+      ],
+      "why": "a link is announced as kept, and the next upgrade puts a file in its place"
+    },
+    {
+      "id": "install-sees-a-link-that-leads-nowhere",
+      "file": "bootstrap.sh",
+      "find": "_here(){ [ -e \"$1\" ] || [ -L \"$1\" ]; }",
+      "replace": "_here(){ [ -e \"$1\" ]; }",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_link_in_place_of_a_skill_folder_is_said_and_stays"
+      ],
+      "why": "a project's link whose target is missing is replaced with a plain '+'"
+    },
+    {
+      "id": "install-not-known-is-not-recorded-as-settled",
+      "file": "bootstrap.sh",
+      "find": "4) OWN_RECORDED=\"no\" ;;",
+      "replace": "4) ;;",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_route_that_does_not_know_whose_a_file_is_replaces_none_and_does_not_say_none"
+      ],
+      "why": "an answer worked out from Git is written down as if it had been recorded at the install"
+    },
+    {
+      "id": "install-refuses-force-on-part-of-a-history",
+      "file": "bootstrap.sh",
+      "find": "    3) OWN_RECORDED=\"no\"\n      if [ \"$FORCE\" = \"yes\" ]; then\n",
+      "replace": "    3) OWN_RECORDED=\"no\"\n      if false; then\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_clone_with_part_of_the_history_is_asked_about_and_not_guessed"
+      ],
+      "why": "in a shallow clone an older upgrade command replaces the project's files"
+    },
+    {
+      "id": "install-that-stopped-is-still-the-first",
+      "file": "bootstrap.sh",
+      "find": " && [ \"$_head\" != \"first install\" ]; then",
+      "replace": "; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_that_stopped_half_way_still_knows_whose_files_they_were"
+      ],
+      "why": "after an install that stopped half way the project's files are taken for the kit's"
+    },
+    {
+      "id": "install-that-stopped-had-written-the-kits-files",
+      "file": "bootstrap.sh",
+      "find": "  if _listed \"$1\" half; then return 1; fi\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_that_stopped_is_finished_with_another_profile"
+      ],
+      "why": "the files of a stopped install are taken for the project's, and the strict hooks never arrive"
+    },
+    {
+      "id": "install-that-stopped-keeps-what-was-changed-since",
+      "file": "bootstrap.sh",
+      "find": "    elif [ \"$(_oid \"$_f\")\" != \"$_h\" ]; then _h=\"~\"; fi\n",
+      "replace": "    fi\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_kit_file_changed_after_a_stopped_install_is_not_put_on_record"
+      ],
+      "why": "text written between a stopped install and the next run is overwritten"
+    },
+    {
+      "id": "install-that-stopped-tells-what-it-makes-up-by-its-date",
+      "file": "bootstrap.sh",
+      "find": "\"$_f\" -nt \"$INSTALL_MARK\" ]",
+      "replace": "\"$_f\" -ot \"$INSTALL_MARK\" ]",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_that_stopped_is_finished_with_another_profile"
+      ],
+      "why": "a sandbox policy written between a stopped install and the next run is overwritten"
+    },
+    {
+      "id": "install-records-a-script-as-the-kit-wrote-it",
+      "file": "bootstrap.sh",
+      "find": "  if _listed \"$d\" edited; then    # on",
+      "replace": "  if [ \"${d#scripts/}\" = \"$d\" ] && _listed \"$d\" edited; then    # on",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_kit_file_changed_after_a_stopped_install_is_not_put_on_record"
+      ],
+      "why": "a kit script weakened after a stopped install goes on record as the kit's own"
+    },
+    {
+      "id": "install-refuses-over-a-file-at-a-reserved-path",
+      "file": "bootstrap.sh",
+      "find": "  if [ -n \"$_taken\" ]; then",
+      "replace": "  if false; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_of_the_projects_at_a_reserved_path_stops_the_install"
+      ],
+      "why": "a project's scripts/ file is skipped, and the next upgrade replaces it"
+    },
+    {
+      "id": "install-tools-runs-only-a-manage-sh-of-the-kits",
+      "file": "bootstrap.sh",
+      "find": "if [ \"$INSTALL_TOOLS\" = \"yes\" ] && [ \"$FORCE\" != \"yes\" ] && _here manage.sh",
+      "replace": "if false && [ \"$FORCE\" != \"yes\" ] && _here manage.sh",
+      "tests": [
+        "tests/test_existing_projects.py::test_install_tools_runs_no_manage_sh_but_the_kits"
+      ],
+      "why": "--install-tools runs whatever is in manage.sh"
+    },
+    {
+      "id": "install-stops-an-older-engine-that-would-replace-unnamed",
+      "file": "bootstrap.sh",
+      "find": "  if [ \"$FORCE\" = \"yes\" ] && [ -s \"$WORK/changed\" ]; then",
+      "replace": "  if false; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_older_engine_is_stopped_before_it_replaces_what_nobody_was_told_of"
+      ],
+      "why": "a project's own older upgrade command replaces a file Git does not have, and says nothing"
+    },
+    {
+      "id": "install-again-keeps-the-profile",
+      "file": "bootstrap.sh",
+      "find": "  case \"$GIVEN\" in *\" profile \"*) ;; *) for _v",
+      "replace": "  case \"$GIVEN\" in *) ;; x) for _v",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_installer_run_again_with_force_keeps_what_an_upgrade_keeps"
+      ],
+      "why": "running the installer again with --force lowers a strict project to standard, lock and all"
+    },
+    {
+      "id": "install-again-keeps-the-projects-config",
+      "file": "bootstrap.sh",
+      "find": "if [ \"$FIRST_INSTALL\" = \"no\" ] && [ -f .substrate/config ] && [ ! -L .substrate/config ] && ! _listed .substrate/config half; then",
+      "replace": "if false; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_installer_run_again_with_force_keeps_what_an_upgrade_keeps"
+      ],
+      "why": "running the installer again with --force empties the project's own test command"
+    },
+    {
+      "id": "install-records-what-it-wrote-and-not-the-change",
+      "file": "bootstrap.sh",
+      "find": "cp \"$s\" \"$WORK/as-written/$d\"",
+      "replace": "true",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_that_stopped_is_finished_with_another_profile"
+      ],
+      "why": "a kit file changed after a stopped install is called the project's own"
+    },
+    {
+      "id": "install-keeps-the-projects-files-in-a-skill-folder",
+      "file": "bootstrap.sh",
+      "find": "      elif [ \"$FIRST_INSTALL\" = \"no\" ] && _listed \"$f\" own; then\n",
+      "replace": "      elif false; then\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_name_in_a_skill_folder_can_be_anything"
+      ],
+      "why": "an upgrade deletes a project's own files in a skill folder it shares a name with"
+    },
+    {
+      "id": "install-says-which-link-it-takes-away",
+      "file": "bootstrap.sh",
+      "find": "      elif [ -L \"$f\" ]; then echo",
+      "replace": "      elif false; then echo",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_link_in_place_of_a_skill_folder_is_said_and_stays"
+      ],
+      "why": "a link inside a kit folder is deleted by --force and nothing says so"
+    },
+    {
+      "id": "install-prints-names-an-older-engine-can-read",
+      "file": "bootstrap.sh",
+      "find": "_shown(){ ( LC_ALL=C; case ",
+      "replace": "_shown(){ ( LC_ALL=C; printf '%s' \"$1\"; exit; case ",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_name_in_a_skill_folder_can_be_anything"
+      ],
+      "why": "a file name that is not UTF-8 ends an older engine's upgrade in a traceback",
+      "raises": [
+        "UnicodeDecodeError"
+      ]
+    },
+    {
+      "id": "install-writes-nothing-it-was-told-to-leave",
+      "file": "bootstrap.sh",
+      "find": "  if _listed \"$1\" leave; then return 0; fi\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_upgrade_that_is_stopped_loses_nothing_and_can_be_run_again"
+      ],
+      "why": "an upgrade stopped half way leaves a starting text in place of the project's AGENTS.md"
+    },
+    {
+      "id": "install-refuses-a-folder-inside-a-repository",
+      "file": "bootstrap.sh",
+      "find": "  if [ -n \"$_outer\" ]; then",
+      "replace": "  if false; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_folder_inside_a_repository_is_refused"
+      ],
+      "why": "a second repository is made inside the real one, and its hooks never run"
+    },
+    {
+      "id": "install-refuses-over-a-manifest-of-the-projects",
+      "file": "bootstrap.sh",
+      "find": "sys.exit(0 if isinstance(d, dict) and {\"decisions\", \"knowledge_docs\"} <= set(d) else 1)",
+      "replace": "sys.exit(0)",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_manifest_of_the_projects_own_stops_the_install"
+      ],
+      "why": "a project's own docs/manifest.json is replaced by the kit's index"
+    },
+    {
+      "id": "record-names-only-what-the-kit-wrote",
+      "file": "scripts/write_install_json.py",
+      "find": "        owned = written(root, wrote, before, how == \"first\")\n",
+      "replace": "        owned = hash_owned(root)\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_running_the_installer_again_does_not_put_a_change_on_record"
+      ],
+      "why": "running the installer again puts a weakened kit file on record as unmodified"
+    },
+    {
+      "id": "record-takes-what-a-command-of-the-kit-wrote",
+      "file": "scripts/write_install_json.py",
+      "find": "    if a.add:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_upgrade_after_enable_remote"
+      ],
+      "why": "after `enable remote` every upgrade refuses over the kit's own workflow"
+    },
+    {
+      "id": "record-cannot-claim-a-reserved-path",
+      "file": "scripts/write_install_json.py",
+      "find": "        if rel.split(\"/\")[0] not in (\"scripts\", \".substrate\", \".git\") and rel != \"manage.sh\"\n",
+      "replace": "        if True\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_record_cannot_claim_a_file_the_kit_reserves"
+      ],
+      "why": "an edited record takes a kit script out of the baseline, so weakening it is no drift"
+    },
+    {
+      "id": "record-keeps-the-hash-of-the-kits-version",
+      "file": "scripts/write_install_json.py",
+      "find": "            out[rel] = hashlib.sha256(data).hexdigest()\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_kits_version_taken_by_hand_is_the_kits_again"
+      ],
+      "why": "a project that takes the kit's version never gets another upgrade of that file"
+    },
+    {
+      "id": "record-says-when-the-list-may-be-short",
+      "file": "scripts/write_install_json.py",
+      "find": "            data[\"project_files_unsettled\"] = True\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_kit_without_history_replaces_nothing_that_git_does_not_have"
+      ],
+      "why": "an answer worked out without the kit's history is final, and nobody asks again"
+    },
+    {
+      "id": "upgrade-a-file-it-keeps-is-never-a-change",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "[rel for rel in changed if not _preserved(rel)])\n",
+      "replace": "changed)\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_an_upgrade_keeps_stops_no_older_engine"
+      ],
+      "why": "every upgrade by a project's own older command is refused over an edited AGENTS.md"
+    },
+    {
+      "id": "upgrade-the-kits-own-text-is-no-change",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        out += set(unvouched) - kits.holds(set(unvouched) - links, root)\n",
+      "replace": "        out += unvouched\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_with_the_kits_text_is_no_change_where_the_record_is_short"
+      ],
+      "why": "a workflow `enable remote` of an older kit put there is called locally modified"
+    },
+    {
+      "id": "upgrade-a-changed-file-not-on-record-is-named",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        out += set(unvouched) - kits.holds(set(unvouched) - links, root)\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_with_the_kits_text_is_no_change_where_the_record_is_short"
+      ],
+      "why": "a weakened guard script whose entry was taken off the record is replaced unnamed"
+    },
+    {
+      "id": "upgrade-knows-the-doc-the-installer-makes-up",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        out = {rel for rel, form in _MADE_UP.items() if rel in names\n",
+      "replace": "        out = {rel for rel, form in _MADE_UP.items() if not rel\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_with_the_kits_text_is_no_change_where_the_record_is_short"
+      ],
+      "why": "the doc the installer makes up is called locally modified where the record is short"
+    },
+    {
+      "id": "upgrade-tells-the-installer-what-git-does-not-have",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "(\"loose\", loose)",
+      "replace": "(\"loose\", [])",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_older_engine_with_a_release_archive_replaces_nothing_git_does_not_have"
+      ],
+      "why": "an older upgrade command given a zip replaces a file that has no other copy"
+    },
+    {
+      "id": "upgrade-is-not-sure-of-a-script-with-little-of-the-kits",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if _claimable(rel) or 3 * kits.share(rel, now) < 1:\n",
+      "replace": "        if _claimable(rel):\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_older_engine_with_a_release_archive_replaces_nothing_git_does_not_have"
+      ],
+      "why": "a project's script in scripts/ is replaced from a zip, unnamed and with no other copy"
+    },
+    {
+      "id": "upgrade-tells-the-installer-what-it-replaces",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "(\"drifted\", drift)",
+      "replace": "(\"drifted\", [])",
+      "tests": [
+        "tests/test_existing_projects.py::test_force_by_hand_names_what_it_replaces_and_where_the_text_is"
+      ],
+      "why": "the installer run with --force replaces an edited settings file and prints only `+`"
+    },
+    {
+      "id": "install-refuses-where-git-has-no-copy",
+      "file": "bootstrap.sh",
+      "find": "  if [ \"$FORCE\" = \"yes\" ] && [ -s \"$WORK/loose\" ]; then",
+      "replace": "  if false; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_older_engine_with_a_release_archive_replaces_nothing_git_does_not_have"
+      ],
+      "why": "an older upgrade command given a zip replaces a file that has no other copy"
+    },
+    {
+      "id": "install-names-a-command-that-can-be-run",
+      "file": "bootstrap.sh",
+      "find": "      */tmp*/extract|*/tmp*/extract/*) ",
+      "replace": "      -) ",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_command_a_refusal_names_can_be_run"
+      ],
+      "why": "the refusal names a script in a folder that is removed as it is printed"
+    },
+    {
+      "id": "install-keeps-the-text-it-replaces",
+      "file": "bootstrap.sh",
+      "find": "git hash-object -w --no-filters",
+      "replace": "git hash-object --no-filters",
+      "tests": [
+        "tests/test_existing_projects.py::test_force_by_hand_names_what_it_replaces_and_where_the_text_is"
+      ],
+      "why": "the text that --force replaced is nowhere, and the line that says where is wrong"
+    },
+    {
+      "id": "install-without-force-changes-no-option",
+      "file": "bootstrap.sh",
+      "find": "  if [ \"$FORCE\" != \"yes\" ] && [ -f .substrate/install.json ] && [ \"$(head -n 1 .substrate/.installing 2>/dev/null)\" != \"first install\" ]; then",
+      "replace": "  if false; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_run_without_force_changes_no_option_and_says_so"
+      ],
+      "why": "the record of a strict project says standard, and so does the installer"
+    },
+    {
+      "id": "install-says-which-option-it-did-not-take",
+      "file": "bootstrap.sh",
+      "find": "    if [ -n \"$_not\" ]; then",
+      "replace": "    if false; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_run_without_force_changes_no_option_and_says_so"
+      ],
+      "why": "an option that was given has no effect, and nobody is told"
+    },
+    {
+      "id": "install-knows-the-kits-optional-scripts",
+      "file": "bootstrap.sh",
+      "find": " || [ -f \"$KIT_DIR/extras/$_bn\" ]",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_run_without_force_changes_no_option_and_says_so"
+      ],
+      "why": "the kit's own scripts are called the project's, to be moved to tools/"
+    },
+    {
+      "id": "install-fills-a-skill-folder-it-had-begun",
+      "file": "bootstrap.sh",
+      "find": " && ! _ours_in \"$d\"; then",
+      "replace": "; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_that_stopped_inside_a_skill_folder_is_finished"
+      ],
+      "why": "a skill is missing after an install that says it is done"
+    },
+    {
+      "id": "install-goes-on-without-a-named-pipe",
+      "file": "bootstrap.sh",
+      "find": "  *) if mkfifo \"$WORK/ask\" \"$WORK/told\" 2>/dev/null; then _ask=\"yes\"",
+      "replace": "  *) if mkfifo \"$WORK/ask\" \"$WORK/told\"; then _ask=\"yes\"; else exit 1; fi; if true; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_without_named_pipes_writes_the_same_record"
+      ],
+      "why": "on a system without named pipes the kit cannot be installed"
+    },
+    {
+      "id": "install-gives-git-for-windows-no-named-pipe",
+      "file": "bootstrap.sh",
+      "find": "in MINGW*|MSYS*|CYGWIN*) ;;",
+      "replace": "in -) ;;",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_without_named_pipes_writes_the_same_record"
+      ],
+      "why": "an install on Windows waits for ever on a pipe its Git cannot read"
+    },
+    {
+      "id": "install-says-when-git-stops-answering",
+      "file": "bootstrap.sh",
+      "find": "    trap 'echo \"bootstrap: FAILED — git hash-object stopped, or what was reading this output did. Run this again to finish.\" >&2; exit 2' PIPE\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_says_when_git_stops_answering"
+      ],
+      "why": "an install ends with 141 and not a word"
+    },
+    {
+      "id": "install-notes-no-file-without-its-hash",
+      "file": "bootstrap.sh",
+      "find": "    if [ -z \"$h\" ]; then echo",
+      "replace": "    if false; then echo",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_says_when_git_stops_answering"
+      ],
+      "why": "a stopped install does not know its own files again, and takes them for changed ones"
+    },
+    {
+      "id": "install-asks-about-a-joined-line-once",
+      "file": "bootstrap.sh",
+      "find": "*) if [ \"$asked\" = \"no\" ] && ",
+      "replace": "*) if ",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_rule_that_only_looks_like_two_is_left_alone"
+      ],
+      "why": "every upgrade asks about the same ignore rule again"
+    },
+    {
+      "id": "upgrade-the-kits-lines-count-in-their-order",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        return want == has\n",
+      "replace": "        return set(want) == set(has)\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_weakened_file_that_was_taken_off_the_record_is_named"
+      ],
+      "why": "a guard script that returns at once passes for the kit's own text"
+    },
+    {
+      "id": "upgrade-how-far-in-a-line-is-counts",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "(x.rstrip() for x in text.splitlines())",
+      "replace": "(x.strip() for x in text.splitlines())",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_weakened_file_that_was_taken_off_the_record_is_named"
+      ],
+      "why": "a check that ends before it looks passes for the kit's own text"
+    },
+    {
+      "id": "upgrade-a-trimmed-kit-file-is-the-kits",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "(x.rstrip() for x in text.splitlines())",
+      "replace": "(x for x in text.splitlines())",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_trimmed_or_crlf_copy_of_a_kit_file_is_the_kits"
+      ],
+      "why": "a whitespace hook makes each file it trims a local change"
+    },
+    {
+      "id": "upgrade-a-blank-holds-what-the-installer-puts-there",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "_FILLS.get(x, rb\"[^\\n]*\")",
+      "replace": "rb\"[^\\n]*\"",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_weakened_file_that_was_taken_off_the_record_is_named"
+      ],
+      "why": "a workflow line with something more in it passes for the kit's"
+    },
+    {
+      "id": "upgrade-an-older-versions-text-is-a-change",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "*then.get(source, []))):\n",
+      "replace": "*(self._all_of(source) if self.exact else []))):\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_older_version_of_a_kit_file_is_a_change"
+      ],
+      "why": "a guard script from before a fix passes for the one that is installed"
+    },
+    {
+      "id": "upgrade-knows-the-installed-versions-text",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "*then.get(source, []))):\n",
+      "replace": ")):\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_text_of_the_installed_version_is_the_kits_too"
+      ],
+      "why": "the workflow `enable remote` of an older kit wrote stops the next upgrade"
+    },
+    {
+      "id": "upgrade-knows-an-archives-install-by-its-number",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if not re.fullmatch(r\"[0-9a-f]{7,40}\", str(commit)):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_text_of_the_installed_version_is_the_kits_too"
+      ],
+      "why": "a project installed from an archive is asked about files nobody changed"
+    },
+    {
+      "id": "upgrade-left-out-gates-are-a-change",
+      "file": "scripts/substrate_upgrade.py",
+      "find": " and not any(map(_BLOCK.match, was.splitlines()))\n",
+      "replace": "\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_weakened_file_that_was_taken_off_the_record_is_named"
+      ],
+      "why": "a strict project's commit config without the strict gates passes for the kit's"
+    },
+    {
+      "id": "install-a-stopped-run-lowers-no-lock",
+      "file": "bootstrap.sh",
+      "find": "[ \"$(head -n 1 .substrate/.installing 2>/dev/null)\" != \"first install\" ]; then",
+      "replace": "[ ! -e .substrate/.installing ]; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_run_that_was_stopped_lowers_no_lock"
+      ],
+      "why": "a strict project is standard after a stopped run, and nothing says so"
+    },
+    {
+      "id": "install-keeps-the-options-only-the-record-has",
+      "file": "bootstrap.sh",
+      "find": "  _said(){ if [ -f .substrate/install.json ]; then",
+      "replace": "  _said(){ if false; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_options_only_the_record_has_stay_too"
+      ],
+      "why": "running the installer again turns the UI rules off"
+    },
+    {
+      "id": "install-names-a-file-as-it-replaces-it",
+      "file": "bootstrap.sh",
+      "find": "  _over \"$d\"; _note \"$d\" \"$s\"",
+      "replace": "  _note \"$d\" \"$s\"",
+      "tests": [
+        "tests/test_existing_projects.py::test_force_by_hand_names_what_it_replaces_and_where_the_text_is"
+      ],
+      "why": "an edited settings file is replaced and only `+` is printed"
+    },
+    {
+      "id": "install-names-a-doc-as-it-replaces-it",
+      "file": "bootstrap.sh",
+      "find": "_safe_dest \"$1\"; _over \"$1\"; _note \"$1\"",
+      "replace": "_safe_dest \"$1\"; _note \"$1\"",
+      "tests": [
+        "tests/test_existing_projects.py::test_force_by_hand_names_what_it_replaces_and_where_the_text_is"
+      ],
+      "why": "an edited doc is replaced without a word"
+    },
+    {
+      "id": "install-names-a-skill-file-as-it-replaces-it",
+      "file": "bootstrap.sh",
+      "find": "      _over \"$f\"; rm -f \"$f\"\n",
+      "replace": "      rm -f \"$f\"\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_force_by_hand_names_what_it_replaces_and_where_the_text_is"
+      ],
+      "why": "an edited skill is replaced without a word"
+    },
+    {
+      "id": "install-ends-a-last-line-without-a-newline",
+      "file": "bootstrap.sh",
+      "find": "  if [ -s \"$1\" ] && [ -n \"$(tail -c 1 \"$1\")\" ]; then echo >> \"$1\"; fi; }",
+      "replace": "  :; }",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_last_line_without_a_newline_is_still_a_rule_after_the_install"
+      ],
+      "why": "the project's last ignore rule is joined to the kit's first, and a private file is committed"
+    },
+    {
+      "id": "install-takes-apart-a-line-it-once-joined",
+      "file": "bootstrap.sh",
+      "find": "  if [ -z \"$hit\" ]; then return 0; fi\n",
+      "replace": "  return 0\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_upgrade_takes_apart_the_lines_an_older_install_joined"
+      ],
+      "why": "a project installed before v3.15.10 goes on without the ignore rule it had"
+    },
+    {
+      "id": "install-takes-no-rule-apart-that-may-be-one",
+      "file": "bootstrap.sh",
+      "find": "      if [ -z \"$c\" ]; then case \"$own\" in",
+      "replace": "      if false; then case \"$own\" in",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_rule_that_only_looks_like_two_is_left_alone"
+      ],
+      "why": "a rule of the project's becomes `*`, which ignores the whole project"
+    },
+    {
+      "id": "install-first-takes-no-rule-apart",
+      "file": "bootstrap.sh",
+      "find": "  if [ \"$FIRST_INSTALL\" = \"yes\" ] || [ ! -f",
+      "replace": "  if [ ! -f",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_first_install_takes_no_rule_apart"
+      ],
+      "why": "a first install rewrites a rule no earlier install can have joined"
+    },
+    {
+      "id": "record-leaves-out-a-script-the-kit-does-not-have",
+      "file": "scripts/write_install_json.py",
+      "find": "        owned = {r: h for r, h in owned.items() if not r.startswith(\"scripts/\") or r in kits}\n",
+      "replace": "        pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_of_the_projects_own_stops_no_upgrade"
+      ],
+      "why": "a project's own script stays on record as the kit's, and a later kit's script of that name replaces it"
+    },
+    {
+      "id": "record-keeps-the-scripts-of-a-higher-profile",
+      "file": "scripts/write_install_json.py",
+      "find": "for d in (\"scripts\", \"extras\") for p in",
+      "replace": "for d in (\"scripts\",) for p in",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_scripts_of_a_higher_profile_stay_on_record"
+      ],
+      "why": "a strict-only script of the kit's loses its hash where the profile is lowered"
+    },
+    {
+      "id": "upgrade-a-new-script-of-the-projects-is-no-drift",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "            if replaces(rel) and rel not in ownkeys and rel not in stopped:\n",
+      "replace": "            if rel not in ownkeys and rel not in stopped:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_of_the_projects_own_stops_no_upgrade"
+      ],
+      "why": "a script the project adds, or new-validator makes, stops every later upgrade"
+    },
+    {
+      "id": "upgrade-a-changed-script-of-the-projects-is-no-drift",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "_RESERVED = (\".substrate/\",)\n",
+      "replace": "_RESERVED = (\"scripts/\", \".substrate/\")\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_of_the_projects_own_stops_no_upgrade"
+      ],
+      "why": "a change to a script an older install hashed stops the upgrade as an edit of the kit"
+    },
+    {
+      "id": "upgrade-names-a-script-that-is-in-the-way",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "    out += _in_the_way(root, kit)\n",
+      "replace": "    pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "scripts/yaml.py of the project's is what the kit's scripts load for YAML after an upgrade"
+    },
+    {
+      "id": "upgrade-knows-what-a-kit-script-imports",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "                out |= {one.name.split(\".\")[0] for one in node.names}\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "scripts/yaml.py is taken for any other script of the project's"
+    },
+    {
+      "id": "upgrade-a-package-can-be-in-the-way",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "for f in ([p / f\"__init__{end}\" for end in _IMPORTABLE] if p.is_dir() else [p]):",
+      "replace": "for f in [p]:",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "a folder scripts/check_agent_harness/ comes before the kit's check_agent_harness.py unseen"
+    },
+    {
+      "id": "upgrade-the-kits-own-modules-can-be-stood-in-for",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        out.add(source.stem)  ",
+      "replace": "        pass  ",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "a package named like a kit module that is imported by a string runs in place of the check it is named after"
+    },
+    {
+      "id": "upgrade-a-compiled-module-can-be-in-the-way",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "_IMPORTABLE = (\".py\", \".pyc\", \".so\", \".pyd\")\n",
+      "replace": "_IMPORTABLE = (\".py\",)\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_the_kit_would_import_by_mistake_stops_the_upgrade"
+      ],
+      "why": "scripts/command_policy.*.so is loaded before the kit's command_policy.py unseen"
+    },
+    {
+      "id": "upgrade-a-file-name-starts-no-line",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "c if c.isprintable() else c.encode(\"unicode_escape\").decode(\"ascii\") for c in text",
+      "replace": "c for c in text",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_name_starts_no_line_of_its_own_in_the_plan"
+      ],
+      "why": "a file name with a newline writes a line of its own into the plan, such as DRIFT: none"
+    },
+    {
+      "id": "upgrade-does-not-trust-the-scripts-v3-15-10-recorded",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "    trusted = settled and (baseline or {}).get(\"kit_version\") != \"3.15.10\"\n",
+      "replace": "    trusted = settled\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_v3_15_10_left_on_record_is_named_when_the_kit_brings_one"
+      ],
+      "why": "a script of the project's that v3.15.10 left on record is replaced by a later kit's without a word"
+    },
+    {
+      "id": "upgrade-reads-the-project-scripts-of-v3-15-10",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "    theirs = baseline.get(\"project_scripts\")\n",
+      "replace": "    theirs = None\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_of_the_projects_at_a_reserved_path_stops_the_install"
+      ],
+      "why": "an archive of a later kit replaces a script v3.15.10 recorded as the project's"
+    },
+    {
+      "id": "record-a-folder-called-venv-is-no-reason",
+      "file": "scripts/write_install_json.py",
+      "find": "for part in inside.parts)",
+      "replace": "for part in p.parts)",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_project_in_a_folder_called_venv_is_a_project"
+      ],
+      "why": "a project in a folder called venv has nothing on record, and every upgrade refuses"
+    },
+    {
+      "id": "syntax-check-a-folder-called-venv-is-no-reason",
+      "file": "scripts/check_python_syntax.py",
+      "find": "p.relative_to(ROOT).parts)",
+      "replace": "p.parts)",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_project_in_a_folder_called_venv_is_a_project"
+      ],
+      "why": "in a project in a folder called venv the syntax check reads no file and passes"
+    },
+    {
+      "id": "manage-enable-remote-says-what-is-not-on-record",
+      "file": "templates/manage.sh.template",
+      "find": "&& ! run_py_system scripts/write_install_json.py --add \"$wf\" >/dev/null 2>&1; then",
+      "replace": "&& run_py_system scripts/write_install_json.py --add \"$wf\" >/dev/null 2>&1; then",
+      "tests": [
+        "tests/test_existing_projects.py::test_enable_remote_goes_on_where_the_record_cannot_be_read"
+      ],
+      "why": "the next upgrade refuses over a workflow, and nothing had said why"
+    },
+    {
+      "id": "profile-asks-before-the-projects-own-hooks",
+      "file": "scripts/substrate_profile.py",
+      "find": "    if isinstance(own, list) and \".pre-commit-config.yaml\" in own and not force:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_profile_change_asks_before_it_takes_the_projects_hooks"
+      ],
+      "why": "the refusal calls the project's own commit config a hand-edited one of the kit's"
+    },
+    {
+      "id": "profile-a-file-not-on-record-is-not-the-kits",
+      "file": "scripts/substrate_profile.py",
+      "find": "    if recorded is None:        # no baseline, or one that does not name it: not the kit's\n        return True\n",
+      "replace": "    if recorded is None:\n        return False\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_profile_change_puts_no_other_change_on_record"
+      ],
+      "why": "`enable profile strict` replaces a commit config the kit never wrote"
+    },
+    {
+      "id": "profile-records-only-what-it-wrote",
+      "file": "scripts/substrate_profile.py",
+      "find": "*(x for rel in wrote for x in (\"--add\", rel))]",
+      "replace": "*(x for rel in wrote[:1] for x in (\"--add\", rel))]",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_profile_change_puts_no_other_change_on_record"
+      ],
+      "why": "after a profile change the next upgrade refuses over files that command wrote"
+    },
+    {
+      "id": "upgrade-does-not-honour-a-reserved-claim",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        and parts[0] not in (\"scripts\", \".substrate\", \".git\") and rel != \"manage.sh\"\n",
+      "replace": "\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_record_cannot_claim_a_file_the_kit_reserves"
+      ],
+      "why": "an upgrade leaves a weakened kit script in place because the record says it is the project's"
+    },
+    {
+      "id": "upgrade-asks-git-about-an-older-install",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "            if now in own and (sure or (as_recorded and little)):\n                mine.add(rel)\n",
+      "replace": "            if now in own:\n                pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_upgrade_of_an_older_install_finds_them_in_git"
+      ],
+      "why": "a project installed before v3.15.10 still loses its own files at the next upgrade"
+    },
+    {
+      "id": "upgrade-a-first-version-from-after-the-kit-proves-little",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "            if now in own and (sure or (as_recorded and little)):\n",
+      "replace": "            if now in own:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_kit_file_changed_before_its_first_commit_is_not_the_projects"
+      ],
+      "why": "a security workflow with its jobs taken out is called the project's own and stays"
+    },
+    {
+      "id": "upgrade-the-baseline-says-whose-a-changed-file-was",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "or rel not in owned or owned[rel] in {hashlib.sha256(x).hexdigest() for x in own}\n",
+      "replace": "or rel not in owned\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_own_file_changed_after_an_older_install_is_the_projects"
+      ],
+      "why": "a project's rewritten settings file is called changed machinery, and the advice is --force"
+    },
+    {
+      "id": "upgrade-a-changed-kit-file-is-not-the-projects",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "            if (same or rel not in owned) and not kits.wrote(rel, now):\n                changed.append(rel)\n",
+      "replace": "            if (same or rel not in owned) and not kits.wrote(rel, now):\n                mine.add(rel)\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_weakened_kit_file_is_not_called_the_projects"
+      ],
+      "why": "a kit settings file with its hooks taken out is called the project's own and stays"
+    },
+    {
+      "id": "upgrade-compares-with-every-version-of-the-kit",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        return any(_is_render_of(was, text) for was in self._all_of(source))\n",
+      "replace": "        return False\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_text_is_the_kits_when_some_version_of_the_kit_wrote_it"
+      ],
+      "why": "what an older version of the kit wrote is called a local change, and every upgrade refuses"
+    },
+    {
+      "id": "upgrade-reads-every-version-the-kit-shipped",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "\"--no-renames\", \"-m\",",
+      "replace": "\"--no-renames\",",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_version_of_the_kit_is_found_wherever_its_history_has_it"
+      ],
+      "why": "v3.14.0's settings file is called the project's own, and never upgraded again"
+    },
+    {
+      "id": "upgrade-a-render-has-every-line-that-is-always-written",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        return want == has\n",
+      "replace": "        return set(has) <= set(want)\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_text_is_the_kits_when_some_version_of_the_kit_wrote_it"
+      ],
+      "why": "a short file made of common lines is taken for the kit's and replaced"
+    },
+    {
+      "id": "upgrade-common-lines-are-nobodys",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        lines = {ln for ln in lines if len(ln) >= 20} or lines\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_without_the_kits_history_one_line_in_three_makes_a_text_the_kits"
+      ],
+      "why": "a small CI workflow of the project's reads as the kit's, and is replaced"
+    },
+    {
+      "id": "upgrade-the-kits-history-is-its-own",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "\"--show-toplevel\") == str(kit.resolve()) ",
+      "replace": "\"--show-toplevel\") != \"\" ",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_project_installed_from_an_archive_is_known_by_its_version"
+      ],
+      "why": "a kit unpacked inside another repository is believed to have its history"
+    },
+    {
+      "id": "upgrade-an-archive-is-known-by-its-version",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "                self.revs = (\"HEAD\",)\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_project_installed_from_an_archive_is_known_by_its_version"
+      ],
+      "why": "a project installed from an archive is judged by common lines for ever"
+    },
+    {
+      "id": "upgrade-tells-an-uncommitted-file-by-its-text",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "            (mine.add if same and little else changed.append)(rel)\n",
+      "replace": "            pass\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_short_file_never_committed_is_told_by_the_kits_history",
+        "tests/test_existing_projects.py::test_a_file_an_older_record_does_not_name_is_asked_about_before_it_is_replaced"
+      ],
+      "why": "a project's own file that was never committed is replaced, and no copy of it exists"
+    },
+    {
+      "id": "upgrade-names-a-script-an-older-install-hashed",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "    if kits.exact and not trusted:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_script_an_older_install_put_on_record_is_named"
+      ],
+      "why": "a project's script in scripts/ is replaced by the kit's of that name without a word"
+    },
+    {
+      "id": "upgrade-names-changes-where-there-is-no-record",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        return sorted(set(changed))     # nothing",
+      "replace": "        return []     # nothing",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_install_without_a_record_names_what_is_changed"
+      ],
+      "why": "an install from before the record loses its changed files to --force unnamed"
+    },
+    {
+      "id": "upgrade-names-a-manifest-that-was-replaced",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if theirs:\n            print(\"  docs/manifest",
+      "replace": "        if False:\n            print(\"  docs/manifest",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_manifest_an_older_install_replaced_is_named"
+      ],
+      "why": "the kit's index took the place of the project's manifest, and nobody is told"
+    },
+    {
+      "id": "upgrade-locks-no-profile-the-hooks-do-not-have",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if a.profile and \".pre-commit-config.yaml\" in mine:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_raised_profile_does_not_lock_what_the_projects_own_hooks_lack"
+      ],
+      "why": "the lock says strict, and the project's own commit config has none of its gates"
+    },
+    {
+      "id": "upgrade-lists-what-it-is-not-sure-of",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if unsure:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_kit_without_history_replaces_nothing_that_git_does_not_have"
+      ],
+      "why": "from an unpacked archive an upgrade replaces files and names none of them"
+    },
+    {
+      "id": "upgrade-tells-the-installer-what-stays",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "((\"leave\", stay), ",
+      "replace": "(",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_installer_run_again_with_force_keeps_what_an_upgrade_keeps"
+      ],
+      "why": "running the installer again with --force puts a starting text over AGENTS.md"
+    },
+    {
+      "id": "upgrade-wants-a-commit-where-it-cannot-be-sure",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if loose and not a.force:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_kit_without_history_replaces_nothing_that_git_does_not_have"
+      ],
+      "why": "from an unpacked archive an upgrade replaces a file that was never committed"
+    },
+    {
+      "id": "upgrade-a-new-path-of-the-kits-may-be-taken",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        here = {rel for rel in here if rel not in owned or rel in asked}\n",
+      "replace": "        here = {rel for rel in here if rel in asked}\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_path_the_kit_ships_from_now_on_is_still_the_projects"
+      ],
+      "why": "a file of the project's at a path the kit starts to use is called a local change"
+    },
+    {
+      "id": "upgrade-goes-on-after-one-that-was-stopped",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "    stopped = _unfinished(root)\n",
+      "replace": "    stopped = set()\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_upgrade_that_is_stopped_loses_nothing_and_can_be_run_again"
+      ],
+      "why": "after Ctrl-C the same command refuses over the files it had just written"
+    },
+    {
+      "id": "upgrade-dates-the-kit-by-any-of-its-files",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "_KIT_MARKS = (\".substrate/config\",",
+      "replace": "_KIT_MARKS = (\".substrate/config\",) or (",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_kit_committed_in_parts_is_not_taken_for_the_projects"
+      ],
+      "why": "a kit committed in two commits is taken for the project's own files"
+    },
+    {
+      "id": "upgrade-refuses-on-part-of-a-history",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if known == \"partial history\" and not a.force:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_clone_with_part_of_the_history_is_asked_about_and_not_guessed"
+      ],
+      "why": "an upgrade in a shallow clone goes ahead without knowing whose the files are"
+    },
+    {
+      "id": "upgrade-brings-back-the-last-own-version",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "                replaced[rel] = past[n - 1][0][:12]\n",
+      "replace": "                replaced[rel] = past[0][0][:12]\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_keep_brings_back_the_last_own_version_and_never_over_unsaved_work"
+      ],
+      "why": "--keep brings back the first text the project had and drops every change since"
+    },
+    {
+      "id": "upgrade-keep-wants-a-file-that-is-there",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if gone:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_keep_of_a_file_that_is_not_there_is_an_error"
+      ],
+      "why": "a mistyped --keep is taken without a word, and the file it meant is replaced"
+    },
+    {
+      "id": "upgrade-keep-does-not-take-a-link",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if links:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_link_in_place_of_a_skill_folder_is_said_and_stays"
+      ],
+      "why": "--keep of a link is answered with 'there is no such file', and the link is there"
+    },
+    {
+      "id": "upgrade-reads-any-file-name",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "text=True, errors=\"surrogateescape\", env=env)",
+      "replace": "text=True, env=env)",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_name_that_is_not_utf8_does_not_stop_an_upgrade"
+      ],
+      "why": "one file name in another encoding ends every upgrade in a traceback",
+      "traceback": true
+    },
+    {
+      "id": "upgrade-stops-at-a-link-where-the-render-writes",
+      "file": "scripts/substrate_upgrade.py",
+      "find": " + [r for r in written if (root / r).is_symlink()]:\n",
+      "replace": ":\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_link_where_the_kit_writes_is_said_and_never_replaced"
+      ],
+      "why": "a link to a file of the project's is replaced by the kit's file without a word"
+    },
+    {
+      "id": "upgrade-names-what-an-earlier-one-replaced",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if lost:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_files_an_earlier_upgrade_replaced_are_named_and_keep_brings_one_back"
+      ],
+      "why": "files an earlier upgrade replaced stay replaced, and nobody is told"
+    },
+    {
+      "id": "gate-names-the-suites-time-bound",
+      "file": "scripts/run_python_gate.sh",
+      "find": "             if [ \"$_rc\" != 0 ] && [ -s \"$_dump\" ]; then\n",
+      "replace": "             if false; then\n",
+      "tests": [
+        "tests/test_session_gates.py::test_a_suite_stopped_by_its_time_bound_says_so"
+      ],
+      "why": "a check that ran past its time bound ends in the middle of the dots with no reason given"
+    },
+    {
+      "id": "gate-does-not-blame-an-older-runs-time-bound",
+      "file": "scripts/run_python_gate.sh",
+      "find": " rm -f \"$_dump\"; _rc=0\n",
+      "replace": " _rc=0\n",
+      "tests": [
+        "tests/test_session_gates.py::test_a_suite_stopped_by_its_time_bound_says_so"
+      ],
+      "why": "a failed test is reported as a run past its time bound, from a file an older run left"
+    },
+    {
+      "id": "guard-refuses-a-payload-nested-past-the-reader",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    except RecursionError:\n        # Nested past",
+      "replace": "    except ZeroDivisionError:\n        # Nested past",
+      "tests": [
+        "tests/test_guard_hosts.py::test_a_payload_nested_past_the_reader_is_refused_and_not_malformed"
+      ],
+      "why": "a command in a payload too deep to read runs unjudged, as if the payload had been empty"
+    },
+    {
+      "id": "copilot-refuses-a-payload-nested-past-the-reader",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "    except RecursionError:      # nested past",
+      "replace": "    except ZeroDivisionError:      # nested past",
+      "tests": [
+        "tests/test_guard_hosts.py::test_a_payload_nested_past_the_reader_is_refused_and_not_malformed"
+      ],
+      "why": "under Copilot a command in a payload too deep to read runs unjudged"
+    },
+    {
+      "id": "manage-upgrade-runs-the-engine-beside-it",
+      "file": "manage.sh",
+      "find": "\"$(dirname \"$0\")/scripts/substrate_upgrade.py\"",
+      "replace": "scripts/substrate_upgrade.py",
+      "tests": [
+        "tests/test_existing_projects.py::test_an_upgrade_started_from_inside_the_project_runs_the_kits_engine"
+      ],
+      "why": "the kit's own upgrade command runs the project's older engine"
+    },
+    {
+      "id": "lint-hook-a-launcher-that-failed-is-no-finding",
+      "file": "scripts/lint_on_write.py",
+      "find": "        if p.returncode == 1 and not p.stdout.strip():\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_write_hook_reports_the_file_and_not_a_tool_that_would_not_start"
+      ],
+      "why": "a project whose dependencies do not resolve is told that every file it writes has lint errors"
+    },
+    {
+      "id": "upgrade-keep-takes-only-what-the-kit-would-replace",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if bad:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_keep_takes_only_a_file_the_kit_would_replace"
+      ],
+      "why": "--keep exempts a kit script from every later upgrade"
+    },
+    {
+      "id": "upgrade-drift-is-what-the-render-would-replace",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "        if not replaces(rel) and not rel.startswith(_RESERVED) and rel not in _COMPLETENESS_SCAN_FILES:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_changed_test_of_the_projects_own_is_not_drift_and_a_kit_file_is"
+      ],
+      "why": "editing a test of the project's own stops every later upgrade"
+    },
+    {
+      "id": "upgrade-keeps-the-texts-a-project-fills-in",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "(\"SECURITY.md\", \"CONTRIBUTING.md\", \".github/pull_request_template.md\")),",
+      "replace": "()),",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_starting_texts_a_project_fills_in_survive_an_upgrade"
+      ],
+      "why": "a project's security contact is put back to the starting text at every upgrade"
+    },
+    {
+      "id": "lint-gate-leaves-the-kits-files-out",
+      "file": "scripts/_substrate_surfaces.py",
+      "find": "        if rel in theirs or not kit:\n",
+      "replace": "        if True:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_kits_own_files_are_not_the_projects_to_lint",
+        "tests/test_existing_projects.py::test_commit_hooks_lint_the_projects_files_and_not_the_kits"
+      ],
+      "why": "a project's first commit fails on the kit's files, and its formatter rewrites them"
+    },
+    {
+      "id": "lint-gate-fails-when-it-cannot-tell",
+      "file": "scripts/run_python_gate.sh",
+      "find": "files from the kit's (scripts/_substrate_surfaces.py failed)\" >&2; exit 2; }\n",
+      "replace": "files from the kit's (scripts/_substrate_surfaces.py failed)\" >&2; }\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_lint_gate_fails_when_it_cannot_tell_whose_files_they_are"
+      ],
+      "why": "with no answer about whose files they are, nothing is linted and the commit passes"
+    },
+    {
+      "id": "lint-gate-borrows-an-undeclared-tool",
+      "file": "scripts/run_python_gate.sh",
+      "find": "    if [ \"$PREFIX\" = \"uv run\" ] && [ -n \"$pin\" ]; then\n",
+      "replace": "    if false; then\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_tool_the_project_does_not_declare_is_borrowed_at_the_kits_pin"
+      ],
+      "why": "every commit fails in a project that does not list ruff among its own dependencies"
+    },
+    {
+      "id": "lint-hook-reports-findings-only",
+      "file": "scripts/lint_on_write.py",
+      "find": "            rc, out = _run([*cmd, \"check\", \"--quiet\", \"--force-exclude\", rel])\n            if rc in (0, 1):\n",
+      "replace": "            rc, out = _run([*cmd, \"check\", \"--quiet\", \"--force-exclude\", rel])\n            if True:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_write_hook_reports_the_file_and_not_a_tool_that_would_not_start"
+      ],
+      "why": "a linter that would not start is reported as lint errors in the file just written"
+    },
+    {
+      "id": "lint-hook-takes-any-payload",
+      "file": "scripts/lint_on_write.py",
+      "find": "    if not isinstance(hook, dict):\n        return 0\n    tool_input = hook.get(\"tool_input\")\n",
+      "replace": "    tool_input = hook.get(\"tool_input\")\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_write_hook_takes_a_payload_that_is_no_object"
+      ],
+      "why": "the write hook ends in a traceback on a payload that is no object"
+    },
+    {
+      "id": "doctor-reads-a-kept-commit-config",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    if pc and 'scripts/check_' not in pc and 'run_python_gate.sh' not in pc:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_doctor_says_when_the_projects_own_config_runs_none_of_the_kits_checks"
+      ],
+      "why": "doctor passes a project whose commits run none of the kit's checks"
+    },
+    {
+      "id": "doctor-reads-what-the-installed-hook-does",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        if 'pre-commit' in text or 'pre_commit' in text: continue\n",
+      "replace": "        if text: continue\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_doctor_reads_what_an_installed_hook_does"
+      ],
+      "why": "any hook file counts as the kit's, whatever it runs"
+    },
+    {
+      "id": "doctor-advice-where-setup-cannot-install",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        if hooks_path:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_doctor_gives_advice_that_works_where_the_hooks_folder_is_set"
+      ],
+      "why": "with core.hooksPath set the advice is to run setup, which cannot install there"
+    },
+    {
+      "id": "doctor-names-where-missing-hooks-are",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    at = _kit_version_of('.claude/settings.json')\n",
+      "replace": "    at = ''\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_doctor_names_where_to_get_hooks_a_kept_settings_file_lacks"
+      ],
+      "why": "a project that kept its own settings is told seven hooks are missing and not where they are"
+    },
+    {
+      "id": "doctor-wants-the-session-end-capture",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    ('SessionEnd', (), 'session_handoff.py', 'capture'),\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_doctor_names_where_to_get_hooks_a_kept_settings_file_lacks"
+      ],
+      "why": "a session that ends without a compaction leaves no handoff, and doctor passes"
+    },
+    {
+      "id": "doctor-wants-the-finish-gate",
+      "file": "scripts/substrate_doctor.py",
+      "find": "    ('Stop', (), 'completion_gate.py', ''),\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_doctor_names_where_to_get_hooks_a_kept_settings_file_lacks"
+      ],
+      "why": "the finish gate is not wired and doctor passes"
+    },
+    {
+      "id": "doctor-names-the-shells-left-open",
+      "file": "scripts/substrate_doctor.py",
+      "find": "            if open_: w.append(",
+      "replace": "            if False: w.append(",
+      "tests": [
+        "tests/test_existing_projects.py::test_doctor_names_where_to_get_hooks_a_kept_settings_file_lacks"
+      ],
+      "why": "a settings file that guards Bash alone is not said to leave two other shells open"
+    },
+    {
+      "id": "setup-goes-on-with-a-hooks-folder-kit",
+      "file": "manage.sh",
+      "find": "  if [ -z \"$hp\" ]; then\n",
+      "replace": "  if true; then\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_setup_goes_on_where_pre_commit_will_not_install"
+      ],
+      "why": "setup ends half way in a repository that uses husky, with an error about pre-commit"
+    },
+    {
+      "id": "setup-goes-on-with-a-hooks-folder-project",
+      "file": "templates/manage.sh.template",
+      "find": "  if [ -z \"$hp\" ]; then\n",
+      "replace": "  if true; then\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_setup_goes_on_where_pre_commit_will_not_install"
+      ],
+      "why": "setup ends half way in a repository that uses husky, with an error about pre-commit"
+    },
+    {
+      "id": "policy-reads-every-python-spelling",
+      "file": "scripts/command_policy.py",
+      "find": "r\"(?:python|pypy|ipython)[\\d.]*\" + _flags(\"WXQ\") + r\"\\s+-[A-Za-z]*c|\"",
+      "replace": "r\"python3?\\s+-c|\"",
+      "tests": [
+        "tests/test_guard_hosts.py::test_an_inline_script_that_names_the_file_is_refused"
+      ],
+      "why": "python3.12 -c and python3 -u -c print a secret file that python3 -c may not"
+    },
+    {
+      "id": "policy-reads-every-node-spelling",
+      "file": "scripts/command_policy.py",
+      "find": "r\"(?:node|nodejs|bun)\" + _flags(\"rC\") + r\"\\s+(?:-[A-Za-z]*[ep]|--eval|--print)|deno\\s+eval|\"",
+      "replace": "r\"node\\s+-e|\"",
+      "tests": [
+        "tests/test_guard_hosts.py::test_an_inline_script_that_names_the_file_is_refused"
+      ],
+      "why": "node --eval and node -p print a secret file that node -e may not"
+    },
+    {
+      "id": "policy-a-scripts-flag-is-not-the-interpreters",
+      "file": "scripts/command_policy.py",
+      "find": "(?:(?<=(?-i:[\" + takes_word + r\"]))",
+      "replace": "(?:(?<=(?-i:[A-Za-z\" + takes_word + r\"]))",
+      "tests": [
+        "tests/test_guard_hosts.py::test_an_ordinary_interpreter_command_is_allowed"
+      ],
+      "why": "python3 -m pytest -c and python3 -u manage.py -c count as inline scripts"
+    },
+    {
+      "id": "guard-covers-every-shell-tool",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "SHELL_TOOLS = (\"Bash\", \"Monitor\", \"PowerShell\")",
+      "replace": "SHELL_TOOLS = (\"Bash\",)",
+      "tests": [
+        "tests/test_guard_hosts.py::test_every_tool_that_runs_a_command_is_guarded"
+      ],
+      "why": "a command run through Monitor or PowerShell is not judged at all"
+    },
+    {
+      "id": "guard-settings-name-every-shell-tool",
+      "file": "templates/claude/settings.json.template",
+      "find": "\"matcher\": \"Bash|Monitor|PowerShell\",",
+      "replace": "\"matcher\": \"Bash\",",
+      "tests": [
+        "tests/test_guard_hosts.py::test_the_settings_send_the_guard_each_of_those_tools"
+      ],
+      "why": "the hook covers the other shells and the settings never call it for them"
+    },
+    {
+      "id": "guard-takes-any-payload",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    if not isinstance(hook, dict):\n        return _block_required(\"hook input was not an object\") if required else 0\n",
+      "replace": "",
+      "tests": [
+        "tests/test_guard_hosts.py::test_a_payload_that_is_no_object_is_malformed_and_not_a_crash"
+      ],
+      "why": "with the sandbox required, a payload that is no object ends the hook and the command runs"
+    },
+    {
+      "id": "guard-judges-a-tool-name-that-is-no-name",
+      "file": "scripts/check_exfil_guard.py",
+      "find": "    if isinstance(tool, str) and tool not in SHELL_TOOLS:\n",
+      "replace": "    if tool is not None and tool not in SHELL_TOOLS:\n",
+      "tests": [
+        "tests/test_guard_hosts.py::test_every_tool_that_runs_a_command_is_guarded"
+      ],
+      "why": "a tool name in another shape switches the guard off"
+    },
+    {
+      "id": "copilot-passes-the-folder",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "_looks_dangerous(cmd, profile, _payload_cwd(data))",
+      "replace": "_looks_dangerous(cmd, profile)",
+      "tests": [
+        "tests/test_guard_hosts.py::test_copilot_and_claude_agree_on_a_command_the_folder_decides"
+      ],
+      "why": "a wildcard or a recursive search that reads a dotenv file is allowed under Copilot alone"
+    },
+    {
+      "id": "copilot-uses-the-payloads-folder",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "        if isinstance(v, str) and v and os.path.isdir(v):\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_guard_hosts.py::test_copilot_and_claude_agree_on_a_command_the_folder_decides"
+      ],
+      "why": "the command is judged in the hook's folder and runs in another"
+    },
+    {
+      "id": "copilot-judges-an-unknown-tool-with-a-command",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "    if tname and tname not in _SHELL_TOOLS and not _extract_command(data):\n",
+      "replace": "    if tname and tname not in _SHELL_TOOLS:\n",
+      "tests": [
+        "tests/test_guard_hosts.py::test_copilot_judges_a_command_under_any_name_and_shape"
+      ],
+      "why": "a shell tool under a name the adapter does not list runs unjudged"
+    },
+    {
+      "id": "copilot-reads-a-command-given-as-words",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "    if isinstance(v, list) and v and all(isinstance(x, str) for x in v):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_guard_hosts.py::test_copilot_judges_a_command_under_any_name_and_shape"
+      ],
+      "why": "a command given as a list of words is taken for no command"
+    },
+    {
+      "id": "copilot-denies-when-the-hook-fails",
+      "file": "scripts/copilot_hook_adapter.py",
+      "find": "        return _decide(\"deny\", \"substrate: the Copilot hook failed on this payload \"\n                               f\"({e.__class__.__name__}), so it was not judged\")\n",
+      "replace": "        raise\n",
+      "tests": [
+        "tests/test_guard_hosts.py::test_copilot_denies_a_payload_that_ends_the_hook"
+      ],
+      "why": "a payload that ends the hook prints no decision, and the host may run the command",
+      "traceback": true
+    },
+    {
+      "id": "vault-saves-one-record-into-the-index-as-it-is",
+      "file": "scripts/vault.py",
+      "find": "    try:\n        _save_entry(index_path, name, entry)\n",
+      "replace": "    try:\n        _save_index(index_path, {\"keys\": {name: entry}})\n",
+      "tests": [
+        "tests/test_vault.py::test_a_key_saved_while_another_was_being_asked_for_keeps_its_record"
+      ],
+      "why": "a key saved while another's window was open loses its record"
+    },
+    {
+      "id": "vault-saves-one-shared-record",
+      "file": "scripts/vault.py",
+      "find": "        _save_entry(shared_index(), name, sentry)\n        try:\n",
+      "replace": "        _save_index(shared_index(), {\"keys\": {name: sentry}})\n        try:\n",
+      "tests": [
+        "tests/test_vault.py::test_a_shared_key_saved_while_another_was_being_asked_for_keeps_its_record"
+      ],
+      "why": "the record of which projects hold another shared key's old value is lost"
+    },
+    {
+      "id": "vault-forget-saves-one-record",
+      "file": "scripts/vault.py",
+      "find": "        _save_entry(root / INDEX, name, None)\n",
+      "replace": "        _save_index(root / INDEX, {\"keys\": {}})\n",
+      "tests": [
+        "tests/test_vault.py::test_a_key_saved_while_a_yes_was_awaited_keeps_its_record"
+      ],
+      "why": "deleting one key drops the record of a key saved while the question was open"
+    },
+    {
+      "id": "vault-use-saves-one-record",
+      "file": "scripts/vault.py",
+      "find": "    _save_entry(root / INDEX, name, entry)\n    _say(",
+      "replace": "    _save_index(root / INDEX, {\"keys\": {name: entry}})\n    _say(",
+      "tests": [
+        "tests/test_vault.py::test_a_key_saved_while_a_yes_was_awaited_keeps_its_record"
+      ],
+      "why": "taking a shared key drops the record of a key saved while the question was open"
+    },
+    {
+      "id": "vault-an-answer-about-another-record-changes-nothing",
+      "file": "scripts/vault.py",
+      "find": "    if _load_index(path)[\"keys\"].get(name) != was:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_an_answer_about_a_record_that_changed_meanwhile_changes_nothing"
+      ],
+      "why": "a person's yes is applied to a record that changed after they were asked"
+    },
+    {
+      "id": "vault-use-refuses-a-value-replaced-meanwhile",
+      "file": "scripts/vault.py",
+      "find": "    if value_of(_dotenv(shared_values()), name) != value:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_vault.py::test_use_does_not_hand_out_a_value_replaced_while_the_window_was_open"
+      ],
+      "why": "a project is given the old key and recorded as up to date"
+    },
+    {
+      "id": "vault-the-command-to-finish-keeps-the-facts",
+      "file": "scripts/vault.py",
+      "find": "{_retry_command(args, 'replace')}\", PARTIAL)",
+      "replace": "vault replace {name}\", PARTIAL)",
+      "tests": [
+        "tests/test_vault.py::test_a_key_saved_without_its_record_is_not_reported_as_unchanged"
+      ],
+      "why": "the command that finishes a half-saved key drops the service and the file it was for"
+    },
+    {
+      "id": "vault-a-saved-key-without-a-record-is-said",
+      "file": "scripts/vault.py",
+      "find": "        if shared:\n            raise\n        # The value IS saved.",
+      "replace": "        if True:\n            raise\n        # The value IS saved.",
+      "tests": [
+        "tests/test_vault.py::test_a_key_saved_without_its_record_is_not_reported_as_unchanged"
+      ],
+      "why": "'nothing was changed' is printed after the key was written"
+    },
+    {
+      "id": "sandbox-says-it-switched-one-back-on",
+      "file": "scripts/host_sandbox.py",
+      "find": "        if have.get(\"enabled\") is False and merged.get(\"enabled\") is True:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_switching_on_a_sandbox_someone_switched_off_is_said"
+      ],
+      "why": "a sandbox someone switched off is switched on without a word"
+    },
+    {
+      "id": "git-status-a-rename-is-one-path",
+      "file": "scripts/_substrate_root.py",
+      "find": "                next(fields, None)      # the old name follows as a field of its own\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_session_gates.py::test_changed_paths_are_whole_names"
+      ],
+      "why": "the old name of a renamed file is cut and listed as a change"
+    },
+    {
+      "id": "handoff-takes-any-todo-file",
+      "file": "scripts/session_handoff.py",
+      "find": "    items = data.get(\"items\", []) if isinstance(data, dict) else []\n",
+      "replace": "    items = data.get(\"items\", [])\n",
+      "tests": [
+        "tests/test_session_gates.py::test_a_todo_file_of_another_shape_does_not_stop_the_handoff"
+      ],
+      "why": "one odd to-do file stops every later handoff, and the next session is given an old one",
+      "traceback": true
+    },
+    {
+      "id": "handoff-takes-any-payload",
+      "file": "scripts/session_handoff.py",
+      "find": "    return hook if isinstance(hook, dict) else {}\n",
+      "replace": "    return hook\n",
+      "tests": [
+        "tests/test_session_gates.py::test_the_session_hooks_take_a_payload_that_is_no_object"
+      ],
+      "why": "a payload that is no object ends the capture before it writes anything",
+      "traceback": true
+    },
+    {
+      "id": "handoff-keeps-the-status-column",
+      "file": "scripts/session_handoff.py",
+      "find": "    return [ln for ln in _git_lines(ROOT, \"status\", \"--short\") if ln.strip()]\n",
+      "replace": "    return _git(\"status\", \"--short\").splitlines()\n",
+      "tests": [
+        "tests/test_session_gates.py::test_the_handoff_keeps_the_first_changed_line_and_name"
+      ],
+      "why": "the first changed file reads as staged in every handoff"
+    },
+    {
+      "id": "todo-hook-takes-any-payload",
+      "file": "scripts/todo_state_hook.py",
+      "find": "    if not isinstance(hook, dict):\n        return 0\n",
+      "replace": "",
+      "tests": [
+        "tests/test_session_gates.py::test_the_session_hooks_take_a_payload_that_is_no_object"
+      ],
+      "why": "the to-do hook ends in a traceback on a payload that is no object",
+      "traceback": true
+    },
+    {
+      "id": "finish-gate-sees-a-deletion",
+      "file": "scripts/completion_gate.py",
+      "find": "                mtime = next(p for p in (ROOT / rel).parents if p.is_dir()).stat().st_mtime\n",
+      "replace": "                continue\n",
+      "tests": [
+        "tests/test_session_gates.py::test_a_deletion_and_a_rename_after_the_audit_are_seen"
+      ],
+      "why": "a file deleted after the audit counts as covered by it"
+    },
+    {
+      "id": "finish-gate-reads-whole-names",
+      "file": "scripts/completion_gate.py",
+      "find": "    changed = _git_changed(ROOT, \"-uall\")\n",
+      "replace": "    changed = [(\"\", ln.strip()[2:].strip().strip('\"')) for ln in _git(\"status\", \"--porcelain\", \"-uall\").splitlines()]\n",
+      "tests": [
+        "tests/test_session_gates.py::test_work_after_the_audit_is_seen_whatever_the_file_is_called"
+      ],
+      "why": "work in a file with an accent in its name is invisible to the finish gate"
+    },
+    {
+      "id": "finish-gate-says-when-git-gave-no-answer",
+      "file": "scripts/completion_gate.py",
+      "find": "        if changed is None:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_session_gates.py::test_a_status_git_cannot_give_is_said"
+      ],
+      "why": "a git status that fails reads as no change, and the finish gate says nothing"
+    },
+    {
+      "id": "git-status-no-answer-is-not-no-change",
+      "file": "scripts/_substrate_root.py",
+      "find": "    if p.returncode != 0:\n        return None\n    out, fields",
+      "replace": "    if p.returncode != 0:\n        return []\n    out, fields",
+      "tests": [
+        "tests/test_session_gates.py::test_a_status_git_cannot_give_is_said"
+      ],
+      "why": "every reader of the working tree takes a failed git status for a clean one"
+    },
+    {
+      "id": "finish-gate-dates-a-name-it-cannot-open",
+      "file": "scripts/completion_gate.py",
+      "find": "        except (OSError, ValueError):       #",
+      "replace": "        except OSError:       #",
+      "tests": [
+        "tests/test_session_gates.py::test_a_name_the_locale_cannot_encode_does_not_silence_the_gate"
+      ],
+      "why": "one file name the locale cannot encode silences the finish gate",
+      "raises": [
+        "ValueError"
+      ]
+    },
+    {
+      "id": "release-strict-wants-a-memory-log",
+      "file": "scripts/release_gate.sh",
+      "find": "elif [ \"$SUBSTRATE_PROFILE\" = \"strict\" ]; then\n",
+      "replace": "elif false; then\n",
+      "tests": [
+        "tests/test_session_gates.py::test_a_strict_release_with_no_memory_log_is_refused"
+      ],
+      "why": "deleting the memory log passes the strict release that exists to notice it"
+    },
+    {
+      "id": "release-shows-why-a-validator-failed",
+      "file": "scripts/release_gate.sh",
+      "find": "  ${RUN[@]+\"${RUN[@]}\"} \"$py\" -I \"$@\"; }\n",
+      "replace": "  ${RUN[@]+\"${RUN[@]}\"} \"$py\" -I \"$@\" 2>/dev/null || ${RUN[@]+\"${RUN[@]}\"} \"$py\" -I \"$@\"; }\n",
+      "tests": [
+        "tests/test_session_gates.py::test_the_gate_runs_a_validator_once_and_shows_what_it_said"
+      ],
+      "why": "a failing validator is run twice and its first report thrown away"
+    },
+    {
+      "id": "frozen-files-need-a-comparison",
+      "file": "workflows/trusted-base-audit.yml.template",
+      "find": "if ! frozen=\"$(git diff --name-only \"origin/$BASE_REF...HEAD\" -- $TRUSTED)\"; then",
+      "replace": "frozen=\"$(git diff --name-only \"origin/$BASE_REF...HEAD\" -- $TRUSTED || true)\"; if false; then",
+      "tests": [
+        "tests/test_session_gates.py::test_a_comparison_git_cannot_make_is_not_an_empty_one"
+      ],
+      "why": "a pull request that git cannot compare is passed as changing no frozen file"
+    },
+    {
+      "id": "history-its-own-header-is-not-drift",
+      "file": "scripts/check_history_sha.py",
+      "find": "        body_lines = [line for line in body_lines if line not in _header_lines()]\n",
+      "replace": "",
+      "tests": [
+        "tests/test_session_gates.py::test_a_history_with_only_its_own_header_has_no_entries_yet"
+      ],
+      "why": "a HISTORY with the kit's own header and no entry yet fails as damaged"
+    },
+    {
+      "id": "usage-log-only-in-a-project",
+      "file": "scripts/harness_usage.py",
+      "find": "        if not (Path(root) / \".substrate\").is_dir():\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_session_gates.py::test_a_hook_run_outside_a_project_leaves_nothing_behind"
+      ],
+      "why": "one hook run in a plain folder makes it the project of every folder below it"
+    },
+    {
+      "id": "manage-an-unknown-command-fails-kit",
+      "file": "manage.sh",
+      "find": "*) _to=2; _rc=2;",
+      "replace": "*) _to=2;",
+      "tests": [
+        "tests/test_session_gates.py::test_a_mistyped_command_is_an_error_and_help_is_not"
+      ],
+      "why": "a mistyped ./manage.sh command in CI is a green step that checked nothing"
+    },
+    {
+      "id": "manage-an-unknown-command-fails-project",
+      "file": "templates/manage.sh.template",
+      "find": "*) _to=2; _rc=2;",
+      "replace": "*) _to=2;",
+      "tests": [
+        "tests/test_session_gates.py::test_a_mistyped_command_is_an_error_and_help_is_not"
+      ],
+      "why": "a mistyped ./manage.sh command in CI is a green step that checked nothing"
+    },
+    {
+      "id": "manage-security-check-runs-kit",
+      "file": "manage.sh",
+      "find": "    --check) run_py_system scripts/run_security_scanners.py --scan; exit $? ;;",
+      "replace": "    --check) exec run_py_system scripts/run_security_scanners.py --scan ;;",
+      "tests": [
+        "tests/test_session_gates.py::test_enable_security_check_runs_the_scanners"
+      ],
+      "why": "enable security --check ends with 'not found' and scans nothing"
+    },
+    {
+      "id": "manage-security-check-runs-project",
+      "file": "templates/manage.sh.template",
+      "find": "    --check) run_py_system scripts/run_security_scanners.py --scan; exit $? ;;",
+      "replace": "    --check) exec run_py_system scripts/run_security_scanners.py --scan ;;",
+      "tests": [
+        "tests/test_session_gates.py::test_enable_security_check_runs_the_scanners"
+      ],
+      "why": "enable security --check ends with 'not found' and scans nothing"
+    },
+    {
+      "id": "manage-a-project-checks-after-setup",
+      "file": "templates/manage.sh.template",
+      "find": "    if [ ! -x \"$SUBPY\" ]; then\n      echo \"check: substrate venv missing",
+      "replace": "    if false; then\n      echo \"check: substrate venv missing",
+      "tests": [
+        "tests/test_session_gates.py::test_check_before_setup_says_so_in_one_line"
+      ],
+      "why": "a project's check before setup fails hook by hook with the one cause buried in each"
+    },
+    {
+      "id": "prove-forgets-bytecode-of-what-it-wrote",
+      "file": "scripts/prove_guards.py",
+      "find": "                pyc.unlink(missing_ok=True)\n",
+      "replace": "                pass\n",
+      "tests": [
+        "tests/test_session_gates.py::test_the_bytecode_of_a_written_file_goes_and_no_other",
+        "tests/test_session_gates.py::test_no_run_of_the_prover_starts_beside_bytecode_of_a_file_it_wrote"
+      ],
+      "why": "a removal is judged on the original's cached code, or on the last guard's removal"
+    },
+    {
+      "id": "prove-forgets-before-the-run",
+      "file": "scripts/prove_guards.py",
+      "find": "                    (copy / f).write_text(txt, encoding=\"utf-8\")\n                _forget_bytecode(copy, mutated)\n",
+      "replace": "                    (copy / f).write_text(txt, encoding=\"utf-8\")\n",
+      "tests": [
+        "tests/test_session_gates.py::test_no_run_of_the_prover_starts_beside_bytecode_of_a_file_it_wrote"
+      ],
+      "why": "a removal runs the original's cached code and is reported as survived"
+    },
+    {
+      "id": "prove-forgets-after-the-run",
+      "file": "scripts/prove_guards.py",
+      "find": "                    (copy / f).write_text(originals[f], encoding=\"utf-8\")\n                _forget_bytecode(copy, mutated)\n",
+      "replace": "                    (copy / f).write_text(originals[f], encoding=\"utf-8\")\n",
+      "tests": [
+        "tests/test_session_gates.py::test_no_run_of_the_prover_starts_beside_bytecode_of_a_file_it_wrote"
+      ],
+      "why": "the next guard runs the last one's removal and is credited with its failure"
+    },
+    {
+      "id": "prove-a-part-that-failed-fails-the-whole",
+      "file": "scripts/prove_guards.py",
+      "find": "    if any(codes):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_session_gates.py::test_parts_give_the_verdict_of_the_whole"
+      ],
+      "why": "a guard that survived in one part is reported as proven"
+    },
+    {
+      "id": "prove-parts-are-bounded",
+      "file": "scripts/prove_guards.py",
+      "find": "    return max(1, min(n, 32))\n",
+      "replace": "    return n\n",
+      "tests": [
+        "tests/test_session_gates.py::test_the_number_of_parts_is_bounded"
+      ],
+      "why": "a typed 0 proves nothing, and a large number fills the machine"
     }
   ]
 }

@@ -5,15 +5,15 @@ on:
   workflow_dispatch:
     inputs:
       pytest_timeout:
-        description: "Seconds the audit's pytest run may take (60-1800; empty = default 1200). A small value forces a TIMEOUT to test the alert path."
+        description: "Seconds the audit's pytest run may take (60-3000; empty = default 2400). A small value forces a TIMEOUT to test the alert path."
         required: false
         default: ""
 jobs:
   scheduled-audit:
     runs-on: ubuntu-latest
-    # Room for the longest pytest limit (1800 s) plus setup and the other checks,
+    # Room for the longest pytest limit (3000 s) plus setup and the other checks,
     # so the audit reports TIMEOUT itself instead of being cancelled first.
-    timeout-minutes: 45
+    timeout-minutes: 65
     # This job runs repository code (setup, tests, hooks), so its token can only
     # read, and checkout does not leave it on disk.
     permissions:

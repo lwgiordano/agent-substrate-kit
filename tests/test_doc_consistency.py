@@ -45,6 +45,12 @@ KNOWLEDGE_DOCS = {
 }
 
 KNOWLEDGE_ASSERTS = {
+    "scripts/write_install_json.py::def valid_project_files",
+    "scripts/substrate_upgrade.py::def _project_files",
+    'scripts/check_exfil_guard.py::SHELL_TOOLS = ("Bash", "Monitor", "PowerShell")',
+    "scripts/prove_guards.py::def _forget_bytecode",
+    "bootstrap.sh::_beside(){",
+    "scripts/vault.py::def _save_entry",
     "scripts/host_sandbox.py::def opted_out(root: Path) -> bool:",
     "scripts/host_sandbox.py::def auto_hold(root: Path, home: Path | None = None) -> str:",
     "scripts/command_policy.py::def _loop_reads_walk(cmd: str, start: int, end: int) -> bool:",
@@ -111,6 +117,7 @@ KNOWLEDGE_ASSERTS = {
     "scripts/check_lessons.py::evidence_exists",
     "scripts/confirm_lessons.py::run_evidence",
     "scripts/prove_guards.py::broken_removals",
+    "scripts/prove_guards.py::unexplained",
     "scripts/memory_log.py::record_units",
     "scripts/memory_log.py::release_pass",
     "bootstrap.sh::wappend",
@@ -567,8 +574,9 @@ def test_doc_consistency_skips_generated_venv(tmp_path) -> None:
 def test_full_suite_watchdog_has_measured_runtime_margin(monkeypatch) -> None:
     """The session watchdog must not kill a healthy full suite at its measured runtime.
 
-    The exact pre-commit path took 602.85 seconds on the slow supported host. Require
-    two complete measured runs of margin while keeping a finite fail-closed deadline.
+    The whole check, the suite included, took 1424 seconds on 2026-12-22. Require two
+    complete measured runs of margin while keeping a finite fail-closed deadline. The
+    number was 603 until then, and the bound it allowed ended a healthy run at 78%.
     """
     import importlib.util
 
@@ -588,12 +596,12 @@ def test_full_suite_watchdog_has_measured_runtime_margin(monkeypatch) -> None:
     monkeypatch.delenv("SUBSTRATE_SUITE_WATCHDOG_SECONDS", raising=False)
     module.pytest_configure(None)
 
-    assert scheduled["seconds"] >= 2 * 603
+    assert scheduled["seconds"] >= 2 * 1424
     assert scheduled["exit"] is True
 
     # v3.15.4: a host that runs the suite slower names its own bound, and the
     # bound stays finite whatever it is given.
-    for given, want in (("3000", 3000), ("5", 600), ("999999", 7200), ("soon", 1800), ("", 1800)):
+    for given, want in (("3000", 3000), ("5", 600), ("999999", 7200), ("soon", 3000), ("", 3000)):
         monkeypatch.setenv("SUBSTRATE_SUITE_WATCHDOG_SECONDS", given)
         module.pytest_configure(None)
         assert scheduled["seconds"] == want and scheduled["exit"] is True, given

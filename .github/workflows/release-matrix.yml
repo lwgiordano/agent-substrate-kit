@@ -88,6 +88,87 @@ jobs:
           ./manage.sh setup
           ./manage.sh check
 
+  existing-project:
+    # A project that was there first (v3.15.10): its own pyproject.toml with no ruff in
+    # it, its own settings, commit config, workflow and test. Every other leg starts from
+    # an empty folder, and there "a file at a path the kit uses" and "a file the kit
+    # wrote" are the same thing. Install, commit through the hooks, upgrade, commit again.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with: {python-version: "3.11"}
+      - name: Install, commit, upgrade, commit
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q -c scripts/substrate-requirements.txt uv
+          # What follows is a person's own computer, not a pull request's check: with this
+          # set, the commit hooks compare HISTORY with a base branch this project has not got.
+          unset GITHUB_ACTIONS
+          repo="$(mktemp -d)"; cd "$repo"; git init -q
+          git config user.name ci; git config user.email ci@example.invalid
+          mkdir -p src/app tests .claude .github/workflows
+          printf '[project]\nname = "app"\nversion = "0"\nrequires-python = ">=3.11"\n' > pyproject.toml
+          printf 'VALUE = 1\n' > src/app/__init__.py
+          printf 'def test_app():\n    assert True\n' > tests/test_app.py
+          printf '{"permissions": {"allow": ["Bash(make:*)"]}}\n' > .claude/settings.json
+          printf 'name: mine\non: push\njobs: {}\n' > .github/workflows/ci.yml
+          git add -A; git commit -qm "the project"
+          theirs="$(git rev-parse HEAD)"
+          bash "$GITHUB_WORKSPACE/bootstrap.sh" --profile standard --lang python --no-doctor
+          # The project kept its settings, so setup says which hooks they lack and where to
+          # copy them from; doing that is the one step the kit leaves to the project.
+          if ./manage.sh setup > setup.log 2>&1; then echo "setup passed without the hooks"; exit 1; fi
+          grep -q "add the hooks from .substrate/kit-version/.claude/settings.json" setup.log
+          rm setup.log
+          python3 - <<'PY'
+          import json, pathlib
+          mine, kit = pathlib.Path(".claude/settings.json"), pathlib.Path(".substrate/kit-version/.claude/settings.json")
+          s = json.loads(mine.read_text()); s["hooks"] = json.loads(kit.read_text())["hooks"]
+          mine.write_text(json.dumps(s, indent=2) + "\n")
+          PY
+          ./manage.sh setup
+          printf -- '---\npurpose: The app.\nlast_human_reviewed: %s\ncovers:\n  - src/app/__init__.py\n---\n\n# The app\n\nOne value.\n' \
+            "$(date -u +%F)" > docs/knowledge/01_app.md            # the other step the installer names
+          python3 scripts/update_manifest.py --fix
+          git add -A; git commit -qm "chore: add the kit"          # runs the kit's commit hooks
+          theirs="$(git rev-parse HEAD)"
+          kept(){ git diff --exit-code "$theirs" -- .claude/settings.json .github/workflows/ci.yml src tests/test_app.py; }
+          kept
+          printf 'def test_app():\n    assert 1\n' > tests/test_app.py
+          git commit -qam "test: a change of the project's own"
+          theirs="$(git rev-parse HEAD)"
+          bash "$GITHUB_WORKSPACE/manage.sh" upgrade --root "$repo" --from "$GITHUB_WORKSPACE" --allow-unverified --write
+          kept
+          test -f .substrate/kit-version/.claude/settings.json
+          git add -A; git diff --cached --quiet || git commit -qm "chore: upgrade the kit"
+      - name: An older install, upgraded by its own command
+        # The older engine runs this kit's installer and record writer, and knows nothing of
+        # whose a file is. v3.11.0 is the newest tagged release from before the record.
+        run: |
+          set -euo pipefail
+          git fetch -q --depth 1 origin refs/tags/v3.11.0:refs/tags/v3.11.0
+          old="$(mktemp -d)/kit"; git worktree add -q --detach "$old" v3.11.0
+          repo="$(mktemp -d)"; cd "$repo"; git init -q
+          git config user.name ci; git config user.email ci@example.invalid
+          mkdir -p .claude .github/workflows
+          printf '{"permissions": {"allow": ["Bash(make:*)"]}}\n' > .claude/settings.json
+          printf 'name: mine\non: push\njobs: {}\n' > .github/workflows/ci.yml
+          printf 'repos: []\n' > .pre-commit-config.yaml
+          git add -A; git commit -qm "the project"
+          theirs="$(git rev-parse HEAD)"
+          kept(){ git diff --exit-code "$theirs" -- .claude/settings.json .github/workflows/ci.yml .pre-commit-config.yaml; }
+          bash "$old/bootstrap.sh" --profile standard --lang python --no-doctor > /dev/null
+          git add -A; git commit -qm "the older kit" --no-verify
+          ./manage.sh upgrade --from "$GITHUB_WORKSPACE" --allow-unverified --write
+          kept
+          git add -A; git commit -qm "upgraded by the older kit's command" --no-verify
+          bash "$GITHUB_WORKSPACE/manage.sh" upgrade --root "$repo" --from "$GITHUB_WORKSPACE" --allow-unverified --write
+          kept
+          grep -q '"project_files"' .substrate/install.json
+
   # PR-green wake signal. CI SUCCESS generates no webhook, so an agent watching
   # this PR can only poll for the terminal state; this job converts "matrix went
   # green" into a PR comment — an event subscriptions DO deliver. The comment is
@@ -101,7 +182,7 @@ jobs:
     # this job from showing a spurious red check on external-contributor PRs; the
     # notifier is a convenience wake-signal, not a required gate. (v3.8.4)
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: [matrix, full-setup]
+    needs: [matrix, full-setup, existing-project]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Belt-and-suspenders: even if a fork slips past the `if`, a failed comment

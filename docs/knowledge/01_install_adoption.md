@@ -1,6 +1,7 @@
 ---
 purpose: Installation and adoption across new and existing repositories.
 asserts:
+  - bootstrap.sh::_beside(){
   - bootstrap.sh::_safe_mkdir_p
   - bootstrap.sh::wappend
   - scripts/host_sandbox.py::def opted_out(root: Path) -> bool:
@@ -12,7 +13,7 @@ asserts:
   - scripts/host_sandbox.py::settings.local.json
   - scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:
   - scripts/substrate_doctor.py::def _env_exposure():
-last_human_reviewed: 2026-12-21
+last_human_reviewed: 2026-12-22
 covers:
   - bootstrap.sh
   - manage.sh
@@ -48,14 +49,12 @@ symlinks or hard links, preserve the intended normal-dotfile modes, and verify
 that the provenance finalizer produced a non-empty owned-file baseline that
 vouches for the rendered `manage.sh`.
 
-The shell installer still has a narrow check-to-write interval because it cannot
-impose a mandatory OS lock on every process with repository access. It checks at
-startup and again at each write. A non-cooperating writer may make installation
-abort, but `--force` does not authorize an external write.
+The shell installer still has a narrow check-to-write interval: it cannot lock out
+every process with repository access. It checks at startup and again at each
+write. `--force` does not authorize an external write.
 
-`--install-tools` runs the rendered `manage.sh setup` and fails the bootstrap if
-setup fails. Interpreter selection falls back from `python3` to `python` only
-where the installer explicitly supports that path.
+`--install-tools` runs `manage.sh setup`, refuses first when that file is not as the
+kit wrote it, and fails the bootstrap if setup fails.
 
 Bootstrap seeds `AGENT_BUS.md` from its template only when none exists, and
 adds `AGENT_BUS.md merge=union` to `.gitattributes` once, so two agents'
@@ -65,21 +64,30 @@ substrate-owned and replaced.
 
 Bootstrap copies every `tests/*.py` except the kit self-tests named by
 `_substrate_surfaces.py --consumer-strip-tests`. Those shipped files must pass the
-kit's own ruff rule set with no local config, because a consumer may lint `tests/`
-even though the kit's default `pyproject.toml` excludes it.
+kit's own ruff rule set with no local config, because a consumer may lint `tests/`.
 
 ## Existing repositories
 
-The substrate reserves `scripts/`. Project automation belongs in `tools/`,
-`bin/`, or `project-scripts/`. Bootstrap warns when an existing project already
-uses the reserved directory and refuses unsafe ownership conflicts unless the
-operator chooses the documented force path.
+The substrate's scripts are in `scripts/`; project automation belongs in `tools/` or
+`bin/`. Bootstrap warns about files there, and refuses when one, or a `manage.sh`, has
+the name of a file of the kit's, unless given `--force`. Upgrades leave others alone.
 
-Existing project configuration remains authoritative. Bootstrap does not
-replace a pre-existing `pyproject.toml`. The Python gate filters substrate-owned
-`scripts/` and `extras/` arguments before Ruff runs, while keeping consumer-owned
-tests in scope. If every explicit Ruff path is substrate-reserved, the adapter
-exits successfully instead of invoking a bare whole-repository scan.
+A file that was there before the kit stays the project's. The installer says
+`KEPT` and puts the kit's version under `.substrate/kit-version/` to take from;
+[upgrades](02_upgrade_integrity.md) leave it alone. Running the installer again
+finishes one that was stopped, and changes no option (a note names one that was
+given). With `--force` it renews the kit's files, names each changed one with the Git
+object that has its text, and keeps what an upgrade keeps, the options too. A folder
+inside another repository is refused (hooks never run there), as is a
+`docs/manifest.json` of the project's.
+
+The Python gate hands Ruff the project's files without the kit's
+(`_substrate_surfaces.project_paths`), fails when it cannot tell them apart, and
+exits 0 when none are left. A tool the project does not declare is borrowed at
+the kit's pin (`uv run --with`). The doctor warns when a commit would run none of
+the kit's checks: the project's own commit config lacks them, another hook stands
+in that place, or `core.hooksPath` points elsewhere. In that last case
+`pre-commit install` refuses, and setup says what to do and goes on.
 
 Substrate runtime memory, the work-receipt store (`.substrate/receipts/`) and the
 hooks' usage log (`.substrate/usage/`) are ignored in consumer Git state so hook
@@ -96,9 +104,8 @@ and for GitHub Actions, with every action bump grouped into one weekly pull
 request. The project entry excludes `scripts/`: the substrate's tool pins arrive
 with kit upgrades, and a pip entry at `/` would otherwise propose bumps to
 `scripts/substrate-requirements.txt`, which the strict trusted-base audit refuses
-and which, once merged, makes upgrade refuse the drifted file. Bootstrap writes
-that file only once, so `doctor` warns an install whose pip entry still scans
-`scripts/` and names the line to add.
+and which, once merged, makes upgrade refuse the drifted file. `doctor` warns an install whose pip entry still scans `scripts/` and names the
+line to add.
 
 ## Instruction text and the host sandbox
 
@@ -207,10 +214,10 @@ anchor obtainable), `warn` when an origin exists but does not publish it, and
 disagrees with the remote.
 
 
-A present-but-unusable `.substrate/config` is tampering, not an absent config.
-`is_file()` is false for a FIFO, a socket, and a dangling symlink, so treating
-such a file as missing would let every default through; the gate distinguishes
-absent from unreadable and fails closed on the latter, matching how the frozen
-`required_*` locks behave.
+A `.substrate/config` that is there and unusable (a FIFO, a socket, a dangling
+link) is not an absent one: the gate fails closed on it, as it does on the frozen
+`required_*` locks.
 
-`manage.sh enable profile <tier>` rewrites EVERY `SUBSTRATE_PROFILE` line in `.substrate/config`. Rewriting only the first would leave a later duplicate winning, so the command would print success over a config that still resolves to the old tier; the doctor's reported profile comes from the same canonical parser every other reader uses.
+`manage.sh enable profile <tier>` rewrites every `SUBSTRATE_PROFILE` line in
+`.substrate/config`: the last one wins, so a duplicate left behind would keep the
+old tier.

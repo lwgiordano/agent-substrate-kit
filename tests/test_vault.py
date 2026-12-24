@@ -1803,3 +1803,147 @@ def test_an_index_nested_past_the_json_reader_is_refused_in_words(project, capsy
     assert vault.value_of((root / DOTENV).read_text(), "K") == KEY
     index.write_text(good)
     assert _run(["list"], capsys)[0] == 0
+
+
+# --- v3.15.10: another run while the window is open ---------------------------------
+
+
+def _meanwhile(monkeypatch, name, argv):
+    """While `name`'s question is on the screen, another vault command runs whole."""
+    done = []
+    asks = getattr(vault, name)
+
+    def ask(kind, title, body):
+        if not done:
+            done.append(True)
+            assert vault.main(argv) == 0
+        return asks(kind, title, body)
+    monkeypatch.setattr(vault, name, ask)
+    return done
+
+
+def _index(root) -> dict:
+    return json.loads((root / vault.INDEX).read_text())["keys"]
+
+
+def test_a_key_saved_while_another_was_being_asked_for_keeps_its_record(
+        project, capsys, monkeypatch) -> None:
+    root, _home, answers, _asked = project
+    answers.extend([KEY2, KEY])         # the second command is answered first
+    done = _meanwhile(monkeypatch, "_ask_window", ["add", "KEY_B", "--service", "svcB"])
+    assert _run(["add", "KEY_A"], capsys)[0] == 0
+    assert done
+    keys = _index(root)
+    assert sorted(keys) == ["KEY_A", "KEY_B"]
+    assert keys["KEY_B"]["service"] == "svcB" and keys["KEY_B"]["length"] == len(KEY2)
+
+
+def test_a_shared_key_saved_while_another_was_being_asked_for_keeps_its_record(
+        project, capsys, monkeypatch) -> None:
+    _root, _home, answers, _asked = project
+    answers.extend([KEY2, KEY])
+    _meanwhile(monkeypatch, "_ask_window", ["add", "KEY_B", "--shared"])
+    assert _run(["add", "KEY_A", "--shared"], capsys)[0] == 0
+    shared = json.loads(vault.shared_index().read_text())["keys"]
+    assert sorted(shared) == ["KEY_A", "KEY_B"] and shared["KEY_B"]["linked"]
+
+
+@pytest.mark.parametrize("command", [["forget", "KEY_A"], ["use", "KEY_S"]])
+def test_a_key_saved_while_a_yes_was_awaited_keeps_its_record(
+        project, capsys, monkeypatch, command) -> None:
+    root, _home, answers, _asked = project
+    answers.extend([KEY, KEY, KEY2])
+    assert _run(["add", "KEY_A"], capsys)[0] == 0
+    assert _run(["add", "KEY_S", "--shared"], capsys)[0] == 0
+    _meanwhile(monkeypatch, "_confirm_window", ["add", "KEY_B"])
+    assert _run(command, capsys)[0] == 0
+    assert "KEY_B" in _index(root)
+
+
+@pytest.mark.parametrize("command,window", [(["replace", "KEY_A"], "_ask_window"),
+                                            (["forget", "KEY_A"], "_confirm_window")])
+def test_an_answer_about_a_record_that_changed_meanwhile_changes_nothing(
+        project, capsys, monkeypatch, command, window) -> None:
+    root, _home, answers, _asked = project
+    answers.append(KEY)
+    assert _run(["add", "KEY_A"], capsys)[0] == 0
+    before = (root / vault.DEFAULT_FILE).read_text()
+    answers.append(KEY2)
+    _meanwhile(monkeypatch, window, ["link", "KEY_A", "--service", "changed"])
+    code, out = _run(command, capsys)
+    assert code == 1 and "changed by another vault command while the window was open" in out
+    assert (root / vault.DEFAULT_FILE).read_text() == before
+    assert _index(root)["KEY_A"]["service"] == "changed"
+
+
+@pytest.mark.parametrize("meanwhile", [["replace", "K"], ["forget", "K", "--shared"]])
+def test_use_does_not_hand_out_a_value_replaced_while_the_window_was_open(
+        project, capsys, monkeypatch, tmp_path, meanwhile) -> None:
+    """`use` had read the old key before it asked, wrote that, and recorded the
+    project as up to date."""
+    root, _home, answers, _asked = project
+    answers.extend([KEY, KEY2])
+    assert _run(["add", "K", "--shared"], capsys)[0] == 0
+    other = _second_project(tmp_path, "other")
+    _serve(monkeypatch, other)
+    asks, done = vault._confirm_window, []
+
+    def ask(kind, title, body):
+        if not done:                    # the first project's command runs whole
+            done.append(True)
+            _serve(monkeypatch, root)
+            assert vault.main(meanwhile) == 0
+            _serve(monkeypatch, other)
+        return asks(kind, title, body)
+    monkeypatch.setattr(vault, "_confirm_window", ask)
+    code, out = _run(["use", "K"], capsys)
+    assert done and code == 1 and "while the window was open" in out, out
+    assert not (other / DOTENV).exists()
+    if meanwhile[0] == "replace":
+        assert _run(["use", "K"], capsys)[0] == 0
+        assert vault.value_of((other / DOTENV).read_text(), "K") == KEY2
+
+
+def test_a_command_that_waits_for_a_person_saves_one_record_and_not_the_index_it_read() -> None:
+    """The class, not the instance: `_save_index` writes back everything it was
+    given, so no function that waits may call it."""
+    import ast
+    import inspect
+    waits = []
+    for fn in ast.parse(inspect.getsource(vault)).body:
+        if isinstance(fn, ast.FunctionDef):
+            calls = {n.func.id for n in ast.walk(fn)
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+            if calls & {"ask_value", "ask_confirm"}:
+                waits.append(fn.name)
+                assert "_save_index" not in calls, fn.name
+    assert {"cmd_add", "cmd_use", "cmd_forget"} <= set(waits)
+
+
+def test_a_key_saved_without_its_record_is_not_reported_as_unchanged(
+        project, capsys, monkeypatch, tmp_path) -> None:
+    root, _home, answers, _asked = project
+    answers.append(KEY)
+    asks = vault._ask_window
+
+    def ask(kind, title, body):         # the index becomes a link while the person types
+        (tmp_path / "elsewhere.json").write_text('{"keys": {}}')
+        (root / vault.INDEX).symlink_to(tmp_path / "elsewhere.json")
+        return asks(kind, title, body)
+    monkeypatch.setattr(vault, "_ask_window", ask)
+    real = vault._load_index
+    monkeypatch.setattr(vault, "_load_index", lambda p: {"keys": {}} if p.is_symlink() else real(p))
+    code, out = _run(["add", "KEY_A", "--service", "svcA"], capsys)
+    assert code == vault.PARTIAL, out
+    assert "KEY_A is saved in" in out and "its record was not" in out
+    assert "nothing was changed" not in out
+    assert "KEY_A" in (root / vault.DEFAULT_FILE).read_text()
+    # What it says to run does make the record: `link` never wrote these fields.
+    assert "./manage.sh vault replace KEY_A --service svcA --terminal" in out, out
+    (root / vault.INDEX).unlink()
+    monkeypatch.setattr(vault, "_ask_window", asks)
+    answers.append(KEY)
+    assert _run(["replace", "KEY_A", "--service", "svcA"], capsys)[0] == 0
+    entry = _index(root)["KEY_A"]
+    assert (entry["length"], entry["service"]) == (len(KEY), "svcA")
+    assert entry["file"] == vault.DEFAULT_FILE

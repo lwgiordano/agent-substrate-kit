@@ -229,7 +229,8 @@ GOVERNED_OPTIONAL_DIRS = ["docs/superpowers"]
 # than by owning installer/ here — owning it would wrongly demand knowledge-doc coverage of a
 # separate package's modules. (v3.7.15)
 # Generated runtime/toolchain state that is NOT governance source.
-COVERAGE_SKIP_PARTS = {"__pycache__", "venv", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
+COVERAGE_SKIP_PARTS = {"__pycache__", "venv", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache",
+                       ".DS_Store"}        # the macOS Finder leaves one in a folder it has shown
 
 # --- tests/ classification ---------------------------------------------------
 # tests/ is required-OWNED as a dir, but a CONSUMER repo's tests/ is MIXED (the
@@ -247,6 +248,9 @@ KIT_TEST_FILES = {
     "tests/test_vault.py",
     "tests/test_vault_readers.py",
     "tests/test_brief_retrieval.py",
+    "tests/test_existing_projects.py",
+    "tests/test_guard_hosts.py",
+    "tests/test_session_gates.py",
 }
 # Heavy behavioral self-tests STRIPPED from a consumer install (bootstrap): on
 # byte-identical vendored code they re-prove what the kit's OWN CI already proves,
@@ -266,7 +270,27 @@ CONSUMER_STRIP_TESTS = {
     "test_vault_readers.py",
     # Asks the task brief questions about the kit's own chapters (v3.15.5).
     "test_brief_retrieval.py",
+    # Install into, upgrade and gate whole projects from the kit's own checkout (v3.15.10).
+    "test_existing_projects.py",
+    "test_guard_hosts.py",
+    "test_session_gates.py",
 }
+
+def project_paths(paths, project_files=()) -> list[str]:
+    """Those of `paths` that are the project's to lint and format: not the kit's
+    scripts, not what it keeps under .substrate/, and not a test file it ships.
+    A file the project had before the kit (`project_files` in the install
+    record) stays the project's whatever its name."""
+    theirs = set(project_files)
+    out = []
+    for path in paths:
+        rel = path[2:] if path.startswith("./") else path
+        kit = rel in ("scripts", "extras") or rel.startswith(("scripts/", "extras/", ".substrate/")) \
+            or rel in KIT_TEST_FILES
+        if rel in theirs or not kit:
+            out.append(path)
+    return out
+
 
 # --- agent-config-audit workflow trigger paths (CI must watch the same set) ---
 def audit_trigger_paths():
@@ -296,5 +320,20 @@ if __name__ == "__main__":
         # derives it from this single source of truth instead of duplicating it.
         for _n in sorted(CONSUMER_STRIP_TESTS):
             print(_n)
+    elif "--project-paths" in sys.argv:
+        # For run_python_gate.sh: the arguments that are the project's, each ended by a NUL.
+        _rest = sys.argv[sys.argv.index("--project-paths") + 1:]
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from _doc_common import safe_read_text
+        try:
+            _data = json.loads(safe_read_text(Path(".substrate/install.json"), Path.cwd(),
+                                              max_bytes=8 << 20) or "null")
+            _named = _data.get("project_files") if isinstance(_data, dict) else None
+        except (ValueError, RecursionError):
+            _named = None
+        _mine = [f for f in _named if isinstance(f, str)] if isinstance(_named, list) else []
+        for _p in project_paths(_rest, _mine):
+            sys.stdout.buffer.write(_p.encode("utf-8", "surrogateescape") + b"\0")
     else:
         print(json.dumps(audit_trigger_paths(), indent=2))

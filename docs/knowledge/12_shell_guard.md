@@ -13,7 +13,7 @@ asserts:
   - scripts/command_policy.py::def _walk_gives_secret_to_reader(cmd: str, cwd: str) -> bool | None:
   - scripts/command_policy.py::def _loop_reads_walk(cmd: str, start: int, end: int) -> bool:
   - scripts/command_policy.py::def _shell_built_variants(cmd: str) -> list:
-last_human_reviewed: 2026-12-19
+last_human_reviewed: 2026-12-22
 covers:
   - scripts/check_exfil_guard.py
   - scripts/command_policy.py
@@ -24,9 +24,8 @@ covers:
 [Back to the substrate map](00_substrate.md).
 
 The exfil guard (`check_exfil_guard.py`, deciding through `command_policy.py`)
-reads a shell command's words before it runs and looks at the files where it
-would run. It is a tripwire: what it refuses, what it cannot see, and the
-control that holds there.
+reads a shell command's words before it runs, in each tool that runs one, and
+looks at the files where it would run. It is a tripwire.
 
 ## Secret files
 
@@ -36,11 +35,13 @@ and so are a wildcard that matches one and a recursive search over a folder
 that holds one ([policy](04_policy_governance.md)). The example files
 (`.env.example`, `.sample`, `.template`, `.dist`, `.defaults`) are ordinary.
 
-A sweep on 2026-12-11 passed 19 of 40 spellings of reading `.env`
-([postmortem](../postmortems/2026-12-11-read-rule-needed-a-listed-verb.md)).
 Since v3.13.0 the guard reads the command as the words a shell would run and
 looks at the files, so `test -f .env` and a commit message that names the
 file run ([ADR 0004](../decisions/0004-shell-guard-names-and-listed-misses.md)).
+Code given to an interpreter on its command line that names such a file is
+refused in every spelling of the flag: `python3.12 -Bc`, `node --eval`, `bun -e`,
+`deno eval`, `perl -ne`, `php -r`
+([postmortem](../postmortems/2026-12-22-the-guard-knew-one-spelling-of-an-interpreter.md)).
 
 Other searches are judged by what each read of a dummy git-ignored dotenv
 file: `ack` by default (not with `-f`, `-g`, `-k` or a file type); `ugrep -r`
@@ -101,8 +102,9 @@ The first two apply only where a command starts (after a separator, `then`,
 plain word unquoted (`'env'`, `e''nv`, `\env`) and other quoted strings
 emptied: `print(env)` inside a quoted script is that program's text. A
 double-quoted string with a `$(` in it is kept, and one after `-c` or `eval`
-is a command line of its own (`su app -c "env"`). These rules read the whole
-command, past the 16,000 characters the other rules read.
+is a command line of its own (`su app -c "env"`). These rules, the names of secret files and the deletes above read a whole
+command. Past 16,000 characters the starter and standard profiles check nothing
+else; strict refuses such a command.
 
 ## Names the shell builds
 
@@ -130,13 +132,11 @@ alarm needs `SIGALRM` and the main thread, so native Windows runs without it.
 The kit does not set the hook's `onFailure: "block"` field: how older Claude
 Code versions read it was not tested.
 
-Each rule that can be is decided in one pass; in v3.13.0 16,000 characters
-of `python <<` took over 20 seconds
+Each rule that can be is decided in one pass
 ([postmortem](../postmortems/2026-12-11-a-slow-pattern-outlasts-the-hook.md)).
 Five older upload patterns still cost the square of the length; the length
 cap bounds the worst at about a second. The timing tests repeat the word each
-rule starts on, and every printable character, 16,000 times at each place a
-command can start.
+rule starts on, and every printable character, 16,000 times.
 
 ## What it cannot see
 
@@ -166,8 +166,8 @@ list):
 `env | ...` stays refused whatever the pipeline keeps, because `cut -d= -f1`
 still prints the later lines of a value that spans lines; `compgen -e` lists
 names alone. A search over a whole project that holds a dotenv file is refused
-whatever it looks for (`ack TODO`, `find . -type f -exec grep -l x {} +`), as
-`grep -r` is; `git grep` and plain `rg` are the advice. `jq '.env' config.json` is refused as a load
+whatever it looks for (`ack TODO`, `grep -r`); `git grep` and plain `rg` are the
+advice. `jq '.env' config.json` is refused as a load
 of the dotenv file. Also refused: `export` or `set` alone, `ls /proc/self/*`,
 and `ps help` (a word of letters with an `e` after `ps` reads as the flag). A
 line of a here-document is read as a command line, so a file body with a line
@@ -209,10 +209,8 @@ The settings template denies `Read(./.env)` and `Read(./.env.*)`, the same two
 names in any folder (`Read(./**/.env)`, `Read(./**/.env.*)`), and then carves
 the five example names back out with `Read(!.env.example)` and its siblings,
 the form Claude Code documents: a `!` rule takes what it matches out of the
-`path` and `./path` rules listed before it in the same file. How a Claude Code
-version from before that syntax reads such an entry is not documented and was
-not tested; if it reads it as a rule that matches nothing, the example files
-stay denied there, as before.
+`path` and `./path` rules listed before it in the same file. How an older Claude Code reads such an entry is not
+documented and was not tested.
 
 `host_sandbox.read_denied` is the kit's reading of the documented rule syntax.
 The doctor uses it, so a deny list that only mentions `.env` (a lone carve-out,

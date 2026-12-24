@@ -306,6 +306,19 @@ def test_a_claude_file_that_is_a_link_is_refused_where_it_leads(tmp_path, name) 
     assert r.returncode != 2 and "~/dotfiles2" in _local(root).read_text(encoding="utf-8")
 
 
+def test_switching_on_a_sandbox_someone_switched_off_is_said(tmp_path) -> None:
+    root = _repo(tmp_path)
+    said = "said `enabled: false`; this command switched it on"
+    r = _run(root, tmp_path, "--write")
+    assert r.returncode == 0 and said not in r.stdout, r.stdout + r.stderr
+    settings = json.loads(_local(root).read_text(encoding="utf-8"))
+    settings["sandbox"]["enabled"] = False
+    _local(root).write_text(json.dumps(settings), encoding="utf-8")
+    r = _run(root, tmp_path, "--write")
+    assert r.returncode == 0 and said in r.stdout, r.stdout + r.stderr
+    assert json.loads(_local(root).read_text(encoding="utf-8"))["sandbox"]["enabled"] is True
+
+
 def test_a_read_denied_entry_with_a_nul_is_skipped_and_said(tmp_path) -> None:
     root = _repo(tmp_path, policy={"deny_read": ["a\x00b", "~/.ssh"]})
     r = _run(root, tmp_path, "--write", "--allow-write", "~/cache")

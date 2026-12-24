@@ -23,8 +23,12 @@ preserve list. Managed-region merge of AGENTS.md/CLAUDE.md is deferred to Phase 
 from __future__ import annotations
 
 import argparse
+import ast
+import functools
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +36,7 @@ import tempfile
 import types
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -190,8 +195,15 @@ PRESERVE_FILES = [
     "AGENT_BUS.md",
     # v3.9.1: the project's own fixtures, loaded by the substrate-owned conftest.py.
     "tests/conftest_project.py",
+    # v3.15.10: a starting text the project fills in (whom to write to, how to
+    # contribute). They were outside the baseline, so a change to one was never
+    # drift, and every upgrade put the starting text back without a word.
+    *(_PROJECT_DOCS := ("SECURITY.md", "CONTRIBUTING.md", ".github/pull_request_template.md")),
 ]
 PRESERVE_DIRS = ["design-system", "docs/decisions", "docs/postmortems"]
+# Those of them that hold the answers to an install's options: the installer sets these itself.
+_ANSWERS = (".substrate/config", ".substrate/required_profile", ".substrate/required_sandbox",
+            ".substrate/required_remote_governance")
 
 # Never drift-check the provenance file itself — it is rewritten every upgrade and is
 # excluded from its own baseline (see write_install_json._BASELINE_EXCLUDE). v3.7.16 P1.
@@ -204,6 +216,7 @@ PRESERVE_DIRS = ["design-system", "docs/decisions", "docs/postmortems"]
 # refused every later upgrade as "locally-modified machinery". A change to them
 # is not something a render can lose. write_install_json no longer hashes them;
 # they are listed here as well because an older baseline still holds their hashes.
+_RESERVED = (".substrate/",)
 APPENDED_TO = (".gitignore", ".gitattributes")
 NEVER_OVERWRITTEN = (*APPENDED_TO, ".claude/settings.local.json")
 _DRIFT_EXCLUDE = {".substrate/install.json", *NEVER_OVERWRITTEN}
@@ -223,8 +236,457 @@ def _retired_knowledge_baseline_entry(rel: str, coverage: set[str] | None) -> bo
     )
 
 
+KIT_VERSION_DIR = ".substrate/kit-version"
+
+
+def _preserved(rel: str) -> bool:
+    """Whether an upgrade keeps this path as it is, whatever it holds."""
+    return rel in PRESERVE_FILES or any(rel.startswith(d + "/") for d in PRESERVE_DIRS)
+
+
+def _claimable(rel: str) -> bool:
+    """Whether a path may be the project's at all. The record is a file an agent
+    can write, and a path in it is a file an upgrade will not restore, so the
+    reserved ones cannot be claimed (write_install_json holds the same rule)."""
+    parts = rel.split("/")
+    return bool(rel) and not rel.startswith("/") and "\\" not in rel \
+        and not any(p in ("", ".", "..") for p in parts) \
+        and parts[0] not in ("scripts", ".substrate", ".git") and rel != "manage.sh"
+
+
+def _would_replace(kit: Path):
+    """A test for "the render would overwrite or delete this path"."""
+    exact = _kit_overwrite_set(kit)
+    dirs = tuple(d + "/" for d in _kit_replaced_dirs(kit))
+    return lambda rel: rel in exact or rel.startswith(dirs)
+
+
+def _tree(root: Path, commit: str) -> set[str]:
+    """The files (from `root`) in one commit. Empty when git cannot say."""
+    return {x for x in _git_out(root, "ls-tree", "-r", "-z", "--name-only", commit).split("\0") if x}
+
+
+# Files only the kit has. The oldest commit that added one is the one that brought it in:
+# `.substrate/` alone dated it too late when the kit was committed in parts.
+_KIT_MARKS = (".substrate/config", ".substrate/required_profile", "scripts/check_agent_harness.py",
+              ".claude/skills/self-audit/SKILL.md", ".claude/agents/harness-auditor.md",
+              "docs/blind-spot-checklists/regex.md")
+
+
+def _git_out(root: Path, *args: str) -> str:
+    """What git printed, or "" when it failed."""
+    r = _run(["git", *args], cwd=root)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def _before_the_kit(root: Path) -> tuple[str, bool]:
+    """(the commit just before the one that brought the kit in, whether git holds the
+    whole history). The commit is "" when there is none."""
+    commits = _git_out(root, "log", "--diff-filter=A", "--format=%H", "--", *_KIT_MARKS).split()
+    if not commits:                     # never committed: the last commit is from before it
+        return _git_out(root, "rev-parse", "--verify", "--quiet", "HEAD"), True
+    before = _git_out(root, "rev-parse", "--verify", "--quiet", commits[-1] + "^")
+    return before, bool(before) or _git_out(root, "rev-parse", "--is-shallow-repository") != "true"
+
+
+class _Theirs(NamedTuple):
+    """Whose the files are that both the project and the kit ship."""
+    mine: list[str]             # the project's own, never replaced
+    replaced: dict[str, str]    # were the project's and hold the kit's text; the commit with theirs
+    known: str                  # "recorded" | "git" | "by text" | "partial history"
+    changed: list[str]          # the kit's, changed here, whatever the record says of them
+
+
+def _blobs(repo: Path, ids) -> dict[str, bytes]:
+    """The text of many blobs, from one git process."""
+    ids = sorted({i for i in ids if i.strip("0")})
+    if not ids:
+        return {}
+    r = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, capture_output=True,
+                       input="".join(i + "\n" for i in ids).encode())
+    out, at = {}, 0
+    for i in ids:
+        head, nl, _ = r.stdout[at:at + 200].partition(b"\n")
+        parts = head.split()
+        if not nl or len(parts) != 3:       # "<id> missing": a clone without that text
+            at += len(head) + 1
+            continue
+        start = at + len(head) + 1
+        out[i] = r.stdout[start:start + int(parts[2])]
+        at = start + int(parts[2]) + 1
+    return out
+
+
+def _versions(repo: Path, paths, *revs: str) -> dict[str, list[tuple[str, str]]]:
+    """Each path's committed versions, oldest first, as (commit, blob). A deletion clears
+    what came before it: a file that was gone when the kit came was not the kit's to replace.
+    `-m` is for the versions a log of one file leaves out: those on a branch whose side of a
+    merge was not taken, and those a merge made. v3.14.0 shipped one that a merge had made."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    if not paths:
+        return out
+    r = _run(["git", "log", "--topo-order", "--reverse", "--format=%x01%H", "--raw", "-z", "--no-abbrev",
+              "--no-renames", "-m", "--relative", *(revs or ("HEAD",)), "--",
+              *(f":(literal){x}" for x in sorted(paths))], cwd=repo)
+    commit, words = "", iter(r.stdout.split("\0") if r.returncode == 0 else [])
+    for w in words:
+        w = w.strip("\n")
+        if w.startswith("\x01"):
+            commit = w[1:]
+        elif w.startswith(":"):
+            path, blob = next(words, ""), w.split()[3]
+            if blob.strip("0"):
+                out.setdefault(path, []).append((commit, blob))
+            else:
+                out.pop(path, None)
+    return out
+
+
+def _lines(text: bytes) -> set[bytes]:
+    return {ln.strip() for ln in text.splitlines()} - {b""}
+
+
+# What the installer fills in, and with what. `${{ x }}` is GitHub's.
+_FILLS = {b"RUN_PREFIX": rb"(?:uv run|poetry run)?", b"PY": rb"\.substrate/venv/bin/python",
+          b"PROJECT_SLUG": rb"[a-z0-9._-]+", b"WORKFLOW": rb"[a-z]+", b"UI_ENABLED": rb"(?:yes|no)",
+          b"RUNNER": rb"[a-z]+", b"PROFILE": rb"[a-z]+", b"LANG": rb"[a-z]+"}
+_BLANK = re.compile(rb"\{\{([A-Z_]+)\}\}")
+_BLOCK = re.compile(rb"\s*# (>>>|<<<) \S+$")      # around what only some profiles or languages get
+
+
+def _solid(text: bytes) -> list[bytes]:
+    """The lines that are not empty, without the space at their ends: what a checkout with
+    CRLF or a hook that trims a file changes is not a change."""
+    return [ln for ln in (x.rstrip() for x in text.splitlines()) if ln]
+
+
+def _is_render_of(source: bytes, text: bytes) -> bool:
+    """Whether `text` is what the installer makes of `source`: its lines, in their order and as
+    far in as they were. The same lines in another order are another program, and a guard with
+    `return 0` said once more, higher up, passed for the kit's (v3.15.10)."""
+    if source == text:
+        return True
+    want, has = _solid(source), _solid(text)
+    if not any(_BLANK.search(ln) or _BLOCK.match(ln) for ln in want):
+        return want == has
+    form = []
+    for ln in want:
+        block = _BLOCK.match(ln)
+        if block:
+            form.append(b"(?:" if block[1] == b">>>" else b")?")
+            continue
+        parts = _BLANK.split(ln)            # text, name, text, name, text
+        form.append(b"".join(_FILLS.get(x, rb"[^\n]*") if k % 2 else re.escape(x)
+                             for k, x in enumerate(parts)) + rb"[ \t]*\n")
+    try:
+        return re.fullmatch(b"".join(form), b"".join(ln + b"\n" for ln in has)) is not None
+    except re.error:                        # a block that is not closed
+        return False
+
+
+# The one doc the installer makes up: a date, and the names in scripts/.
+_MADE_UP = {"docs/knowledge/00_substrate.md": re.compile(
+    rb"---\npurpose: Universal Agent Substrate Kit v3 files installed in this repo\.\nlast_human_reviewed: [0-9-]+\n"
+    rb"covers:\n(?:  - scripts/[^\n]+\n)+---\n\n# Substrate\n\n"
+    rb"This document covers the installed AI/self-audit substrate scripts\.\n")}
+
+
+class _KitTexts:
+    """What the kit has ever written at a path.
+
+    With the kit's own Git history at hand (`exact`) a text is compared with every version of
+    its source. Without it (a release archive, a shallow clone) only the version at hand can be
+    asked, and a text counts as the kit's if one in three of its lines is from there."""
+
+    def __init__(self, kit: Path, commit, version=None) -> None:
+        """`commit` and `version` say what was installed. An install from an unpacked archive
+        knows no commit: then the version has to be one this history has had."""
+        self.kit, self.sources, self.past, self.revs = kit, _kit_sources(kit), {}, ()
+        if _git_out(kit, "rev-parse", "--show-toplevel") == str(kit.resolve()) \
+                and _git_out(kit, "rev-parse", "--is-shallow-repository") == "false":
+            if isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{7,40}", commit):
+                if _git_out(kit, "rev-parse", "--verify", "--quiet", commit + "^{commit}"):
+                    self.revs = ("HEAD", commit)
+            elif isinstance(version, str) and version.encode() in {
+                    was.strip() for was in self._all_of(kit / "VERSION")}:
+                self.revs = ("HEAD",)
+        self.exact = bool(self.revs)
+        self.installed = (commit, version)
+
+    def _all_of(self, *sources: Path) -> list[bytes]:
+        """Every text the first of `sources` ever had. The rest are read in the same go."""
+        new = {s.relative_to(self.kit).as_posix(): s for s in sources if s not in self.past}
+        if new:
+            seen = _versions(self.kit, new, *self.revs)
+            texts = _blobs(self.kit, [b for past in seen.values() for _, b in past])
+            self.past.update({s: [texts[b] for _, b in seen.get(rel, []) if b in texts] for rel, s in new.items()})
+        return self.past[sources[0]]
+
+    def share(self, rel: str, text: bytes) -> float:
+        """How much of a text is lines of the kit's version of today. Lines of 20 characters
+        or more, if it has any: `runs-on: ubuntu-latest` and the like are in every project's.
+        Measured on installs of v3.7.19, v3.7.24, v3.10.1, v3.11.0 and v3.15.9: what the kit
+        wrote then has half or more of them today."""
+        source = self.sources.get(rel)
+        now = source and _safe_read_bytes(source, self.kit, max_bytes=8 << 20)
+        lines = _lines(text)
+        lines = {ln for ln in lines if len(ln) >= 20} or lines
+        return len(lines & _lines(now)) / len(lines) if now and lines else 0.0
+
+    def holds(self, names, root: Path) -> set[str]:
+        """Those of `names` that hold what the kit writes there today, or what the version that is
+        installed wrote. An older version's text is a change: it may be from before a fix. So is
+        a file that only some profiles get whole: which it should be, this cannot tell."""
+        asked = {rel: self.sources[rel] for rel in names if self.sources.get(rel)}
+        then = self._installed(set(asked.values()))
+        out = {rel for rel, form in _MADE_UP.items() if rel in names
+               and form.fullmatch(_safe_read_bytes(root / rel, root, max_bytes=8 << 20) or b"")}
+        for rel, source in asked.items():
+            text = _safe_read_bytes(root / rel, root, max_bytes=8 << 20)
+            now = _safe_read_bytes(source, self.kit, max_bytes=8 << 20)
+            if text is not None and any(
+                    _is_render_of(was, text) and not any(map(_BLOCK.match, was.splitlines()))
+                    for was in (*([now] if now is not None else []), *then.get(source, []))):
+                out.add(rel)
+        return out
+
+    def _installed(self, sources: set[Path]) -> dict[Path, list[bytes]]:
+        """What the installed version has at each of `sources`. An install from an archive has
+        "none" for its commit, and its number: then it is each commit that set that number."""
+        if not self.exact or not sources:
+            return {}
+        commit, version = self.installed
+        if not re.fullmatch(r"[0-9a-f]{7,40}", str(commit)):
+            seen = _versions(self.kit, ["VERSION"], *self.revs).get("VERSION", [])
+            texts = _blobs(self.kit, [b for _, b in seen])
+            commits = [c for c, b in seen if texts.get(b, b"").strip() == str(version).encode()]
+        else:
+            commits = [commit]
+        blobs: dict[Path, set[str]] = {}
+        for c in commits:
+            for entry in _git_out(self.kit, "ls-tree", "-r", "-z", c).split("\0"):
+                head, _, path = entry.partition("\t")
+                if path and self.kit / path in sources:
+                    blobs.setdefault(self.kit / path, set()).add(head.split()[2])
+        texts = _blobs(self.kit, {b for ids in blobs.values() for b in ids})
+        return {src: [texts[b] for b in ids if b in texts] for src, ids in blobs.items()}
+
+    def wrote(self, rel: str, text: bytes) -> bool:
+        """Whether a text is one the kit wrote at that path."""
+        if rel not in self.sources:         # in a folder the kit replaces, and never a file of the kit's
+            return False
+        source = self.sources[rel]
+        if source is None:                  # the installer makes it up as it goes: nothing to compare
+            return True
+        now = _safe_read_bytes(source, self.kit, max_bytes=8 << 20)
+        if now is not None and _is_render_of(now, text):
+            return True
+        if not self.exact:
+            return 3 * self.share(rel, text) >= 1
+        return any(_is_render_of(was, text) for was in self._all_of(source))
+
+
+def _unfinished(root: Path) -> set[str]:
+    """What an install or an upgrade that was stopped had written and nobody changed since.
+    bootstrap.sh names each file in `.substrate/.installing` before it writes it, with the Git
+    hash of the text, or `-` for one it makes up as it goes: that one is told by its date."""
+    mark = root / ".substrate" / ".installing"
+    text = _safe_read_text(mark, root, max_bytes=1 << 20)
+    if not text:
+        return set()
+    out, lines = set(), [ln for ln in text.split("\n")[1:] if ln]
+    for ln in lines:
+        of, _, rel = ln.partition(" ")
+        data = _safe_read_bytes(root / rel, root, max_bytes=8 << 20) if rel and of != "~" else None
+        if data is None:
+            continue
+        if of == "-":
+            same = ln == lines[-1] or (root / rel).stat().st_mtime_ns <= mark.stat().st_mtime_ns
+        else:
+            how = hashlib.sha256 if len(of) == 64 else lambda b: hashlib.sha1(b, usedforsecurity=False)
+            same = how(b"blob %d\0" % len(data) + data).hexdigest() == of
+        if same:
+            out.add(rel)
+    return out
+
+
+def _project_files(root: Path, baseline: dict | None, kit: Path, asked=()) -> _Theirs:
+    """Whose each file is that is here and that a render of `kit` would replace.
+
+    A record of v3.15.10 or later names the project's files and what the kit wrote. Then only
+    the files it names nowhere are a question (a path the kit ships from this version on), and
+    those in `asked` (`--keep`). For an older one, or one that says it is not settled, all are.
+    It hashed the kit's whole folders, whoever the files were by, so the hash says only that a
+    file is as it was at the last install or upgrade. The answer is in the file's history:
+      Its first version is not one the kit wrote: it was the project's. It still is while no
+      later version is the kit's, or when it holds one of the project's again. Holding the
+      kit's text it was `replaced`; anything else is a changed file of the kit's.
+      Its first version is the kit's: it is the kit's, and what is not the kit's text is a
+      change, also when running the installer again had put that change on record.
+      It has no history: its text decides.
+    "It was the project's" is certain for a file that was there before the kit. A first version
+    from after it may be a changed file of the kit's: nobody committed the kit's own. So then the
+    text has to be one with little of the kit's in it, and the record may not say otherwise."""
+    replaces, kits = _would_replace(kit), _KitTexts(
+        kit, (baseline or {}).get("kit_commit"), (baseline or {}).get("kit_version"))
+    preserved = set(PRESERVE_FILES) - set(_PROJECT_DOCS)    # an upgrade did replace the three documents
+    owned = (baseline or {}).get("owned_file_sha256")
+    owned = owned if isinstance(owned, dict) else {}
+    recorded = (baseline or {}).get("project_files")
+    settled = isinstance(recorded, list) and not (baseline or {}).get("project_files_unsettled")
+    beside = (baseline or {}).get("kit_version_sha256")
+    beside = beside if isinstance(beside, dict) else {}
+    mine: set[str] = set()
+    for rel in {r for r in recorded or [] if isinstance(r, str)} if isinstance(recorded, list) else ():
+        if not _claimable(rel) or not (root / rel).is_file() or (root / rel).is_symlink():
+            continue
+        if isinstance(beside.get(rel), str) and beside[rel] == _sha256(root / rel, root):
+            owned[rel] = beside[rel]        # its owner took the kit's version: the kit's now
+        else:
+            mine.add(rel)
+    here = set()
+    for rel in _kit_overwrite_set(kit) | {p.relative_to(root).as_posix() for d in _kit_replaced_dirs(kit)
+                                         if (root / d).is_dir() and not (root / d).is_symlink()
+                                         for p in (root / d).rglob("*")
+                                         if not _SYMLINK_SCAN_SKIP & set(p.relative_to(root).parts)}:
+        if _claimable(rel) and replaces(rel) and not any(rel.startswith(d + "/") for d in PRESERVE_DIRS) \
+                and (root / rel).is_file() and not (root / rel).is_symlink():
+            here.add(rel)
+    here -= mine
+    # v3.15.10 took over what an older record said of scripts/, the project's own among them.
+    trusted = settled and (baseline or {}).get("kit_version") != "3.15.10"
+    if settled:
+        here = {rel for rel in here if rel not in owned or rel in asked}
+        if not here and trusted:
+            return _Theirs(sorted(mine), {}, "recorded", [])
+    before, whole = _before_the_kit(root)
+    known = "recorded" if settled else "partial history" if not (before or whole) else "git" if kits.exact else "by text"
+    early = _tree(root, before) if before else set()
+    old = set(_git_out(root, "rev-list", before).split()) if before else set()
+    history = _versions(root, here)
+    replaced, changed = {}, []
+    for rel in sorted(here):
+        now = _safe_read_bytes(root / rel, root, max_bytes=8 << 20)
+        if now is None:
+            continue
+        past = history.get(rel, [])
+        texts = _blobs(root, [b for _, b in past])
+        if any(b not in texts for _, b in past):
+            known = "partial history"       # a clone without that file's text cannot say
+            continue
+        def kits_text(blob: str, rel=rel, texts=texts) -> bool:
+            return kits.wrote(rel, texts[blob])
+        # The project's versions: those from before the kit, then each until one is the kit's.
+        n = sure = max((i + 1 for i, (c, b) in enumerate(past) if c in old
+                        and not (kits.exact and kits.sources.get(rel) and kits_text(b))), default=0) \
+            if rel in early else 0
+        while n < len(past) and not kits_text(past[n][1]):
+            n += 1
+        if rel in _PROJECT_DOCS:            # a starting text: any text but the kit's is the project's
+            n = sure = max((i + 1 for i, (_, b) in enumerate(past) if not kits_text(b)), default=0)
+        same = owned.get(rel) == hashlib.sha256(now).hexdigest()
+        little = 2 * kits.share(rel, now) < 1       # of the kit's is in it
+        if n and rel in preserved:          # no upgrade ever replaced one
+            mine.add(rel)
+        elif n:
+            own = {x for _, b in past[:n] for x in (texts[b], texts[b].replace(b"\n", b"\r\n"))}
+            as_recorded = same or rel not in owned or owned[rel] in {hashlib.sha256(x).hexdigest() for x in own}
+            if now in own and (sure or (as_recorded and little)):
+                mine.add(rel)
+            elif kits.wrote(rel, now) and (same or rel not in owned):
+                replaced[rel] = past[n - 1][0][:12]
+            elif n == len(past) and ((as_recorded or little) if sure else (as_recorded and little)):
+                mine.add(rel)
+            else:
+                changed.append(rel)
+        elif past:
+            if (same or rel not in owned) and not kits.wrote(rel, now):
+                changed.append(rel)
+        elif (same or rel not in owned) and not kits.wrote(rel, now):
+            # Never committed. It was here at the last install, or nothing knows it: then it is asked about.
+            (mine.add if same and little else changed.append)(rel)
+    if kits.exact and not trusted:
+        # A reserved path is never the project's. All the same it may hold a text of the project's,
+        # with a hash on record: an install skipped what was there and then hashed it.
+        ours = [rel for rel, src in kits.sources.items() if src and rel.startswith(("scripts/", "manage.sh"))
+                and rel in owned and owned[rel] == _sha256(root / rel, root)]
+        if ours:
+            kits._all_of(*{kits.sources[rel] for rel in ours})
+        changed += [rel for rel in ours
+                    if not kits.wrote(rel, _safe_read_bytes(root / rel, root, max_bytes=8 << 20) or b"")]
+    # A file no render writes over cannot be lost to one, whoever changed it (AGENTS.md).
+    return _Theirs(sorted(mine), replaced, known, [rel for rel in changed if not _preserved(rel)])
+
+
+def _their_manifest(root: Path) -> str:
+    """The commit that has the project's own docs/manifest.json, if an install from before
+    v3.15.10 put the kit's index in its place."""
+    before, _ = _before_the_kit(root)
+    text = _git_bytes(root, before, "docs/manifest.json") if before else None
+    if not text:
+        return ""
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        data = None
+    return "" if isinstance(data, dict) and {"decisions", "knowledge_docs"} <= set(data) else before[:12]
+
+
+def _shown(rel: str) -> str:
+    """A path as it can be printed: a file name need not be UTF-8, and may hold a newline,
+    which would start a line of its own in the plan."""
+    text = rel.encode("utf-8", "backslashreplace").decode("utf-8")
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in text)
+
+
+def _unsure(root: Path, kit: Path, baseline: dict | None, theirs: "_Theirs") -> set[str]:
+    """The files a render replaces with another text, where a kit without its history cannot tell
+    for certain whose the text is that they hold. Told by its text a short file of the project's
+    can pass for the kit's. In scripts/ it is one with little of the kit's in it."""
+    if theirs.known != "by text" or (baseline or {}).get("schema") == 2:
+        return set()
+    out, kits = set(), _KitTexts(kit, None)
+    for rel, source in _kit_sources(kit).items():
+        now = _safe_read_bytes(root / rel, root, max_bytes=8 << 20) if (root / rel).is_file() else None
+        new = source and _safe_read_bytes(source, kit, max_bytes=8 << 20)
+        if now is None or new is None or _preserved(rel) or rel.startswith(".substrate/") or _is_render_of(new, now):
+            continue
+        if _claimable(rel) or 3 * kits.share(rel, now) < 1:
+            out.add(rel)
+    return out - set(theirs.mine) - set(theirs.changed)
+
+
+def _not_in_git(root: Path, names: list[str]) -> list[str]:
+    """Those of `names` whose text is not the committed one."""
+    if not names:
+        return []
+    r = _run(["git", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored", "--",
+              *(f":(literal){n}" for n in names)], cwd=root)
+    if r.returncode != 0:
+        return names
+    said = {rec[3:] for rec in r.stdout.split("\0") if len(rec) > 3}
+    return [n for n in names if n in said]
+
+
+def _git_bytes(root: Path, commit: str, rel: str) -> bytes | None:
+    r = subprocess.run(["git", "show", f"{commit}:./{rel}"], cwd=root, capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def _bring_back(root: Path, rel: str, commit: str) -> bool:
+    """Put back the project's own version of a file a render replaced."""
+    data = _git_bytes(root, commit, rel)
+    if data is None:
+        return False
+    _safe_atomic_write(root / rel, data, root=root)
+    print(f"  brought back {rel} from commit {commit} (what it held until now is in your last commit)")
+    return True
+
+
 def _run(cmd, cwd=None, env=None):
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
+    # surrogateescape: a file name git prints need not be UTF-8, and one that was not
+    # ended the upgrade in a traceback.
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, errors="surrogateescape", env=env)
 
 
 def _load_install_json(root: Path) -> dict | None:
@@ -388,25 +850,80 @@ def _resolve_kit(src: Path, root: Path, allow_unverified: bool, tmp: Path) -> tu
     raise SystemExit("upgrade: extracted archive has no bootstrap.sh")
 
 
+def _own_scripts(root: Path, kit: Path) -> list[str]:
+    """The files in scripts/ that no render writes: the project's."""
+    base, replaces = root / "scripts", _would_replace(kit)
+    if not base.is_dir() or base.is_symlink():
+        return []
+    names = sorted(p.relative_to(root).as_posix() for p in base.rglob("*") if p.is_file()
+                   and not _SYMLINK_SCAN_SKIP & set(p.relative_to(root).parts))
+    return [rel for rel in names if not replaces(rel)]
+
+
+@functools.lru_cache(maxsize=4)
+def _imported(kit: Path) -> frozenset[str]:
+    """The names a script of the kit can mean by an import."""
+    out = set(sys.stdlib_module_names)
+    for rel, source in _kit_sources(kit).items():
+        if not source or not rel.startswith("scripts/") or not rel.endswith(".py"):
+            continue
+        out.add(source.stem)        # run_smoke_verification.py imports by a name in a string
+        try:
+            tree = ast.parse(_safe_read_bytes(source, kit, max_bytes=8 << 20) or b"")
+        except (SyntaxError, ValueError, RecursionError):
+            raise SystemExit(f"upgrade: this Python cannot read the kit's {rel}, so nothing was changed") from None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                out |= {one.name.split(".")[0] for one in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                out.add(node.module.split(".")[0])
+    return frozenset(out)
+
+
+def _in_the_way(root: Path, kit: Path) -> list[str]:
+    """Those of them a script of the kit would import in place of what it means: scripts/ comes
+    first on its path. That is a module, compiled or not, or a package with the name of one of
+    Python's, of one of the kit's, or of one a script of the kit imports (`yaml`)."""
+    base, replaces, out = root / "scripts", _would_replace(kit), []
+    if not base.is_dir() or base.is_symlink():
+        return []
+    for p in sorted(base.iterdir()):
+        for f in ([p / f"__init__{end}" for end in _IMPORTABLE] if p.is_dir() else [p]):
+            rel = f.relative_to(root).as_posix()
+            if f.suffix in _IMPORTABLE and not replaces(rel) and p.name.split(".")[0] in _imported(kit) and f.is_file():
+                out.append(rel)
+    return out
+
+
 def _drifted(root: Path, baseline: dict | None, kit: Path,
-             coverage: set[str]) -> list[str]:
+             coverage: set[str], project_files=(), changed=()) -> list[str]:
     """Machinery files whose local hash differs from the baseline (user edited a substrate
     file). Preserve-set files are excluded — they are expected to differ. When `kit` is given,
     completeness is also cross-checked against the NEW kit's exact overwrite set (v3.8.19)."""
     if not baseline:
-        return []
+        return sorted(set(changed))     # nothing to compare with, and what Git says still counts
     owned = baseline.get("owned_file_sha256", {})
     if not isinstance(owned, dict):
         return []   # malformed agent-writable provenance -> no drift claims (v3.8.11 P2:
                     # the old `.items()` crashed on a list/scalar owned_file_sha256)
-    preserve = set(PRESERVE_FILES)
-    out = []
+    # The project's own files are left alone, so a change to one is not drift.
+    preserve = set(PRESERVE_FILES) | set(project_files)
+    # What a stopped render had written is the kit's text, and is written again.
+    stopped = _unfinished(root)
+    # The baseline is taken over whole folders (tests/, .github/workflows/, .claude/), and
+    # the project keeps files of its own in them. Only one the render would replace can be
+    # lost to it: a changed test of the project's own refused every later upgrade as
+    # "locally-modified machinery" (v3.15.10).
+    replaces = _would_replace(kit)
+    out, unvouched = [rel for rel in changed if rel not in preserve], []
     for rel, want in owned.items():
-        if not isinstance(rel, str) or not isinstance(want, str):
+        if not isinstance(rel, str) or not isinstance(want, str) or rel in stopped:
             continue
         if _retired_knowledge_baseline_entry(rel, coverage):
             continue
         if rel in preserve or rel in _DRIFT_EXCLUDE or any(rel.startswith(d + "/") for d in PRESERVE_DIRS):
+            continue
+        if not replaces(rel) and not rel.startswith(_RESERVED) and rel not in _COMPLETENESS_SCAN_FILES:
             continue
         p = root / rel
         # is_file()/_sha256 follow symlinks — but a symlinked owned dest is a hard tamper
@@ -414,12 +931,14 @@ def _drifted(root: Path, baseline: dict | None, kit: Path,
         # files' content.
         if p.is_file() and not p.is_symlink() and _sha256(p, root) != want:
             out.append(rel)
+    # A script the project had in scripts/ at the install, where this kit brings one of that name.
+    theirs = baseline.get("project_scripts")
+    out += [rel for rel in theirs if isinstance(rel, str) and replaces(rel) and (root / rel).is_file()
+            and rel.startswith("scripts/")] if isinstance(theirs, list) else []
     # Completeness cross-check (v3.8.15 / P2): the owned map is agent-writable, so an attacker
     # can EDIT an owned file AND DELETE its entry so the hash loop above never sees it. Scan the
     # security-critical managed dir(s): any regular file present that the render would overwrite
-    # but that has NO baseline hash is UNVERIFIABLE -> flag as drift (needs --force). (Project
-    # files legitimately never live under scripts/ — it is substrate-reserved by the hard rules —
-    # so this does not false-flag a well-behaved repo.)
+    # but that has NO baseline hash is UNVERIFIABLE -> flag as drift (needs --force).
     # Only a well-formed path/hash pair vouches for content. A null/list hash is
     # skipped by the comparison loop above and must stay absent here too; counting
     # its key as vouched lets forged provenance suppress the completeness check.
@@ -437,10 +956,12 @@ def _drifted(root: Path, baseline: dict | None, kit: Path,
             if not p.is_file() or p.is_symlink() or p.suffix not in _COMPLETENESS_SCAN_EXTS:
                 continue
             rel = p.relative_to(root).as_posix()
-            if rel in preserve or rel in _DRIFT_EXCLUDE or any(rel.startswith(pd + "/") for pd in PRESERVE_DIRS):
-                continue
-            if rel not in ownkeys:
-                out.append(rel)   # present under a managed dir but unvouched by the baseline
+            if replaces(rel) and rel not in ownkeys and rel not in stopped:
+                unvouched.append(rel)   # present under a managed dir but unvouched by the baseline
+    # The other files there are the project's, and no render writes or deletes them. Until
+    # v3.15.11 each .py and .sh among them stopped every upgrade, those `./manage.sh
+    # new-validator` makes too, and so did a change to one that was there at the install.
+    out += _in_the_way(root, kit)
     # v3.8.17 (P2, finding upgrade:252): the dir scan above missed RESERVED top-level managed
     # FILES (e.g. `manage.sh`) — an attacker could edit manage.sh AND delete its owned-map entry
     # and the completeness cross-check would never see it (it lives under no scanned dir). Extend
@@ -448,14 +969,14 @@ def _drifted(root: Path, baseline: dict | None, kit: Path,
     # whole write_install_json owned set (tests/, .claude/, .github/workflows/, docs/knowledge/):
     # projects legitimately add their own files there, so an unvouched file is expected, not
     # tamper — scanning them would FALSE-FLAG a well-behaved repo (cut functionality). Only
-    # substrate-RESERVED surfaces (scripts/ by the hard rules, plus the fixed entrypoints below)
+    # substrate-RESERVED surfaces (the kit's names in scripts/, plus the fixed entrypoints below)
     # are safe to treat "present-but-unvouched" as drift.
     for rel in _COMPLETENESS_SCAN_FILES:
         if rel in preserve or rel in _DRIFT_EXCLUDE:
             continue
         p = root / rel
-        if p.is_file() and not p.is_symlink() and rel not in ownkeys:
-            out.append(rel)   # a reserved managed entrypoint present but unvouched by the baseline
+        if p.is_file() and not p.is_symlink() and rel not in ownkeys and rel not in stopped:
+            unvouched.append(rel)   # a reserved managed entrypoint present but unvouched by the baseline
     # v3.8.19 (P2, finding upgrade:258): cross-check the NEW KIT's EXACT overwrite set. The
     # scans above cover the reserved surfaces (scripts/, manage.sh), but bootstrap --force
     # also overwrites .pre-commit-config.yaml, pytest.ini, .github/workflows/*, agent configs,
@@ -472,8 +993,9 @@ def _drifted(root: Path, baseline: dict | None, kit: Path,
         if rel in preserve or rel in _DRIFT_EXCLUDE or any(rel.startswith(pd + "/") for pd in PRESERVE_DIRS):
             continue
         p = root / rel
-        if p.is_file() and not p.is_symlink() and rel in coverage and rel not in ownkeys:
-            out.append(rel)   # render target the baseline should vouch for, but doesn't
+        if p.is_file() and not p.is_symlink() and rel not in ownkeys and rel not in stopped \
+                and rel in coverage and not any(d.is_symlink() for d in list(p.parents)[:rel.count("/")]):
+            unvouched.append(rel)   # render target the baseline should vouch for, but doesn't
     # v3.8.20/v3.8.21 (P2, findings upgrade:350 + upgrade:296): the leaf set above misses
     # DELETION effects. bootstrap replaces skill dirs WHOLESALE (`rm -rf` + `cp -R`), so
     # ANYTHING under one of those dirs that is not vouched by the baseline is silently
@@ -506,8 +1028,15 @@ def _drifted(root: Path, baseline: dict | None, kit: Path,
             rel = relp.as_posix()
             if rel in preserve or rel in _DRIFT_EXCLUDE or any(rel.startswith(pd + "/") for pd in PRESERVE_DIRS):
                 continue
-            if rel not in ownkeys:
-                out.append(rel)   # present under a wholesale-replaced dir, unvouched -> would be DELETED
+            if rel not in ownkeys and rel not in stopped:
+                unvouched.append(rel)   # present under a wholesale-replaced dir, unvouched -> would be DELETED
+    # The record can be short without anyone's edit: `enable remote` of an older kit put its workflow
+    # on no list, and an older install in a folder called venv recorded 18 files (v3.15.10). A file
+    # with the kit's own text is not a change, so what counts is the text and not the missing entry.
+    if unvouched:
+        kits = _KitTexts(kit, baseline.get("kit_commit"), baseline.get("kit_version"))
+        links = {rel for rel in unvouched if (root / rel).is_symlink()}
+        out += set(unvouched) - kits.holds(set(unvouched) - links, root)
     return sorted(set(out))
 
 
@@ -578,7 +1107,7 @@ def _baseline_coverage(root: Path, kit: Path) -> set[str] | None:
             if not base.is_dir():
                 continue
             for path in base.rglob("*"):
-                if path.is_file() and not any(part in skip for part in path.parts):
+                if path.is_file() and not any(part in skip for part in path.relative_to(root).parts):
                     prel = path.relative_to(root).as_posix()
                     if trees and under(prel, trees):
                         continue
@@ -596,6 +1125,7 @@ def _baseline_coverage(root: Path, kit: Path) -> set[str] | None:
                 sys.modules[name] = previous
 
 
+_IMPORTABLE = (".py", ".pyc", ".so", ".pyd")
 _COMPLETENESS_SCAN_DIRS = ("scripts",)
 _COMPLETENESS_SCAN_EXTS = (".py", ".sh")
 # Reserved top-level managed files a project never authors (unlike tests/ or .claude/), so a
@@ -604,7 +1134,7 @@ _COMPLETENESS_SCAN_EXTS = (".py", ".sh")
 _COMPLETENESS_SCAN_FILES = ("manage.sh",)
 
 
-def _kit_overwrite_set(kit: Path) -> set[str]:
+def _kit_sources(kit: Path) -> dict[str, Path | None]:
     """Repo-relative destinations the NEW kit's `bootstrap.sh --force` MAY overwrite, derived
     from the kit's own contents (v3.8.19 / upgrade:258). This is the correct completeness
     surface: the v3.8.17 scripts/+manage.sh heuristic missed real overwrite targets
@@ -615,31 +1145,32 @@ def _kit_overwrite_set(kit: Path) -> set[str]:
     extras, pyproject.toml, trusted-base always included) — over-inclusion only widens drift
     protection, and preserve-set filtering in _drifted removes the operator-owned surfaces.
     Mirrors bootstrap.sh's dest mapping; test_upgrade_overwrite_set_parity_with_bootstrap runs
-    the REAL bootstrap --force and fails if this map ever drifts from it."""
-    out: set[str] = set()
+    the REAL bootstrap --force and fails if this map ever drifts from it.
+
+    Each with the kit file it is rendered from; None for what the installer writes itself."""
+    out: dict[str, Path | None] = {}
 
     def _names(sub: str, pattern: str = "*"):
         base = kit / sub
         if base.is_dir():
             for p in sorted(base.glob(pattern)):
                 if p.is_file():
-                    yield p.name
+                    yield p
 
-    for n in _names("scripts"):
-        out.add(f"scripts/{n}")
-    for n in _names("extras", "*.py"):
-        out.add(f"scripts/{n}")
-        out.add(f".substrate/extras/{n}")
-    for n in _names("tests", "*.py"):
-        out.add(f"tests/{n}")
-    for n in _names("agents/claude"):
-        out.add(f".claude/agents/{n}")
-    for n in _names("agents/codex"):
-        out.add(f".codex/agents/{n}")
-    for n in _names("templates/blind-spot-checklists", "*.md"):
-        out.add(f"docs/blind-spot-checklists/{n}")
-    for n in _names("templates/github", "*.instructions.md"):
-        out.add(f".github/instructions/{n}")
+    for src in _names("scripts"):
+        out[f"scripts/{src.name}"] = src
+    for src in _names("extras", "*.py"):
+        out[f"scripts/{src.name}"] = out[f".substrate/extras/{src.name}"] = src
+    for src in _names("tests", "*.py"):
+        out[f"tests/{src.name}"] = src
+    for src in _names("agents/claude"):
+        out[f".claude/agents/{src.name}"] = src
+    for src in _names("agents/codex"):
+        out[f".codex/agents/{src.name}"] = src
+    for src in _names("templates/blind-spot-checklists", "*.md"):
+        out[f"docs/blind-spot-checklists/{src.name}"] = src
+    for src in _names("templates/github", "*.instructions.md"):
+        out[f".github/instructions/{src.name}"] = src
     skills = kit / "skills"
     if skills.is_dir():
         for sd in sorted(skills.iterdir()):
@@ -648,15 +1179,14 @@ def _kit_overwrite_set(kit: Path) -> set[str]:
             for p in sorted(sd.rglob("*")):
                 if p.is_file():
                     rel = p.relative_to(skills).as_posix()
-                    out.add(f".claude/skills/{rel}")
-                    out.add(f".agents/skills/{rel}")
+                    out[f".claude/skills/{rel}"] = out[f".agents/skills/{rel}"] = p
     for wf in ("ci.yml", "scheduled-audit.yml", "agent-config-audit.yml", "trusted-base-audit.yml"):
         if (kit / "workflows" / f"{wf}.template").is_file():
-            out.add(f".github/workflows/{wf}")
+            out[f".github/workflows/{wf}"] = kit / "workflows" / f"{wf}.template"
     for rt in ("trusted-base-audit.yml.template", "release-ci-minisign.yml.template",
                "release-keyless.yml.template", "auto-upgrade.yml.template"):
         if (kit / "workflows" / rt).is_file():
-            out.add(f".substrate/{rt}")
+            out[f".substrate/{rt}"] = kit / "workflows" / rt
     # Fixed template-rendered / copied destinations (kit-source -> dest).
     for src, dest in (
         ("templates/AGENTS.md", "AGENTS.md"),
@@ -684,14 +1214,19 @@ def _kit_overwrite_set(kit: Path) -> set[str]:
         (".substrate/trust/minisign.pub", ".substrate/trust/minisign.pub"),
     ):
         if (kit / src).is_file():
-            out.add(dest)
+            out[dest] = kit / src
     # Direct-write regenerated files (force-overwritten by bootstrap's redirection sites).
-    out.update((".substrate/config", ".substrate/required_profile", ".substrate/required_sandbox",
+    out.update(dict.fromkeys((".substrate/config", ".substrate/required_profile", ".substrate/required_sandbox",
                 ".substrate/required_remote_governance", ".substrate/sandbox.json",
                 "docs/HISTORY.md", "docs/REJECTED.md", "docs/README.md",
                 "docs/knowledge/00_substrate.md",
-                ".github/dependabot.yml"))
+                ".github/dependabot.yml")))
     return out
+
+
+def _kit_overwrite_set(kit: Path) -> set[str]:
+    """Every path of `_kit_sources`: what the render MAY overwrite."""
+    return set(_kit_sources(kit))
 
 
 def _kit_replaced_dirs(kit: Path) -> set[str]:
@@ -708,12 +1243,12 @@ def _kit_replaced_dirs(kit: Path) -> set[str]:
     return out
 
 
-_SYMLINK_SCAN_SKIP = {".git", "venv", ".venv", "node_modules", "__pycache__",
+_SYMLINK_SCAN_SKIP = {".git", "venv", ".venv", "node_modules", "__pycache__", ".DS_Store",
                       ".pytest_cache", ".ruff_cache", ".mypy_cache"}
 
 
 def _unsafe_owned_dests(root: Path, baseline: dict | None,
-                        coverage: set[str]) -> list[str]:
+                        coverage: set[str], written=()) -> list[str]:
     """Destinations a render `cp`/`sed >` would FOLLOW to write outside the repo (P1).
     bootstrap's copy()/render() follow a symlinked destination, and they write to EVERY
     rendered path — not just the ones the OLD baseline recorded — so a v3.8.11 check of
@@ -722,6 +1257,8 @@ def _unsafe_owned_dests(root: Path, baseline: dict | None,
       1. Flag any SYMLINK at a baseline-owned / preserve path (even one pointing in-repo).
       2. Whole-tree scan: flag ANY symlink anywhere under root whose target ESCAPES root —
          the external-write vector, regardless of whether the path is in the baseline.
+         And any at a path in `written` (what this render writes): the baseline never
+         holds a link, so one there was replaced by a file without a word (v3.15.10).
       3. Flag any owned/preserve path whose RESOLVED path differs from its literal path
          (a symlinked ANCESTOR aliasing it, e.g. `.substrate -> .git`) — backup/restore and
          the render would silently read/write through the alias into the aliased target.
@@ -738,7 +1275,7 @@ def _unsafe_owned_dests(root: Path, baseline: dict | None,
     for rel in [
         r for r in owned
         if isinstance(r, str) and not _retired_knowledge_baseline_entry(r, coverage)
-    ] + list(PRESERVE_FILES) + list(APPENDED_TO):
+    ] + list(PRESERVE_FILES) + list(APPENDED_TO) + [r for r in written if (root / r).is_symlink()]:
         p = root / rel
         try:
             if p.is_symlink():
@@ -775,9 +1312,9 @@ def _unsafe_owned_dests(root: Path, baseline: dict | None,
     return sorted(bad)
 
 
-def _backup(root: Path, dest: Path) -> list[str]:
+def _backup(root: Path, dest: Path, project_files=()) -> list[str]:
     saved = []
-    for rel in PRESERVE_FILES:
+    for rel in (*PRESERVE_FILES, *project_files):
         src = root / rel
         if src.is_file():
             (dest / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -791,8 +1328,29 @@ def _backup(root: Path, dest: Path) -> list[str]:
     return saved
 
 
-def _restore(root: Path, backup: Path, saved: list[str]) -> None:
-    for rel in PRESERVE_FILES:
+def _files_in(root: Path, saved: list[str]) -> list[str]:
+    """The files `_backup` saved, those in its folders one by one."""
+    out = []
+    for rel in saved:
+        out += [p.relative_to(root).as_posix() for p in (root / rel).rglob("*") if p.is_file()] \
+            if rel.endswith("/") else [rel]
+    return out
+
+
+def _set_beside(root: Path, project_files, backup: Path) -> None:
+    """The render's version of each of the project's own files, kept beside it
+    under .substrate/kit-version/ before the project's is put back. The installer
+    does this itself from v3.15.10 on and leaves the file alone; an older kit's
+    replaced it."""
+    base = root / KIT_VERSION_DIR
+    for rel in project_files:
+        data = _safe_read_bytes(root / rel, root, max_bytes=8 << 20)
+        if data is not None and data != _safe_read_bytes(backup / rel, backup, max_bytes=8 << 20):
+            _safe_atomic_write(base / rel, data, root=root, make_parents=True)
+
+
+def _restore(root: Path, backup: Path, saved: list[str], project_files=()) -> None:
+    for rel in (*PRESERVE_FILES, *project_files):
         b = backup / rel
         if b.is_file():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -961,12 +1519,25 @@ def main(argv=None) -> int:
     g.add_argument("--plan", action="store_true", help="show what would change; mutate nothing (default)")
     g.add_argument("--write", action="store_true", help="apply the upgrade")
     ap.add_argument("--force", action="store_true", help="overwrite locally-modified machinery files")
+    ap.add_argument("--keep", action="append", metavar="PATH",
+                    help="PATH is the project's own file: never replace it. If an earlier upgrade "
+                         "replaced it, bring the project's version back from Git history (repeatable)")
+    ap.add_argument("--own-files", action="store_true",
+                    help="only print the project's own files, one per line, for the installer. Exit 0: "
+                         "recorded; 4: worked out from Git; 3: this clone's history cannot say")
+    ap.add_argument("--into", metavar="DIR", default=None,
+                    help="with --own-files: also write DIR/leave (the files an upgrade never touches) and "
+                         "DIR/changed (changed files of the kit's that the record calls unchanged), DIR/loose "
+                         "(files whose text only this project has, and nobody can say whose it is) and "
+                         "DIR/drifted (the other changed files)")
     ap.add_argument("--allow-unverified", action="store_true", help="skip signature verification (dir/unsigned source)")
     ap.add_argument("--profile", choices=["standard", "strict"],
                     help="RAISE the governance profile during the upgrade (raise-only)")
     a = ap.parse_args(argv)
     try:
         return _main_after_args(a)
+    except KeyboardInterrupt:
+        return 130
     except SystemExit as e:
         # v3.8.36: the fail-closed lock readers signal refusal via SystemExit;
         # at the CLI boundary that is exit code 2, never an uncaught traceback,
@@ -986,6 +1557,24 @@ def _main_after_args(a) -> int:
         return 2
 
     baseline = _load_install_json(root)
+    if a.own_files:
+        theirs = _project_files(root, baseline, src)
+        sys.stdout.buffer.write(os.fsencode("".join(rel + "\n" for rel in theirs.mine)))
+        sys.stdout.flush()
+        if a.into:
+            owned = (baseline or {}).get("owned_file_sha256") or {}
+            half = _unfinished(root)
+            stay = [rel for rel in _files_in(root, [*PRESERVE_FILES, *(d + "/" for d in PRESERVE_DIRS)])
+                    if (root / rel).is_file() and rel not in half and rel not in theirs.mine and rel not in _ANSWERS]
+            told = [rel for rel in theirs.changed if rel not in owned or owned[rel] == _sha256(root / rel, root)]
+            loose = _not_in_git(root, sorted(_unsure(root, src, baseline, theirs) - half))
+            coverage = _baseline_coverage(root, src)
+            drift = [rel for rel in _drifted(root, baseline, src, coverage, theirs.mine, theirs.changed)
+                     if rel not in told and not (root / rel).is_symlink()] if coverage else []
+            for name, rels in (("leave", stay), ("changed", told), ("loose", loose), ("drifted", drift)):
+                with (Path(a.into) / name).open("ab") as f:
+                    f.write(os.fsencode("".join(rel + "\n" for rel in rels)))
+        return {"recorded": 0, "partial history": 3}.get(theirs.known, 4)
     # Snapshot the render AUTHORITY (live config + frozen locks) FIRST, then derive ALL
     # answers EXCLUSIVELY from that snapshot (v3.8.13 / P1): deriving from the same bytes
     # the pre-write abort-check compares against closes the gap where a concurrent
@@ -1049,23 +1638,117 @@ def _main_after_args(a) -> int:
                   "from scripts/write_install_json.py. No render was attempted; restore a "
                   "complete kit and re-run.", file=sys.stderr)
             return 2
-        drift = _drifted(root, baseline, kit, coverage)
+        asked = sorted({k.removeprefix("./").strip() for k in (a.keep or [])})
+        whose = _project_files(root, baseline, kit, asked)
+        mine, replaced, known, changed = whose
+        bad = [k for k in asked if not _claimable(k) or not _would_replace(kit)(k)]
+        if bad:
+            print(f"upgrade: --keep {bad[0]}: not a file the kit would replace, or one it reserves "
+                  "(scripts/, manage.sh, .substrate/)", file=sys.stderr)
+            return 2
+        links = [k for k in asked if (root / k).is_symlink()]
+        if links:
+            print(f"upgrade: --keep {links[0]}: that is a link, and the kit does not write through links. "
+                  "Make it a regular file, or move it out of the way.", file=sys.stderr)
+            return 2
+        gone = [k for k in asked if not (root / k).is_file()]
+        if gone:
+            print(f"upgrade: --keep {gone[0]}: there is no such file here, so there is nothing to keep",
+                  file=sys.stderr)
+            return 2
+        if a.profile and ".pre-commit-config.yaml" in mine:
+            print(f"upgrade: --profile {a.profile}: .pre-commit-config.yaml is yours, and the gates of {a.profile} "
+                  "live in that file. Nothing was changed. Upgrade without --profile first. Then "
+                  f"`./manage.sh enable profile {a.profile} --write` says how to take the kit's hooks.",
+                  file=sys.stderr)
+            return 2
+        bring_back = [k for k in asked if k in replaced]
+        mine = sorted({*mine, *asked})
+        drift = _drifted(root, baseline, kit, coverage, mine, changed)
 
         print(f"substrate upgrade: {cur_ver} -> {new_ver}  [source: {vnote}]")
         if not baseline:
             print("  note: no .substrate/install.json baseline (pre-1b install) — drift cannot be "
                   "checked; --write requires --force.")
         if drift:
-            print(f"  DRIFT: {len(drift)} locally-modified machinery file(s) would be overwritten:")
+            block = set(_in_the_way(root, kit)) & set(drift)
+            if set(drift) - block:
+                print(f"  DRIFT: {len(set(drift) - block)} locally-modified machinery file(s) would be overwritten:")
             for d in drift:
-                print(f"    ~ {d}")
+                if d not in block:
+                    print(f"    ~ {_shown(d)}" + ("   (a link)" if (root / d).is_symlink() else ""))
+            if block:
+                print(f"  IN THE WAY: {len(block)} file(s) of yours in scripts/ that the kit's scripts would import "
+                      "in place of\n    the module they mean:")
+                for d in sorted(block):
+                    print(f"    ~ {_shown(d)}")
+            if any(_claimable(d) and not (root / d).is_symlink() for d in drift):
+                print("    If one of them is your own file, keep it with:  --keep PATH")
+            if any(d.startswith("scripts/") for d in drift):
+                print("    scripts/ is the kit's by name. If one there is your own, move it to tools/ first.")
+            if any((root / d).is_symlink() for d in drift):
+                print("    The kit does not write through links: move a link out of the folder, or make it a file.")
         print(f"  preserved (never overwritten): {', '.join(PRESERVE_FILES)} + {', '.join(d + '/' for d in PRESERVE_DIRS)}")
+        if mine:
+            print(f"  yours, left as they are: {', '.join(map(_shown, mine))}\n"
+                  f"    (the kit's version of each goes to {KIT_VERSION_DIR}/; delete yours to take it)")
+        stay = [rel for rel in _own_scripts(root, kit) if rel not in drift]
+        if stay:
+            print(f"  yours in scripts/, left as they are: {', '.join(map(_shown, stay[:8]))}"
+                  + (f" and {len(stay) - 8} more" if len(stay) > 8 else ""))
+        lost = [rel for rel in replaced if rel not in bring_back]
+        if lost:
+            print(f"  REPLACED BEFORE: {len(lost)} file(s) held a text of yours and hold the kit's now. Before "
+                  "v3.15.10\n    an upgrade did that without saying so. If it was not you, yours are in Git:")
+            for rel in lost:
+                print(f"    ! {_shown(rel)}   (see it: git show {replaced[rel]}:./{_shown(rel)})")
+            print("    To put one back and keep it from now on, add:  --keep PATH")
+        theirs = _their_manifest(root) if known in ("git", "by text") else ""
+        if theirs:
+            print("  docs/manifest.json: the index the kit generates took the place of yours. To have yours back "
+                  f"under\n    another name:  git show {theirs}:./docs/manifest.json > docs/OTHER-NAME.json")
+        if known == "partial history":
+            print("  note: this clone has only part of the Git history, so which files were yours before "
+                  "the kit cannot be told.\n    Run `git fetch --unshallow`, then this again.")
+        elif known == "by text":
+            print("  note: this copy of the kit does not have the Git history of the version installed here, so a "
+                  "file that was yours before\n    the kit is told by its text and by your own history. If one is "
+                  "missing above, keep it with:  --keep PATH")
+        unsure = sorted(_unsure(root, kit, baseline, whose) - set(mine) - set(drift))
+        if unsure:
+            print(f"  these {len(unsure)} get the kit's text of today, and whose the text they hold is cannot be told "
+                  f"for sure:\n    {', '.join(map(_shown, unsure))}")
 
         if not a.write:
             print("  (plan only — nothing changed; re-run with --write to apply)")
             return 0
 
         # --write from here
+        if known == "partial history" and not a.force:
+            print("upgrade: refusing to write while it is not known which files are yours: this clone has "
+                  "only part of the Git history. Run `git fetch --unshallow` first, or pass --force to "
+                  "take the kit's version of every file.", file=sys.stderr)
+            return 2
+        # Told by its text a short file of the project's can pass for the kit's. Nothing is lost
+        # for good while Git has it, so then a file Git does not have as it is stops the upgrade.
+        loose = _not_in_git(root, unsure) if baseline else []
+        if loose and not a.force:
+            print(f"upgrade: refusing to replace {len(loose)} file(s) that Git does not have as they are now: "
+                  f"{', '.join(map(_shown, loose[:8]))}{' ...' if len(loose) > 8 else ''}. It cannot be told for "
+                  "sure whose they are. Commit them, which keeps them (`git add -f` for a file your .gitignore "
+                  "names), or say whose they are: --keep PATH for one of yours, --force for the kit's version "
+                  "of the rest. Then run this again.",
+                  file=sys.stderr)
+            return 2
+        unsaved = [k for k in bring_back if _run(["git", "status", "--porcelain", "--", k], cwd=root).stdout.strip()]
+        if unsaved:
+            print(f"upgrade: --keep {unsaved[0]}: it has changes that are not committed, and bringing your "
+                  "earlier version back would lose them. Commit or undo them first.", file=sys.stderr)
+            return 2
+        if drift and not a.force and set(drift) <= set(_in_the_way(root, kit)):
+            print("upgrade: refusing while a file of yours in scripts/ would be imported in place of a module "
+                  "the kit's scripts mean. Move it to tools/, or pass --force to leave it there.", file=sys.stderr)
+            return 2
         if drift and not a.force:
             print("upgrade: refusing to overwrite locally-modified machinery files without --force "
                   "(review them, or pass --force).", file=sys.stderr)
@@ -1088,7 +1771,7 @@ def _main_after_args(a) -> int:
         # External-write guard (v3.8.11 / P1): refuse if any owned destination is a symlink
         # or resolves outside root — the render's `cp` would FOLLOW it and overwrite a file
         # outside the repo. Hard tamper condition: refused even with --force.
-        unsafe = _unsafe_owned_dests(root, baseline, coverage)
+        unsafe = _unsafe_owned_dests(root, baseline, coverage, sorted(_kit_overwrite_set(kit)))
         if unsafe:
             print("upgrade: refusing — owned destination(s) are symlinks or resolve outside "
                   f"the repo (a render would write outside root): {', '.join(unsafe[:8])}"
@@ -1096,8 +1779,13 @@ def _main_after_args(a) -> int:
                   "files and re-run.", file=sys.stderr)
             return 2
 
+        for rel in bring_back:
+            if not _bring_back(root, rel, replaced[rel]):
+                print(f"upgrade: could not read {rel} from commit {replaced[rel]}; nothing was rendered.",
+                      file=sys.stderr)
+                return 2
         backup = tmp / "preserve"
-        saved = _backup(root, backup)
+        saved = _backup(root, backup, mine)
         # Final authority re-check immediately before the mutating render (v3.8.13 / P1):
         # root is still UNMUTATED here (_backup only COPIED it), so if the authority changed
         # since _auth0 we simply abort — no stale render, and no lock is ever lowered. The
@@ -1114,12 +1802,24 @@ def _main_after_args(a) -> int:
                "--profile", alias, "--lang", answers.get("lang", "auto"),
                "--runner", answers.get("runner", "auto"), "--workflow", answers.get("workflow", "superpowers"),
                "--ui", answers.get("ui", "no")]
-        # The render must not decide the sandbox: it runs before the project's own
-        # .substrate/config is restored, so an opt-out there would not count. The
-        # upgrade decides once, after the restore (below). A kit too old for the
-        # flag has no sandbox step to skip.
-        if "--no-host-sandbox" in (_safe_read_text(kit / "bootstrap.sh", kit, max_bytes=8 << 20) or ""):
+        # The render must not decide the sandbox. A kit from before v3.15.10 writes
+        # .substrate/config afresh and the project's own is restored after it, so an
+        # opt-out there would not count. The upgrade decides once, after the restore
+        # (below). A kit too old for the flag has no sandbox step to skip.
+        _renderer = _safe_read_text(kit / "bootstrap.sh", kit, max_bytes=8 << 20) or ""
+        if "--no-host-sandbox" in _renderer:
             cmd.append("--no-host-sandbox")
+        had_file = tmp / "project-files"
+        had_file.write_bytes(os.fsencode("".join(rel + "\n" for rel in mine)))
+        if "--own-files-from" in _renderer:
+            cmd += ["--own-files-from", str(had_file)]
+        if "--leave-from" in _renderer:
+            # What this upgrade preserves is not written at all. It was, and then put back: an
+            # upgrade stopped in between left a starting text where the project's AGENTS.md was.
+            stays = tmp / "stays"
+            stays.write_bytes(os.fsencode("".join(
+                rel + "\n" for rel in _files_in(root, saved) if rel not in mine)))
+            cmd += ["--leave-from", str(stays)]
         # Capture the required_* lock values as the LAST read before the mutation (v3.8.14 / P1):
         # a concurrent RAISE landing between the check above and the render would be clobbered by
         # bootstrap+restore, so we reconcile raise-only after restore (never lower it). The
@@ -1133,13 +1833,23 @@ def _main_after_args(a) -> int:
         # shell directory launched the engine. `--target` controls bootstrap's
         # intended destinations; cwd=root also contains any relative auxiliary
         # writes made by the selected renderer and matches the finalizer context.
-        r = _run(cmd, cwd=root)
+        try:
+            r = _run(cmd, cwd=root)
+        except BaseException:       # Ctrl-C reaches the renderer too
+            _restore(root, backup, saved, mine)
+            print("upgrade: stopped. Your own files are as they were, and some of the kit's are already "
+                  "the new ones: run the same command again to finish.", file=sys.stderr)
+            raise
         if r.returncode != 0:
-            _restore(root, backup, saved)
+            _restore(root, backup, saved, mine)
             print(f"upgrade: bootstrap --force FAILED; restored preserved files.\n{r.stderr[-1500:]}",
                   file=sys.stderr)
             return 2
-        _restore(root, backup, saved)
+        for ln in (r.stdout or "").splitlines():
+            if ln.startswith(("    FIX ", "    LOOK ")):
+                print(_shown(ln))
+        _set_beside(root, mine, backup)
+        _restore(root, backup, saved, mine)
         if a.profile:
             _apply_profile_ratchet(root, a.profile)
         # Floor the config's capability flags to the frozen locks (v3.8.22): the render already
@@ -1289,8 +1999,14 @@ def _main_after_args(a) -> int:
             gc = _run(["git", "rev-parse", "--short", "HEAD"], cwd=kit)
             if gc.returncode == 0:
                 commit = gc.stdout.strip()
+        # An older kit's writer has no `project_files`; this engine then says so by not asking.
+        # The installer has recorded what it wrote, and the writer leaves that as it is.
+        _writer = _safe_read_text(_tool("write_install_json.py"), kit, max_bytes=1 << 20) or ""
+        had = ["--project-files-from", str(had_file)] if "--project-files-from" in _writer else []
+        if had and known not in ("recorded", "git") and "--unsettled" in _writer:
+            had.append("--unsettled")       # the next upgrade asks Git again
         wj = _run([sys.executable, "-I", _tool("write_install_json.py"),
-              "--root", str(root), "--version", new_ver, "--commit", commit,
+              "--root", str(root), "--version", new_ver, "--commit", commit, *had,
               "--source", str(src), "--installed-at", datetime.now(timezone.utc).isoformat(),
               "--profile", answers.get("profile", "standard"), "--lang", answers.get("lang", "auto"),
               "--runner", answers.get("runner", "auto"), "--ui", answers.get("ui", "no"),

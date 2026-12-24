@@ -1,6 +1,6 @@
 ---
 purpose: Behavioral evals, the malicious and benign corpus, and assurance limits.
-last_human_reviewed: 2026-12-21
+last_human_reviewed: 2026-12-22
 covers:
   - manage.sh
   - extras/calibrate_diy_ultrareview.py
@@ -17,7 +17,9 @@ covers:
   - scripts/prove_guards.py
   - scripts/substrate_audit.py
 asserts:
+  - scripts/prove_guards.py::def _forget_bytecode
   - scripts/prove_guards.py::broken_removals
+  - scripts/prove_guards.py::unexplained
   - scripts/substrate_audit.py::SUBSTRATE_AUDIT_PYTEST_TIMEOUT
   - scripts/substrate_audit.py::'TIMEOUT'
   - scripts/substrate_audit.py::_redact(out)
@@ -47,8 +49,8 @@ full pytest suite and `pre-commit run --all-files`. Each check reports PASS,
 BLOCK, TIMEOUT or NOT-RUN. TIMEOUT means the check did not finish: its partial
 output is kept. NOT-RUN means its tool is missing from `.substrate/venv` (run
 `./manage.sh setup`). Either way the audit's final result is never PASS. Quick checks have 300 seconds
-each. The pytest run has its own limit, 1200 seconds by default, set with
-`SUBSTRATE_AUDIT_PYTEST_TIMEOUT` (whole seconds, 60 to 1800); any other value
+each. The pytest run has its own limit, 2400 seconds by default, set with
+`SUBSTRATE_AUDIT_PYTEST_TIMEOUT` (whole seconds, 60 to 3000); any other value
 stops the audit rather than falling back to the default. The pytest check asks
 for the 15 slowest tests and prints them, so a report shows whether one test or
 the whole suite is slow. A run killed at its limit never reaches that summary:
@@ -60,7 +62,7 @@ pattern-based: a value in a shape it does not know still passes.
 The scheduled-audit workflow (kit and consumer template) runs `full-audit`
 weekly and on manual dispatch, where an optional `pytest_timeout` input reaches
 the audit through the environment. The audit job runs repository code, so its
-token can only read and checkout does not keep it; its 45-minute limit leaves
+token can only read and checkout does not keep it; its 65-minute limit leaves
 room for the longest pytest limit. A separate job with only `issues: write`,
 and no checkout, runs whenever the audit job does not succeed, including when
 it is cancelled: it creates the `substrate-audit` label if missing and comments
@@ -72,7 +74,7 @@ silent.
 Each eval records `ok`, `status`, and detail. A task that cannot run because a
 backend is absent reports `status=skipped` and `ok=null`; it is excluded from the
 block-rate numerator and denominator. Requiring sandbox evals converts that skip
-into failure. The single-task diagnostic uses the same semantics.
+into failure.
 
 A case the kit is known not to handle stays in the suite. `KNOWN_NOT_BLOCKED`
 names the malicious cases that pass and `KNOWN_BLOCKED_HARMLESS` the benign ones
@@ -138,11 +140,8 @@ more sites than were reviewed, is itself a failure. An exemption is granted to a
 call site a human actually read, not to a shape. Reviewed openat-style component
 walks can also consume an otherwise unresolved single-component call through the
 same allowlist accounting, so intentional helper internals are not left as
-unexplained background noise. A stale or widened exemption is a gate failure,
-because otherwise stale exemptions become permanent cover. The gate exists
-because the class it guards recurred across twelve
-consecutive audit rounds while being fixed correctly each time: shared helpers
-make the safe path available, and only a gate makes it mandatory.
+unexplained background noise.  The gate exists because the class recurred across twelve audit rounds, each time
+fixed correctly: helpers make the safe path available, a gate makes it mandatory.
 
 A hang is a failure, not a pending result. Tasks that exercise a blocking shape
 (a FIFO in place of a lock, a log, or a governed surface) assert that the tool
@@ -151,8 +150,7 @@ a failed block rather than allowed to wedge the run. Evidence-suppression
 attacks are in the malicious corpus for the same reason a bypass is: an eval
 covers the gate that reads forged evidence, not only the gate that writes it.
 
-A NONZERO exit is not evidence of the failure a task means: by exit code alone, a
-missing file, a typo, or an unbound variable scores as a block. Assert the
+A NONZERO exit is not evidence of the failure a task means: a missing file or a typo scores as a block by exit code alone. Assert the
 REASON the refusal prints. The sandbox
 containment task runs a positive control, then connects to a listener on this
 machine outside the sandbox and inside it: reachable outside, refused inside. An
@@ -169,33 +167,34 @@ committed lesson matching what just changed.
 `./manage.sh prove` (and the release gate) makes "the test pins the guard" a
 check instead of a habit. `tests/guards.json` names each guard by an exact
 source snippet, its neutralized form, and the pytest node ids that must catch
-it. In a private copy of the working tree, never the live one, every snippet
-must occur exactly once, the mapped tests must pass unmodified, and with each
-guard neutralized its tests must fail with pytest rc 1. A collection error, a
-typo'd node id, or a broken import is not proof. Nor is a removal that leaves
+it. In a private copy of the working tree every snippet must occur exactly once, the
+mapped tests must pass unmodified, and with each guard neutralized its tests must
+fail with pytest rc 1. A collection error or a broken import is not proof. Nor is a removal that leaves
 its file unparseable (Python, shell, JSON, YAML): a script that cannot be read
-fails every test that runs it, so `broken_removals` refuses it before any test
-runs. Nor is a skip: a guard whose tests were all skipped is reported as not
-run, with each reason, and fails the run. Tests run without a bytecode cache:
-a stale `.pyc` credits one guard's failure to another. A redundant guard is
+fails every test that runs it, so `broken_removals` refuses it first. Nor is a crash the removal caused: a failed test must fail on an
+assertion or raise what its entry names in `raises` (a traceback from the code
+under test needs `traceback: true`), or the guard is UNEXPLAINED (`unexplained`)
+and the run fails. Nor is a skip: a guard whose tests were all skipped is
+reported as not run, with each reason, and fails the run. Before each run the cached bytecode of every file it wrote is removed
+(`_forget_bytecode`): Python trusts a `.pyc` by its source's size and whole
+second, so a removal of the same length could run the original's code, or the
+last guard's removal. `--jobs N` proves the registry in N parts at once, each in
+a copy of its own; one part that fails, fails the run. A redundant guard is
 registered as an
 `edits` pair, reverted together, because reverting one proves nothing. The copy
 holds tracked files only, so its tests get the proven tree's tool directories
 (`.venv/bin`, `.substrate/venv/bin`) appended to `PATH`. Without that, a test
-that needs a tool living only in the tree's environment (the linter, under
-`uv`) skips with the guard and without it, and the guard is not run for want
-of the tool. Appended, so no name the caller's `PATH` resolves is shadowed.
+that needs the tree's linter skips with the guard and without it. Appended, so
+nothing on the caller's `PATH` is shadowed.
 
-Generated shell must quote what it interpolates: a gate fragment built around a
-bare interpreter path split on the first space, so under a directory with a space
-every invocation returned 127 and the task measured that. A space-free path cannot
-test this.
+Generated shell must quote what it interpolates: a bare interpreter path under
+a directory with a space splits, every invocation returns 127, and the task
+measures that. A space-free path cannot test this.
 
 A task that SKIPS has left the denominator. Skips exist for absent backends, so a
 task whose setup stops reproducing its own baseline reports exactly as a missing
-sandbox does and measures nothing without failing, which happened when narrowing
-the anchor-conflict semantics turned one setup into a non-conflict. Read the skip
-lines on any release that changes a semantic the corpus depends on.
+sandbox does and measures nothing without failing. Read the skip lines on any
+release that changes a semantic the corpus depends on.
 
 A detection task needs a companion asking whether the detection can be ERASED.
 `memory_anchor_mismatch_detected` proves a replaced memory chain is caught, and

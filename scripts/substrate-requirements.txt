@@ -6,8 +6,8 @@
 # repository Dependabot proposes bumps (one PR a week); consumer installs receive
 # new pins with each kit upgrade. A test fails if setup installs a tool that is
 # not pinned here.
-pip==26.3
-uv==0.13.13
+pip==26.3.1
+uv==0.13.15
 pre-commit==4.7.0
 PyYAML==6.0.4
 pytest==9.2.0
@@ -16,8 +16,8 @@ cryptography==51.0.1
 pytest-cov==7.1.0
 pytest-randomly==5.1.0
 pytest-rerunfailures==16.7
-hypothesis==6.170.32
-ruff==0.17.6
+hypothesis==6.173.3
+ruff==0.17.7
 mypy==2.4.1
 bandit==1.9.4
 pip-audit==2.10.1

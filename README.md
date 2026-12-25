@@ -62,7 +62,9 @@ the name of one of the kit's, the install stops and names it. Move yours first,
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.15.11)
+## Current status (v3.15.12)
+
+**v3.15.12** stops a rule about the kit's own code from blocking a project's commits. The check that refuses an unguarded file read or write took every Python file in `scripts/` and `extras/` for the kit's, so an ordinary `(ROOT / "README.md").read_text()` in a script the project wrote failed each commit there, and two of the kit's evals failed with it. The check now reads the kit's scripts by name and says how many of the project's it left alone. In the kit's own checkout it still reads every file.
 
 **v3.15.11** stops the kit from claiming scripts a project wrote itself. An upgrade took every file in `scripts/` for one of its own, so a script a project added or changed there stopped it with "would be overwritten", although no upgrade writes to such a file. The kit's own `new-validator` command makes one. Now only the names the kit uses are the kit's: the plan lists the others as left alone, and the install record holds no hash for them. Two cases still stop an upgrade and say why: a script with a name a later kit brings, and a module the kit's scripts would load in place of the one they mean, such as `scripts/yaml.py`.
 

@@ -1937,6 +1937,19 @@ def t_detached_parent_write_refused():
         return False, f"rc={p.returncode} out={p.stdout.strip()[:60]} live={live.exists()}"
 
 
+def _stage_scripts(to: Path) -> None:
+    """A copy of scripts/ for the raw-IO gate, with the install record beside it. A tree with no
+    record has every file read, and a project's own script failed the clean half."""
+    import shutil
+    from _doc_common import safe_read_bytes
+    shutil.copytree(SCRIPTS, to / "scripts")
+    root = SCRIPTS.parent
+    record = safe_read_bytes(root / ".substrate" / "install.json", root, max_bytes=8 << 20)
+    if record is not None:
+        (to / ".substrate").mkdir()
+        (to / ".substrate" / "install.json").write_bytes(record)
+
+
 def t_raw_io_gate_catches_new_unguarded_write():
     """v3.8.43 (round-26): the gate that MECHANIZES the link/TOCTOU class must
     fail when a new unguarded write to a repo-derived path appears — including
@@ -1944,14 +1957,13 @@ def t_raw_io_gate_catches_new_unguarded_write():
     hidden in a lowercase local, an aliased os.replace, and a governed variable
     NAMED like a fixture. It must NOT fire on the same write into a real temp
     dir, or the noise would get it switched off."""
-    import shutil as _sh
     gate = SCRIPTS / "check_raw_file_io.py"
     if not gate.is_file():
         return None, "gate not present"
     with tempfile.TemporaryDirectory() as bad, tempfile.TemporaryDirectory() as ok:
         for d, probe in ((bad, 'def _p():\n    open(str(ROOT / "docs" / "x"), "w").write("x")\n'),
                          (ok, 'def _p(td):\n    (td / "x").write_text("x", encoding="utf-8")\n')):
-            _sh.copytree(SCRIPTS, Path(d) / "scripts")
+            _stage_scripts(Path(d))
             tgt = Path(d) / "scripts" / "lint_on_write.py"
             tgt.write_text(tgt.read_text(encoding="utf-8") + "\n\n" + probe, encoding="utf-8")
         rb = subprocess.run([PY, "-I", str(gate), "--root", bad],
@@ -1971,7 +1983,6 @@ def t_raw_io_gate_catches_wrapped_governed_write():
     "docs" / "x")` with `def raw_write(p): p.write_text(...)` produced only an
     `unresolved` line, and unresolved exits 0. GOVERNED now propagates into
     module-local callees, and the fixture equivalent must still stay silent."""
-    import shutil as _sh
     gate = SCRIPTS / "check_raw_file_io.py"
     if not gate.is_file():
         return None, "gate not present"
@@ -1979,7 +1990,7 @@ def t_raw_io_gate_catches_wrapped_governed_write():
     with tempfile.TemporaryDirectory() as bad, tempfile.TemporaryDirectory() as ok:
         for d, probe in ((bad, wrapper + 'def _p():\n    _rw(ROOT / "docs" / "x")\n'),
                          (ok, wrapper + 'def _p(td):\n    _rw(td / "x")\n')):
-            _sh.copytree(SCRIPTS, Path(d) / "scripts")
+            _stage_scripts(Path(d))
             tgt = Path(d) / "scripts" / "lint_on_write.py"
             tgt.write_text(tgt.read_text(encoding="utf-8") + "\n\n" + probe, encoding="utf-8")
         rb = subprocess.run([PY, "-I", str(gate), "--root", bad],

@@ -1,6 +1,6 @@
 ---
 purpose: Deterministic validator layers, pinned copies, and append-only gates.
-last_human_reviewed: 2026-12-22
+last_human_reviewed: 2026-12-25
 covers:
   - extras/check_license_headers.py
   - extras/check_stale_phrases.py
@@ -30,6 +30,12 @@ and the real agent-context scanner form separate layers. The scanner's smoke tes
 randomized encoded families and runs the actual scanner against disposable
 context. Each governed surface must block independently so a working root scan
 cannot mask an ignored sibling.
+
+A project keeps scripts of its own beside the kit's. A rule about how the kit
+writes its code holds for the kit's files, which `KIT_SCRIPTS` names. A
+check that asks whether a file parses, shadows a module, or holds a credential
+or a dangerous command holds for every file
+([postmortem](../postmortems/2026-12-25-the-kits-coding-rule-held-a-projects-script.md)).
 
 A validator that reads JSON handles both ways the reader fails: text that is
 not JSON raises a value error, and nesting past the reader's limit raises a

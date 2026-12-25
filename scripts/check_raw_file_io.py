@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate: no RAW file I/O on a repo-derived path in `scripts/`.
+"""Gate: no RAW file I/O on a repo-derived path in the kit's own `scripts/`.
 
 WHY THIS EXISTS
 ===============
@@ -90,6 +90,17 @@ The intent is that nothing is dropped in SILENCE — a case this gate cannot
 resolve should appear in `--list-unresolved`. Silence was the v1 defect. If you
 find a construct that produces no output at all, that is a bug in this gate,
 not an accepted limit.
+
+WHOSE FILES
+===========
+This is a rule about how the KIT's code is written, so it holds for the kit's
+code. A project keeps scripts of its own in `scripts/` too, and until v3.15.12
+an ordinary `(ROOT / "README.md").read_text()` in one of them failed every commit
+there. The kit's are the names in `KIT_SCRIPTS` (`_substrate_surfaces.py`). In a
+project that installed the kit, any other file there is left out: a passing run
+counts those, and `--list-unresolved` names them. `extras/` is the project's
+folder. In the kit's own checkout, and in a tree with no install record, every
+file is read.
 
 ALLOWLIST
 =========
@@ -204,13 +215,11 @@ ALLOWLIST: dict[str, str] = {
     "memory_log.py:lock.open":
         "the .lock leaf is one of the two explicitly refused above (symlink, "
         "hard link, non-regular) before this open, inside the same guarded block",
-    "run_substrate_evals.py:SCRIPTS.shutil.copytree": (
+    "run_substrate_evals.py:SCRIPTS.shutil.copytree":
         "stages a copy of the kit's OWN scripts/ into a fresh TemporaryDirectory "
         "so the raw-IO gate can be run against a planted violation; source is "
-        "code under review, destination is a temp dir. TWO sites, identical "
-        "shape: the planted-write eval and the wrapped-write eval, each staging "
-        "a bad/ok pair. The second was added in v3.8.44 and silently inherited "
-        "this reason until v3.8.45 started counting matches", 2),
+        "code under review, destination is a temp dir. One site: _stage_scripts, "
+        "which the planted-write and the wrapped-write eval both call",
     "run_substrate_evals.py:SCRIPTS.read_text": (
         "reads the substrate's own validator SOURCE to hash/compare it — code "
         "under review, not agent-writable state. The second site (v3.8.54) reads "
@@ -1634,8 +1643,31 @@ def _walk_sources(scripts_dir: Path):
                 yield (rel, child, None)
 
 
-def scan(scripts_dir: Path, label: str = "") -> tuple[list[str], set[str], list[str]]:
+def _kit_files(root: Path):
+    """The kit's scripts by name where `root` is a project that installed the kit. None
+    means every file is read: this is the kit's own checkout, whether or not somebody
+    installed the kit into it, or nothing says that it is an installed project."""
+    if (root / "templates" / "manage.sh.template").exists() \
+            or not os.path.lexists(root / ".substrate" / "install.json"):
+        return None
+    try:
+        from _substrate_surfaces import KIT_SCRIPTS
+    except Exception:
+        return None
+    return frozenset(f"scripts/{name}" for name in KIT_SCRIPTS)
+
+
+def _is_the_projects(rel: str, kits) -> bool:
+    """Neither a script of the kit's nor a folder that holds one."""
+    return kits is not None and rel not in kits and not any(k.startswith(f"{rel}/") for k in kits)
+
+
+def scan(scripts_dir: Path, label: str = "", kits=None,
+         left: list[str] | None = None) -> tuple[list[str], set[str], list[str]]:
     """Return (violations, matched allowlist keys, unresolved notes).
+
+    `kits` names the kit's scripts. A file it does not name is the project's: it
+    is added to `left` and not read.
 
     `label` prefixes every reported path AND every allowlist key, so a file in a
     staging tree can never share an exemption with a same-named file in
@@ -1648,6 +1680,11 @@ def scan(scripts_dir: Path, label: str = "") -> tuple[list[str], set[str], list[
     unresolved: list[str] = []
     self_path = Path(__file__).resolve()
     for rel, path, why in sorted(_walk_sources(scripts_dir), key=lambda x: x[0]):
+        at = scripts_dir.name if rel == "." else f"{scripts_dir.name}/{rel}"
+        if _is_the_projects(at, kits):
+            if left is not None:
+                left.append(at)
+            continue
         rel = f"{label}{rel}"
         if path is None:
             violations.append(f"{rel}: {why}")
@@ -1744,18 +1781,22 @@ def main(argv: list[str]) -> int:
         print("check-raw-file-io: repo root could not be resolved; falling back "
               f"to this script's own tree ({scripts_dir}) — pass --root to be explicit",
               file=sys.stderr)
-    violations, matched, unresolved = scan(scripts_dir)
+    kits, left = _kit_files(root), []
+    violations, matched, unresolved = scan(scripts_dir, kits=kits, left=left)
     # ...then the staging trees, under their own labels so a finding names the
     # file the author would edit rather than the copy a profile makes.
     for extra in STAGED_INTO_SCRIPTS:
         staged = root / extra
+        if staged.is_symlink() and _is_the_projects(extra, kits):
+            left.append(extra)
+            continue
         if staged.is_symlink():
             print(f"check-raw-file-io: {staged} is a symlink — refusing to audit "
                   "a redirected scan surface", file=sys.stderr)
             return 2
         if not staged.is_dir():
             continue
-        v2, m2, u2 = scan(staged, label=f"{extra}/")
+        v2, m2, u2 = scan(staged, label=f"{extra}/", kits=kits, left=left)
         violations += v2
         matched |= m2
         unresolved += u2
@@ -1780,6 +1821,8 @@ def main(argv: list[str]) -> int:
     if "--list-unresolved" in argv:
         for u in unresolved:
             print(f"  unresolved: {u}")
+        for rel in left:
+            print(f"  the project's own, not read: {rel}")
 
     if violations:
         print("check-raw-file-io: BLOCK", file=sys.stderr)
@@ -1793,7 +1836,8 @@ def main(argv: list[str]) -> int:
             "ALLOWLIST entry in this file explaining why it is safe.",
             file=sys.stderr)
         return 1
-    print(f"check-raw-file-io: ok ({len(ALLOWLIST)} reviewed exemptions, "
+    own = f"{len(left)} script(s) of the project's own not read, " if left else ""
+    print(f"check-raw-file-io: ok ({len(ALLOWLIST)} reviewed exemptions, {own}"
           f"{len(unresolved)} unresolved call sites — run with "
           f"--list-unresolved to review)")
     return 0

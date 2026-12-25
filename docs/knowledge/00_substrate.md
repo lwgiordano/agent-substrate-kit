@@ -1,6 +1,6 @@
 ---
 purpose: Entry point for current substrate contracts and functional knowledge.
-last_human_reviewed: 2026-12-22
+last_human_reviewed: 2026-12-25
 covers:
   - bootstrap.sh
   - manage.sh
@@ -63,5 +63,5 @@ docs state current contracts and known limits instead of repeating that
 chronology.
 
 `check_raw_file_io.py` joins the structural pins in `manage.sh check`: raw file
-I/O against a repo-derived path fails the gate, so the link/TOCTOU class that
+I/O against a repo-derived path in the kit's scripts fails the gate, so the link/TOCTOU class that
 recurred across six audit rounds is enforced mechanically rather than by review.

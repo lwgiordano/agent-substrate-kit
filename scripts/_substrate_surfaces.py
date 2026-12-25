@@ -252,6 +252,30 @@ KIT_TEST_FILES = {
     "tests/test_guard_hosts.py",
     "tests/test_session_gates.py",
 }
+# The kit's Python scripts, by name, for every profile: what is in scripts/, and what extras/ adds
+# to it. A project keeps scripts of its own in that folder, and a rule about how the kit writes
+# its code holds for these (v3.15.12). By name and not by the install record, which leaves out a
+# kit script that somebody edited before the installer ran again.
+KIT_SCRIPTS = {
+    "_doc_common.py", "_minisign.py", "_stale_text.py", "_substrate_root.py", "_substrate_surfaces.py",
+    "_task_evidence.py", "_text_safety.py", "_verify_backends.py", "agent_instructions.py",
+    "append_history.py", "append_rejected.py", "build_review_bundle.py", "bus_claims.py",
+    "calibrate_diy_ultrareview.py", "check_agent_harness.py", "check_bandit_skip_baseline.py",
+    "check_coverage_floors.py", "check_dep_cooldown.py", "check_doc_drift.py", "check_exfil_guard.py",
+    "check_finding_response.py", "check_github_governance.py", "check_harness_patterns.py",
+    "check_harness_smoke.py", "check_history_sha.py", "check_hook_smoke.py", "check_import_shadowing.py",
+    "check_knowledge_narrative.py", "check_leaks.py", "check_lessons.py", "check_license_headers.py",
+    "check_policy_code_integrity.py", "check_postmortem_for_bug_fix.py", "check_postmortem_gates_resolved.py",
+    "check_python_syntax.py", "check_raw_file_io.py", "check_secrets.py", "check_stale_phrases.py",
+    "check_substrate_config.py", "check_validator_input_coverage.py", "code_shape.py", "command_policy.py",
+    "completion_gate.py", "confirm_lessons.py", "context_report.py", "copilot_hook_adapter.py",
+    "edit_presence.py", "harness_usage.py", "host_sandbox.py", "lint_on_write.py", "memory_log.py",
+    "new_validator.py", "project_status.py", "prove_guards.py", "recall.py", "release_inventory.py",
+    "remote_detect.py", "run_security_scanners.py", "run_smoke_verification.py", "run_substrate_evals.py",
+    "sandbox_detect.py", "session_handoff.py", "substrate_audit.py", "substrate_doctor.py",
+    "substrate_profile.py", "substrate_upgrade.py", "sync_action_pins.py", "task_brief.py", "task_receipt.py",
+    "todo_state_hook.py", "update_manifest.py", "vault.py", "verify_release.py", "write_install_json.py",
+}
 # Heavy behavioral self-tests STRIPPED from a consumer install (bootstrap): on
 # byte-identical vendored code they re-prove what the kit's OWN CI already proves,
 # adding ~2 min to every consumer CI run for ~zero marginal safety (content-pins

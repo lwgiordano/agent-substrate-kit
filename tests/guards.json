@@ -11841,6 +11841,106 @@
         "tests/test_session_gates.py::test_the_number_of_parts_is_bounded"
       ],
       "why": "a typed 0 proves nothing, and a large number fills the machine"
+    },
+    {
+      "id": "raw-io-a-projects-script-is-not-read",
+      "file": "scripts/check_raw_file_io.py",
+      "find": "    return kits is not None and rel not in kits and not any(k.startswith(f\"{rel}/\") for k in kits)\n",
+      "replace": "    return False\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_projects_own_scripts_are_not_held_to_the_kits_file_rule"
+      ],
+      "why": "an ordinary file read in a script of the project's own fails every commit there"
+    },
+    {
+      "id": "raw-io-a-kit-script-in-a-project-is-read",
+      "file": "scripts/check_raw_file_io.py",
+      "find": "kits is not None and rel not in kits and not any(",
+      "replace": "kits is not None and not any(",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_kits_scripts_in_a_project_are_still_held_to_it"
+      ],
+      "why": "the kit's scripts in an installed project are never read, and the check passes"
+    },
+    {
+      "id": "raw-io-the-kits-names-are-not-the-records",
+      "file": "scripts/check_raw_file_io.py",
+      "find": "    return frozenset(f\"scripts/{name}\" for name in KIT_SCRIPTS)\n",
+      "replace": "    import json\n    return frozenset(json.loads((root / \".substrate\" / \"install.json\").read_text())[\"owned_file_sha256\"])\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_kit_script_the_record_leaves_out_is_still_read"
+      ],
+      "why": "an edited kit script leaves the scan when the installer runs again after the record was lost"
+    },
+    {
+      "id": "raw-io-with-no-record-every-script-is-read",
+      "file": "scripts/check_raw_file_io.py",
+      "find": "            or not os.path.lexists(root / \".substrate\" / \"install.json\"):\n",
+      "replace": "            or False:\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_tree_not_known_to_be_a_project_has_every_script_read"
+      ],
+      "why": "a tree that is no project has the scripts it does not know left out"
+    },
+    {
+      "id": "raw-io-the-kits-own-checkout-is-read-whole",
+      "file": "scripts/check_raw_file_io.py",
+      "find": "    if (root / \"templates\" / \"manage.sh.template\").exists() \\\n",
+      "replace": "    if False \\\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_tree_not_known_to_be_a_project_has_every_script_read"
+      ],
+      "why": "installing the kit into its own checkout takes extras/ and any new script out of the scan"
+    },
+    {
+      "id": "raw-io-without-the-list-every-script-is-read",
+      "file": "scripts/check_raw_file_io.py",
+      "find": "    except Exception:\n        return None\n    return frozenset(",
+      "replace": "    except Exception:\n        KIT_SCRIPTS = ()\n    return frozenset(",
+      "tests": [
+        "tests/test_hook_scripts.py::test_raw_io_gate_without_the_list_of_the_kits_scripts_reads_every_script"
+      ],
+      "why": "a tree whose list does not load has every script taken for the project's"
+    },
+    {
+      "id": "raw-io-what-it-leaves-out-is-counted",
+      "file": "scripts/check_raw_file_io.py",
+      "find": "            if left is not None:\n                left.append(at)\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_projects_own_scripts_are_not_held_to_the_kits_file_rule"
+      ],
+      "why": "a file leaves the scan without a word"
+    },
+    {
+      "id": "raw-io-a-projects-extras-folder-is-its-own",
+      "file": "scripts/check_raw_file_io.py",
+      "find": "        if staged.is_symlink() and _is_the_projects(extra, kits):\n            left.append(extra)\n            continue\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_projects_extras_folder_may_be_a_link"
+      ],
+      "why": "a project whose extras/ is a link cannot commit"
+    },
+    {
+      "id": "surfaces-every-script-of-the-kits-is-listed",
+      "file": "scripts/_substrate_surfaces.py",
+      "find": "\"check_validator_input_coverage.py\", ",
+      "replace": "",
+      "tests": [
+        "tests/test_hook_scripts.py::test_the_list_of_the_kits_scripts_is_the_folder"
+      ],
+      "why": "a kit script that is not listed is read in the kit's checkout and nowhere else"
+    },
+    {
+      "id": "evals-the-file-rule-copy-has-the-record",
+      "file": "scripts/run_substrate_evals.py",
+      "find": "        (to / \".substrate\" / \"install.json\").write_bytes(record)\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_the_kits_evals_pass_in_a_project_with_scripts_of_its_own"
+      ],
+      "why": "two evals fail in every project that has such a script of its own"
     }
   ]
 }

@@ -1,6 +1,6 @@
 ---
 purpose: Behavioral evals, the malicious and benign corpus, and assurance limits.
-last_human_reviewed: 2026-12-22
+last_human_reviewed: 2026-12-25
 covers:
   - manage.sh
   - extras/calibrate_diy_ultrareview.py
@@ -97,13 +97,13 @@ with a FIFO before the process runs. Detection is AST-based, so a string literal
 naming a primitive cannot false-positive, and paths rooted at a freshly created
 temporary directory inside a fixture are deliberately ignored: the code creates
 that directory itself, so no attacker-controlled link can exist, and flagging it
-would be the noise that gets a gate switched off. Resolution is scope-aware and resolved BEFORE any body is
+would be the noise that gets a gate switched off. In an installed project the
+rule holds for the names in `KIT_SCRIPTS` (`_substrate_surfaces.py`); the
+project's own scripts are counted and not read.
+Resolution is scope-aware and resolved BEFORE any body is
 scanned: import bindings are a property of the module's shape, not of the order
 a walker reaches them, so a module-level import binds everywhere regardless of
-textual position while a function's own import binds only inside it. Learning
-bindings during the walk instead produced three separate escapes at once:
-use-before-import dropped, a nested import clobbering a sibling's alias, and a
-nested definition suppressing a star import.
+textual position while a function's own import binds only inside it.
 
 Resolution also covers ordinary binding and origin spellings rather than only
 the ones that happened to appear in the first repro: assignment aliases such as

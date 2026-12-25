@@ -1,6 +1,6 @@
 ---
 purpose: Release packaging, signing, manifests, and artifact verification.
-last_human_reviewed: 2026-12-22
+last_human_reviewed: 2026-12-25
 covers:
   - manage.sh
   - package_release.sh
@@ -201,5 +201,6 @@ report that limitation instead of labeling an artifact verified.
 
 
 `manage.sh check` runs `check_raw_file_io.py` alongside the other structural
-pins: it fails the chain when raw file I/O targets a repo-derived path, which is
+pins: it fails the chain when the kit's own code does raw file I/O on a
+repo-derived path, which is
 the mechanized form of the link/TOCTOU class the earlier rounds fixed by hand.

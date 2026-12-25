@@ -2011,3 +2011,92 @@ def test_doctor_names_where_to_get_hooks_a_kept_settings_file_lacks(project) -> 
     assert r.returncode != 0 and said in r.stdout and "add a line with @AGENTS.md" in r.stdout, r.stdout
     assert clean == [] and not any("shell guard" in w for w in warns)
     assert any("the shell guard does not run for Monitor or PowerShell" in w for w in older)
+
+
+# --- a rule about how the kit's code is written holds for the kit's code (v3.15.12) ----------------
+
+RAW_READ = ('from pathlib import Path\n'
+            'ROOT = Path(__file__).resolve().parent.parent\n'
+            'print(len((ROOT / "README.md").read_text(encoding="utf-8")))\n')
+
+
+def raw_io_gate(repo: Path, *flags: str) -> subprocess.CompletedProcess:
+    return run(repo, sys.executable, "-I", "scripts/check_raw_file_io.py", *flags)
+
+
+def with_scripts_of_its_own(repo: Path) -> Path:
+    for rel in ("scripts/hint.py", "scripts/drawing/lines.py", "extras/tool.py"):
+        (repo / rel).parent.mkdir(exist_ok=True)
+        (repo / rel).write_text(RAW_READ)
+    (repo / "scripts/old_report.py").write_text('print "total", 3\n')
+    (repo / "shared").mkdir()
+    (repo / "scripts/shared").symlink_to("../shared")
+    return repo
+
+
+def test_a_projects_own_scripts_are_not_held_to_the_kits_file_rule(plain) -> None:
+    """`(ROOT / "README.md").read_text()` in a script of the project's failed every commit."""
+    clean = raw_io_gate(plain)
+    assert clean.returncode == 0 and "project's own" not in clean.stdout, clean.stdout + clean.stderr
+    with_scripts_of_its_own(plain)
+    r = raw_io_gate(plain, "--list-unresolved")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "5 script(s) of the project's own not read" in r.stdout
+    for rel in ("scripts/hint.py", "scripts/drawing/lines.py", "scripts/old_report.py", "scripts/shared",
+                "extras/tool.py"):
+        assert f"the project's own, not read: {rel}\n" in r.stdout, rel
+
+
+def test_the_kits_scripts_in_a_project_are_still_held_to_it(plain) -> None:
+    with_scripts_of_its_own(plain)
+    kit_file = plain / "scripts/project_status.py"
+    kit_file.write_text(kit_file.read_text() + '\n\ndef _p():\n    open(str(ROOT / "docs" / "x"), "w").write("x")\n')
+    r = raw_io_gate(plain)
+    assert r.returncode == 1 and "project_status.py" in r.stderr, r.stdout + r.stderr
+    assert "hint.py" not in r.stderr and "extras/" not in r.stderr
+    kit_file.unlink()
+    kit_file.symlink_to("hint.py")
+    r = raw_io_gate(plain)
+    assert r.returncode == 1 and "project_status.py: not a readable regular file" in r.stderr
+
+
+def test_a_projects_extras_folder_may_be_a_link(plain) -> None:
+    with_scripts_of_its_own(plain)
+    (plain / "extras").rename(plain / "more")
+    (plain / "extras").symlink_to("more")
+    r = raw_io_gate(plain, "--list-unresolved")
+    assert r.returncode == 0 and "the project's own, not read: extras\n" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("why", ["no record", "the kit's own checkout"])
+def test_a_tree_not_known_to_be_a_project_has_every_script_read(plain, why) -> None:
+    """The kit installed into its own checkout left extras/ out, with nothing to show for it."""
+    with_scripts_of_its_own(plain)
+    if why == "no record":
+        (plain / ".substrate/install.json").unlink()
+    else:
+        (plain / "templates").mkdir(exist_ok=True)
+        shutil.copy(ROOT / "templates/manage.sh.template", plain / "templates")
+    r = raw_io_gate(plain)
+    assert r.returncode == 1, r.stdout + r.stderr
+    for rel in ("hint.py", "drawing/lines.py", "old_report.py", "shared", "extras/tool.py"):
+        assert f"  - {rel}:" in r.stderr, rel
+
+
+def test_a_kit_script_the_record_leaves_out_is_still_read(plain) -> None:
+    """An edited kit script gets no hash when the record is lost and the installer runs again."""
+    kit_file = plain / "scripts/project_status.py"
+    kit_file.write_text(kit_file.read_text() + '\n\ndef _p():\n    open(str(ROOT / "docs" / "x"), "w").write("x")\n')
+    (plain / ".substrate/install.json").unlink()
+    assert install(plain).returncode == 0
+    assert "scripts/project_status.py" not in record(plain)["owned_file_sha256"]
+    r = raw_io_gate(plain)
+    assert r.returncode == 1 and "project_status.py" in r.stderr, r.stdout + r.stderr
+
+
+def test_the_kits_evals_pass_in_a_project_with_scripts_of_its_own(plain) -> None:
+    """Two evals run the file rule on a copy of scripts/ that did not look like a project."""
+    (plain / "scripts/hint.py").write_text(RAW_READ)
+    for name in ("raw_io_gate_catches_new_unguarded_write", "raw_io_gate_catches_wrapped_governed_write"):
+        r = run(plain, sys.executable, "-I", "scripts/run_substrate_evals.py", "--run-one", name)
+        assert r.returncode == 0 and '"ok": true' in r.stdout, r.stdout + r.stderr

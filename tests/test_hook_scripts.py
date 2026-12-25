@@ -7630,6 +7630,38 @@ def test_raw_io_gate_scans_trees_that_become_scripts(tmp_path) -> None:
         f"the kit's own staged extras carry raw governed IO: {kit.stdout + kit.stderr}"
 
 
+def test_raw_io_gate_without_the_list_of_the_kits_scripts_reads_every_script(tmp_path) -> None:
+    """A project whose copy of the list does not load has nobody to say which scripts are the
+    kit's, and leaving them out would pass all of them (v3.15.12)."""
+    if not (SCRIPTS / "check_raw_file_io.py").exists():
+        return
+    import shutil as _sh
+    root = tmp_path / "p"
+    _sh.copytree(SCRIPTS, root / "scripts", ignore=_sh.ignore_patterns("__pycache__"))
+    (root / "scripts" / "planted.py").write_text(
+        'from pathlib import Path\n'
+        'ROOT = Path(__file__).resolve().parent.parent\n'
+        '(ROOT / "docs" / "x").write_text("y")\n', encoding="utf-8")
+    (root / ".substrate").mkdir()
+    (root / ".substrate" / "install.json").write_text("{}", encoding="utf-8")
+    gate = [sys.executable, "-I", str(root / "scripts" / "check_raw_file_io.py"), "--root", str(root)]
+    p = subprocess.run(gate, capture_output=True, text=True, timeout=120)
+    assert p.returncode == 0, "the list is not used: " + p.stdout + p.stderr
+    (root / "scripts" / "_substrate_surfaces.py").write_text("raise RuntimeError('boom')\n", encoding="utf-8")
+    p = subprocess.run(gate, capture_output=True, text=True, timeout=120)
+    assert p.returncode == 1 and "planted.py" in p.stderr, p.stdout + p.stderr
+
+
+def test_the_list_of_the_kits_scripts_is_the_folder() -> None:
+    """A script missing from the list is taken for the project's wherever the kit is installed."""
+    if not (ROOT / "bootstrap.sh").exists():
+        pytest.skip("kit-source inventory check")
+    import _substrate_surfaces as surfaces
+    assert {p.name for d in ("scripts", "extras") for p in (ROOT / d).glob("*.py")} == surfaces.KIT_SCRIPTS
+    # The list is of names in the folder itself, so a script in a folder below would escape it.
+    assert not [p for d in ("scripts", "extras") for p in (ROOT / d).glob("*/**/*.py")]
+
+
 def test_raw_io_gate_never_drops_a_call_in_silence(tmp_path) -> None:
     """v3.8.45 in-release (ast-parsing checklist BLOCK): the refactor that fixed
     keyword operands REINTRODUCED the silent drop it was written to remove. A
@@ -7802,10 +7834,8 @@ def test_raw_io_allowlist_does_not_silently_cover_extra_sites(tmp_path) -> None:
     _sh.copytree(SCRIPTS, root / "scripts", ignore=_sh.ignore_patterns("__pycache__"))
     src = root / "scripts" / "run_substrate_evals.py"
     text = src.read_text(encoding="utf-8")
-    # A THIRD site under an entry reviewed for two. (v3.8.46: the TRACES.mkdir
-    # exemption this used to plant against was DELETED — that site is guarded
-    # now — so the over-count is exercised against the surviving two-site
-    # copytree exemption instead.)
+    # A SECOND site under an entry reviewed for one (two until v3.15.12, when both
+    # evals came to call _stage_scripts).
     text += ('\n\ndef _round28_extra():\n'
              '    import shutil as _sh2\n'
              '    _sh2.copytree(SCRIPTS, TRACES / "x")\n')
@@ -7814,7 +7844,7 @@ def test_raw_io_allowlist_does_not_silently_cover_extra_sites(tmp_path) -> None:
                         "--root", str(root)], capture_output=True, text=True, timeout=120)
     out = p.stdout + p.stderr
     assert p.returncode == 1, f"an extra site inherited a reviewed exemption: {out}"
-    assert "matched 3 call sites but was reviewed for 2" in out, out
+    assert "matched 2 call sites but was reviewed for 1" in out, out
 
 
 def test_raw_io_gate_propagation_resolves_the_right_definition(tmp_path) -> None:

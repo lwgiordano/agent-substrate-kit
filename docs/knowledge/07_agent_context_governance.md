@@ -1,6 +1,6 @@
 ---
 purpose: Agent context inventory, harness scanning, budgets, and doc drift.
-last_human_reviewed: 2026-12-22
+last_human_reviewed: 2026-12-25
 asserts:
   - scripts/_doc_common.py::def knowledge_prose_bytes
   - scripts/check_doc_drift.py::def _worktree_stale
@@ -62,10 +62,10 @@ generated consumer knowledge entry point and installed knowledge template are
 substrate-owned.
 
 `KIT_TEST_FILES` classifies the kit's copied tests by exact filename so a fresh
-install is not counted as new project-code sprawl. A discovery test compares
-the inventory with the source tree's actual top-level test modules; the
-`code_shape.py` fallback must match. Arbitrary consumer tests remain project
-code, and classification does not change which heavy tests bootstrap strips.
+install is not counted as new project-code sprawl. `KIT_SCRIPTS` names its
+Python scripts. Tests compare both lists with the source tree, and the
+`code_shape.py` fallback must match. A consumer's own tests remain project
+code, and this does not change which heavy tests bootstrap strips.
 
 The behavioral smoke runs the real scanner independently for root instructions,
 HISTORY, the stable knowledge entry point, a randomized knowledge sibling, and a

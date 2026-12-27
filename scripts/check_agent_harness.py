@@ -217,6 +217,24 @@ def _glob(pats):
                 (bad if linked else out).add(p)
             elif p.exists(): bad.add(p)
     return out, links, bad
+def _sandbox_placeholder(p):
+    # v3.15.13: on Linux, Claude Code's sandbox lays /dev/null over each settings path a command
+    # must not create (.mcp.json, .claude/launch.json and others, whether or not the project has
+    # one), so this check blocked every commit made in the sandbox. Such a path is left out only
+    # when Git, asked about ROOT, answers that it does not track it. The sandbox lays the same
+    # device over a file the Read rules hide, and a surface the project ships must be scanned: a
+    # tracked one still blocks, and so does everything when Git gives no answer.
+    import subprocess
+    try:
+        here,null=os.lstat(p),os.stat(os.devnull)
+        if not (stat.S_ISCHR(here.st_mode) and stat.S_ISCHR(null.st_mode)
+                and here.st_rdev==null.st_rdev): return False
+        r=subprocess.run(["git","-C",str(ROOT),"-c","core.fsmonitor=false","--literal-pathspecs",
+                          "ls-files","-z","--",p.relative_to(ROOT).as_posix()],
+                         capture_output=True, timeout=30,
+                         env={k:v for k,v in os.environ.items() if not k.startswith("GIT_")})
+        return r.returncode==0 and not r.stdout
+    except (OSError, ValueError, subprocess.SubprocessError): return False
 def _linked_worktree(d):
     # v3.9.1: a registered linked worktree nested under ROOT (the Claude app's
     # .claude/worktrees/<name>) is ANOTHER working tree — its own hooks scan it and a
@@ -244,12 +262,13 @@ def main():
     context,code=_outside_trees(context),_outside_trees(code)
     ctx_links,code_links=_outside_trees(ctx_links),_outside_trees(code_links)
     ctx_bad,code_bad=_outside_trees(ctx_bad),_outside_trees(code_bad)
+    held={p for p in ctx_bad|code_bad if p not in skip and _sandbox_placeholder(p)}
     findings=[]
     for p in sorted((ctx_links|code_links)):
         if p in skip: continue
         rel=p.relative_to(ROOT).as_posix()
         findings.append(("governed surface is a symlink (redirects/hides the scan)", rel, 0))
-    for p in sorted((ctx_bad|code_bad)):
+    for p in sorted((ctx_bad|code_bad)-held):
         if p in skip: continue
         rel=p.relative_to(ROOT).as_posix()
         findings.append(("governed surface is not a private regular file "
@@ -338,5 +357,6 @@ def main():
     # in the output rather than indistinguishable from a real pass. The full
     # `manage.sh check` remains the authority — check_harness_smoke re-runs this
     # scanner against known-bad payloads and catches a redirected root.
-    print(f'agent-harness: ok ({len(context|code)} files scanned under {ROOT})'); return 0
+    left=f'; {len(held)} path(s) left out that the sandbox holds empty' if held else ''
+    print(f'agent-harness: ok ({len(context|code)} files scanned under {ROOT}{left})'); return 0
 if __name__=='__main__': sys.exit(main())

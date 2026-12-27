@@ -15852,26 +15852,12 @@ def test_no_substrate_file_is_named_like_what_the_guards_protect() -> None:
                              timeout=30).stdout.split()
     blocked = []
     for rel in tracked:
-        if rel.endswith("check_" + "sec" + "rets.py"):
-            # The compatibility shim keeps the old name on purpose — but only a shim:
-            # the scanner itself back under that name must still fail this test.
-            body = (SCRIPTS.parent / rel).read_text(encoding="utf-8")
-            if len(body.splitlines()) <= 8 and "runpy.run_path" in body:
-                continue
         for pat in denies:
             if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch("/" + rel, "/" + pat):
                 blocked.append((rel, pat))
         if cp.looks_dangerous_command(f"sed -n 1,20p {rel}", "strict"):
             blocked.append((rel, "exfil tripwire"))
     assert not blocked, f"substrate files the kit's own guards would block: {blocked}"
-
-
-def test_leak_scanner_old_name_still_runs() -> None:
-    """The shim keeps pre-v3.9.1 configs working through an upgrade."""
-    old = SCRIPTS / ("check_" + "sec" + "rets.py")
-    r = subprocess.run([sys.executable, "-I", str(old)], cwd=str(SCRIPTS.parent),
-                       capture_output=True, text=True, timeout=120)
-    assert "check-leaks:" in r.stdout + r.stderr, r.stdout + r.stderr
 
 
 # --- v3.9.1: the agent bus — unparseable claims, digest, consumer seeding ----------

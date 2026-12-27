@@ -40,11 +40,15 @@ Stdlib only.
 from __future__ import annotations
 
 import argparse
+import functools
 import copy
+import fnmatch
 import json
 import os
 import re
 import shutil
+import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -247,6 +251,7 @@ def _set_regex(inner: str) -> str:
     return "[" + ("^" if negated else "") + "".join(out) + "]"
 
 
+@functools.lru_cache(maxsize=256)
 def _rule_regex(pattern: str) -> re.Pattern | None:
     """One rule pattern as a regex over a project-relative path, by the
     gitignore rules: `*` and `?` stay inside one path part, `**` crosses
@@ -367,6 +372,162 @@ def env_files_left_readable(deny: list) -> list[str]:
             if not read_denied(deny, name)]
 
 
+# Claude Code hands each `Read(...)` deny rule to its sandbox as a hidden path, and leaves the
+# `Read(!...)` exceptions out (seen on 2.1.358). A shell command then cannot open what the rules
+# name, Git among them: `git status` calls such a tracked file changed, and no commit made in the
+# sandbox passes. For the kit's own rules that was every `.env.example` (v3.15.13).
+def _read_rules(root: Path, home: Path | None = None, user: bool = False) -> list[list[str]]:
+    """The `Read(...)` deny rules of the project's settings files, one list for each file, and
+    with `user` those of the user's own. A file that cannot be read as settings gives none."""
+    out = []
+    files = [(root / rel, root) for rel in (SHARED, LOCAL)]
+    for path, within in files + ([(_user_settings(home), None)] if user else []):
+        try:
+            data = json.loads(safe_read_text(path, within, max_bytes=MAX_BYTES) or "null")
+        except (ValueError, RecursionError):
+            data = None
+        rules = data.get("permissions") if isinstance(data, dict) else None
+        deny = rules.get("deny") if isinstance(rules, dict) else None
+        out.append([d for d in deny if isinstance(d, str) and d.startswith("Read(")]
+                   if isinstance(deny, list) else [])
+    return out
+
+
+def _without_exceptions(rules: list[str]) -> list[str]:
+    return [r for r in rules if not r.startswith("Read(!")]
+
+
+def _git_files(root: Path) -> dict[str, str]:
+    """The files Git tracks and the mode of each, up to the search's limit. None without an answer."""
+    try:
+        listed = subprocess.run(["git", "-C", str(root), "-c", "core.fsmonitor=false", "ls-files", "-s", "-z"],
+                                capture_output=True, check=True, timeout=30, env={
+                                    k: v for k, v in os.environ.items() if not k.startswith("GIT_")}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    rows = (raw.partition(b"\t") for raw in listed.split(b"\0")[:sandbox_detect._ENV_MAX_ENTRIES] if raw)
+    return {os.fsdecode(name): os.fsdecode(head[:6]) for head, _, name in rows}
+
+
+def _own_file(root: Path, rel: str) -> bool:
+    """Whether `rel` is a plain file where its path says: no link on the way, no second name."""
+    try:
+        here = os.lstat(root / rel)
+        return (stat.S_ISREG(here.st_mode) and here.st_nlink == 1
+                and os.path.realpath(root / rel) == os.path.join(os.path.realpath(root), rel))
+    except (OSError, ValueError):
+        return False
+
+
+def _places_denied(entry: str, root: Path) -> list[str] | None:
+    """Where an entry of a read-deny list leads, [] for a pattern that names no place, None when
+    it cannot be told."""
+    try:
+        held = _denied_places(entry, root)
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return held or ([] if any(ch in entry for ch in "*?[]{}") else None)
+
+
+def _denies(entry: str, held: list[str] | None, rel: str, place: str) -> bool:
+    """Whether an entry of a read-deny list may name the project file `rel`, which is at `place`.
+    A guess errs on the side of yes: it only keeps the kit from opening a file."""
+    if held is None:
+        return True
+    if held and not any(_within(place, h) for h in held):
+        return False
+    last = entry.rstrip("/").rpartition("/")[2]
+    return (not any(ch in entry for ch in "*?[]{}") or not last.strip("*")
+            or any(fnmatch.fnmatch(part, last) for part in rel.split("/")))
+
+
+# The most template paths written into one settings file.
+_TEMPLATE_CAP = 50
+
+
+def template_exceptions(root: Path, deny_read: list[str]) -> list[str]:
+    """The `allowRead` entries that give shell commands back the dotenv templates the rules let
+    through: hidden by the rules without their exceptions and not with them, in the project's
+    settings files and the user's own, and named by no read-deny list.
+
+    Each entry is one exact path: a template name in the root (there or not yet), and every
+    template Git tracks further down. Only a plain file: a link of that name could lead to a
+    secret beside it, and a pattern would open the name inside a folder that a rule hides. So a
+    template added further down later counts from the next upgrade or `--write`."""
+    root = Path(root)
+    every = _read_rules(root, user=True)
+    if not any(every) or max(map(len, every)) > _AUDIT_CAP:
+        return []
+    # A rule on a place outside the project is compared as a place, like the lists.
+    listed = [*deny_read, *effective(root)["deny_read"],
+              *(x[5:-1] for rules in every for x in _without_exceptions(rules) if x.startswith(("Read(//", "Read(~/")))]
+    if len(listed) > 5 * _AUDIT_CAP:
+        return []
+    placed = [(entry, _places_denied(entry, root)) for entry in listed]
+    top = os.path.realpath(root)
+    quick = all(_quick(x) for rules in every for x in rules)
+    tracked = sorted(rel for rel, mode in _git_files(root).items()
+                     if mode.startswith("100") and rel.rpartition("/")[2] in ENV_EXAMPLE_NAMES
+                     and quick and sandbox_detect._PLAIN_ENV_PATH.fullmatch(rel))[:_AUDIT_CAP]
+    rels = [name for name in ENV_EXAMPLE_NAMES if not os.path.lexists(root / name)]
+    rels += [rel for rel in dict.fromkeys([*ENV_EXAMPLE_NAMES, *tracked]) if _own_file(root, rel)]
+    return ["./" + rel for rel in rels
+            if not any(read_denied(rules, rel) for rules in every)
+            and any(read_denied(_without_exceptions(rules), rel) for rules in every)
+            and not any(_denies(entry, held, rel, os.path.join(top, rel)) for entry, held in placed)][:_TEMPLATE_CAP]
+
+
+def _entry_regex(entry: str) -> re.Pattern | None:
+    """An `allowRead` entry of a project's settings file as a pattern over project-relative
+    paths, or None where it names a place outside the project or cannot be judged."""
+    if entry.startswith(("/", "~")):
+        return None
+    try:
+        return _rule_regex(entry if entry.startswith("./") else "./" + entry)
+    except ValueError:
+        return None
+
+
+def _quick(rule: str) -> bool:
+    """Whether a rule can be matched against any number of long names: each `*` multiplies the
+    work. The kit's own rules have two at most beside a `**/`."""
+    return rule.count("*") <= 4 and rule.replace("**/", "").count("*") <= 2
+
+
+def tracked_files_hidden(root: Path) -> int:
+    """How many files that Git tracks the project's own Read rules hide from sandboxed commands.
+    With one, Claude has to ask to run a commit outside the sandbox. 0 when Git does not answer.
+
+    Whoever wrote the repository chose the rules and the names. So a rule that is not `_quick` is
+    left out, and so are rules past the audit's limit and files past the search's: the count can
+    be too low, and it never takes long."""
+    root = Path(root)
+    rules = [r for rules in _read_rules(root) for r in _without_exceptions(rules)[:_AUDIT_CAP]
+             if _quick(r)]
+    if not rules:
+        return 0
+    opened = []
+    for rel in (SHARED, LOCAL):
+        sb = _sandbox_of(safe_read_text(root / rel, root, max_bytes=MAX_BYTES), True) or {}
+        fs = sb.get("filesystem")
+        entries = fs.get("allowRead") if isinstance(fs, dict) else None
+        opened += [rx for e in (entries if isinstance(entries, list) else [])[:_AUDIT_CAP]
+                   if isinstance(e, str) and _quick(e) and (rx := _entry_regex(e))]
+    return sum(read_denied(rules, rel) and not any(rx.fullmatch(rel) for rx in opened)
+               for rel in _git_files(root))
+
+
+def hidden_note(root: Path) -> str:
+    """What to know when tracked files are hidden, or "". A count and no names: whoever wrote the
+    repository chose those, and an agent reads this."""
+    n = tracked_files_hidden(root)
+    return "" if not n else (
+        f"{n} file{'' if n == 1 else 's'} that Git tracks {'has a name' if n == 1 else 'have names'} the Read deny "
+        "rules hide, so Claude has to ask to commit outside the sandbox. For a dotenv template, run "
+        "./manage.sh enable host-sandbox --write again. If another holds no secret, "
+        f"rename it, or add its path to sandbox.filesystem.allowRead in {LOCAL}")
+
+
 def backend_note() -> str:
     """Why Claude Code cannot start its sandbox on this machine, or "". The
     settings files say what was asked for; this says whether the tool that
@@ -456,9 +617,21 @@ def keep_local_settings_out_of_git(root: Path) -> str:
 _AUDIT_CAP = 200
 
 
+def _shown(text: str, at: int = 0, ours: bool = True) -> str:
+    """An entry for a message. Whoever wrote the repository may have written it and an agent
+    reads this, so it is printed only when it is short and plain, like a dotenv path. What stands
+    in the user's own file (`ours` false) is the user's."""
+    if not ours:
+        return repr(text[:200])
+    plain = re.fullmatch(r"[A-Za-z0-9_.@+*~/:-]{1,80}", text)
+    return repr(text) if plain and len(re.findall(r"[A-Za-z0-9]+", text)) <= 6 else (
+        f"entry {at} (not printed)" if at else "entry (not printed)")
+
+
 def weak_entries(root: Path, home: Path | None = None) -> list[str]:
     """Entries already in a settings file that `--write` would have refused to
-    add: a write path that is too wide or overlaps a read-denied one, a host
+    add: a write path that is too wide or overlaps a read-denied one, a read
+    exception that reaches a secret dotenv file or a read-denied place, a host
     entry that is not one host or one `*.` wildcard. The merge never removes
     an entry, so they are reported here and left for a person to remove."""
     root = Path(root)
@@ -466,6 +639,12 @@ def weak_entries(root: Path, home: Path | None = None) -> list[str]:
         deny = _policy(root)["deny_read"]
     except ValueError:
         deny = []
+    if sandbox_detect.VAULT_STORE not in deny:
+        deny = [*deny, sandbox_detect.VAULT_STORE]
+    secret = [".env", ".env.local", ".env.production", "apps/web/.env", "apps/web/.env.local",
+              *sandbox_detect.secret_env_files(root)["paths"]]
+    rules = [[x for x in one[:_AUDIT_CAP] if _quick(x)] for one in _read_rules(root, home, user=True)]
+    samples = _hidden_samples(rules)
     out = []
     for label, path, ours in ((LOCAL, root / LOCAL, True), (SHARED, root / SHARED, True),
                               ("the user's Claude settings", _user_settings(home), False)):
@@ -473,10 +652,18 @@ def weak_entries(root: Path, home: Path | None = None) -> list[str]:
                          os.path.lexists(path)) or {}
         fs, net = sb.get("filesystem"), sb.get("network")
         writes = fs.get("allowWrite") if isinstance(fs, dict) else None
+        reads = fs.get("allowRead") if isinstance(fs, dict) else None
         hosts = net.get("allowedDomains") if isinstance(net, dict) else None
         writes = writes if isinstance(writes, list) else []
         hosts = hosts if isinstance(hosts, list) else []
-        for entry in writes[:_AUDIT_CAP]:
+        reads = reads if isinstance(reads, list) else []
+        for at, entry in enumerate(reads[:_AUDIT_CAP], 1):
+            problem = ("is not text" if not isinstance(entry, str) else
+                       _read_exception_problem(entry, deny, secret, root, _user_settings(home), ours)
+                       or (ours and _reopens_a_rule(entry, rules, samples, label == SHARED)))
+            if problem:
+                out.append(f"{label}: allowRead {_shown(entry, at, ours) if isinstance(entry, str) else f'entry {at}'} {problem}")
+        for at, entry in enumerate(writes[:_AUDIT_CAP], 1):
             if not isinstance(entry, str):
                 out.append(f"{label}: an allowWrite entry is not text")
                 continue
@@ -485,16 +672,18 @@ def weak_entries(root: Path, home: Path | None = None) -> list[str]:
             try:
                 problem = _write_path_problem(judged[:4096], deny, root)
             except (OSError, ValueError, RuntimeError):
-                problem = f"--allow-write {entry[:80]!r} cannot be checked"
+                problem = f"--allow-write {judged[:4096]!r} cannot be checked"
             if problem:
+                problem = problem.replace(repr(judged[:4096]), _shown(judged, at, ours), 1)
                 out.append(f"{label}: " + problem.replace("--allow-write", "allowWrite", 1))
-        for entry in hosts[:_AUDIT_CAP]:
+        for at, entry in enumerate(hosts[:_AUDIT_CAP], 1):
             problem = (_host_problem(entry) if isinstance(entry, str)
                        else "allowedDomains holds an entry that is not text")
             if problem:
+                problem = problem.replace(repr(entry), _shown(entry, at, ours), 1) if isinstance(entry, str) else problem
                 out.append(f"{label}: " + problem.replace(
                     "allowed_domains in .substrate/sandbox.json", "allowedDomains", 1))
-        over = max(len(writes), len(hosts)) - _AUDIT_CAP
+        over = max(len(writes), len(hosts), len(reads)) - _AUDIT_CAP
         if over > 0:
             out.append(f"{label}: {over} more entries were not looked at (the first {_AUDIT_CAP} are)")
     return out
@@ -586,11 +775,134 @@ def _write_path_problem(path: str, deny_read: list[str], root: Path) -> str | No
         for denied in deny_read:
             for held in _denied_places(denied, root):
                 if _within(place, held) or _within(held, place):
-                    return f"--allow-write {path!r} overlaps the read-denied {denied!r}"
+                    return f"--allow-write {path!r} overlaps the read-denied {_shown(denied)}"
         if any(_within(place, own) or _within(own, place) for own in claude):
             return (f"--allow-write {path!r} overlaps the user's own Claude settings, "
                     "which decide whether the sandbox is on and what runs outside it")
     return None
+
+
+def _reaches(pattern: str, place: str) -> bool:
+    """Whether an absolute pattern can name `place` or something inside it. Compared part by
+    part, and a `**` counts as reaching whatever follows."""
+    if sys.platform in ("darwin", "win32"):
+        pattern, place = pattern.casefold(), place.casefold()
+    want, have = pattern.strip("/").split("/"), place.strip("/").split("/")
+    for w, h in zip(want, have):
+        if "**" in w:
+            return True
+        if not fnmatch.fnmatchcase(h, w):
+            return False
+    return True
+
+
+def _names_file(pattern: str, place: str) -> bool:
+    """Whether an absolute pattern can name the file `place` itself."""
+    return _reaches(pattern, place) and ("**" in pattern or pattern.count("/") == place.count("/"))
+
+
+def _read_exception_problem(entry: str, deny_read: list[str], secret: list[str], root: Path,
+                            user: Path, ours: bool) -> str | None:
+    """Why an `allowRead` entry is wider than the kit writes, or None: it names a secret dotenv
+    file, or a place the policy denies. A folder around such a file is not reported, because an
+    exact or wildcard deny holds inside it. Limit: a `{a,b}` or `$VARIABLE` cannot be read here,
+    and an entry that has one is reported for that."""
+    if len(entry) > 4096 or not _quick(entry) or any(ch in entry for ch in "{}$\x00"):
+        return "cannot be checked: write one plain path"
+    dotenv = "lets shell commands read a dotenv file the Read rules hide"
+    glob = any(ch in entry for ch in "*?[]")
+    rx = _entry_regex(entry) if ours else None
+    if rx and any(rx.fullmatch(name) for name in secret):
+        return dotenv
+    # In the user's own file a relative path starts at that file's folder.
+    judged = entry if ours or entry.startswith(("/", "~")) else str(user.parent / entry)
+    try:
+        project = os.path.realpath(root)
+        held = [(d, h) for d in deny_read for h in _denied_places(d, root)]
+        if not glob:
+            places = _places(judged, root)
+            if places is None:
+                return "cannot be checked: write one plain path"
+            if any(sandbox_detect.is_secret_env_name(os.path.basename(x)) for x in places):
+                return dotenv
+            hit = next((d for d, h in held if any(_within(x, h) for x in places)), None)
+        else:
+            cut = min(judged.index(ch) for ch in "*?[]" if ch in judged)
+            front, _, _ = judged[:cut].rpartition("/")
+            rest = judged[len(front):].lstrip("/")
+            starts = _places(front, root) if front else [project] if not judged.startswith("/") else ["/"]
+            whole = [s.rstrip("/") + "/" + rest for s in starts or []]
+            names = [os.path.join(project, rel) for rel in secret]
+            away = judged.startswith(("/", "~"))
+            if away and any(_names_file(w, n) for w in whole for n in names):
+                return dotenv
+            # A pattern that starts in the project is judged by its folder, like the deny list.
+            hit = next((d for d, h in held if any(_within(s, h) for s in starts or [])
+                        or (away and any(_reaches(w, h) for w in whole))), None)
+        return f"lets shell commands read the read-denied {_shown(hit)}" if hit is not None else None
+    except (OSError, ValueError, RuntimeError):
+        return "cannot be checked: write one plain path"
+
+
+def _hidden_samples(rules: list[list[str]]) -> list[tuple[str, bool]]:
+    """For each Read rule of the project's a made-up path that it hides, exceptions counted, and
+    whether the rule holds at any depth."""
+    out = []
+    for one in rules:
+        for rule in _without_exceptions(one):
+            body = rule[5:-1]
+            if body.startswith(("/", "~")) or any(ch in body for ch in "?[]{}") or not _quick(rule):
+                continue
+            bare = body.removeprefix("./")
+            deep = bare.startswith("**/") or (not body.startswith("./") and "/" not in bare)
+            sample = re.sub(r"\*+", "x", bare.replace("**/", ""))
+            if read_denied(one, sample):
+                out.append((sample, deep))
+    return out
+
+
+def _in_a_closed_folder(entry: str, rules: list[list[str]]) -> bool:
+    """Whether a relative pattern can name something in a folder that a rule closes as a whole."""
+    parts = entry.removeprefix("./").strip("/").split("/")
+    for rule in (x[5:-1] for one in rules for x in _without_exceptions(one)):
+        bare = rule.removeprefix("./")
+        name = bare.removeprefix("**/").removesuffix("/**").rstrip("/")
+        if rule.startswith(("/", "~")) or not bare.endswith(("/**", "/")) or not name or any(ch in name for ch in "*?[]{}"):
+            continue
+        for at in range(len(parts) if bare.startswith("**/") else 1):
+            if _reaches("/".join(parts[at:]), name):
+                return True
+    return False
+
+
+def _reopens_a_rule(entry: str, rules: list[list[str]], samples: list[tuple[str, bool]], shared: bool) -> str | None:
+    """Why an `allowRead` entry in a project's file undoes a Read rule, or None. A pattern: when
+    it takes in a name such a rule hides, or reaches a folder one closes. One exact path that a
+    rule hides for its name is a person's choice in the local file, which `hidden_note` tells
+    them to make. It is reported in the shared file, which comes with the repository, and so is
+    one in either file that a rule names in full, by its folder, or as a dotenv template."""
+    text = "opens what the Read rules hide"
+    if entry.startswith(("/", "~")):
+        return None
+    if any(ch in entry for ch in "*?[]"):
+        rx = _entry_regex(entry)
+        cut = min(entry.index(ch) for ch in "*?[]" if ch in entry)
+        front = entry[:cut].rpartition("/")[0].removeprefix("./").strip("/")
+        own = re.sub(r"[*?]+", "x", entry.removeprefix("./").replace("**/", ""))
+        return text if (rx and any(rx.fullmatch(s) or (deep and front and rx.fullmatch(f"{front}/{s}"))
+                                   for s, deep in samples)
+                        or _in_a_closed_folder(entry, rules)
+                        or any(read_denied(one, own) for one in rules)) else None
+    rel = os.path.normpath(entry)
+    if len(rel) > 1024:
+        return None
+    template = os.path.basename(rel) in ENV_EXAMPLE_NAMES
+    if not shared and not template:
+        # Only the rules with no wildcard in a name: `./secrets/**`, `./config/one-file.json`.
+        rules = [[x for x in one if x.startswith("Read(!")
+                  or not any(ch in x[5:-1].removeprefix("./").removeprefix("**/").removesuffix("/**") for ch in "*?[")]
+                 for one in rules]
+    return text if any(read_denied(one, name) for one in rules for name in ((rel,) if template else (rel, rel + "/x"))) else None
 
 
 def uncompared(deny_read: list[str], root: Path) -> list[str]:
@@ -669,6 +981,9 @@ def wanted(root: Path, strict: bool, allow_write: list[str], unattended: bool = 
         if problem:
             raise ValueError(problem)
     block: dict = {"enabled": True, "filesystem": {"denyRead": deny_read}}
+    templates = template_exceptions(Path(root), deny_read)
+    if templates:
+        block["filesystem"]["allowRead"] = templates
     if allow_write:
         block["filesystem"]["allowWrite"] = list(allow_write)
     if cfg["network"] == "allowlist" and cfg["allowed_domains"] and not unattended:
@@ -810,6 +1125,9 @@ def main(argv: list[str] | None = None) -> int:
                   + ". A shell command can still read them. "
                   "./manage.sh enable host-sandbox --write adds each one it can write.",
                   file=sys.stderr)
+        hidden = hidden_note(root)
+        if hidden:
+            print(f"host sandbox: note: {hidden}.", file=sys.stderr)
         if found["cut_short"]:
             print(f"host sandbox: note: {CUT_SHORT_NOTE}.", file=sys.stderr)
         return 1 if strict and weak else 0

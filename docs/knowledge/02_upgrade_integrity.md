@@ -6,7 +6,7 @@ asserts:
   - scripts/substrate_upgrade.py::_exec_module_from_source
   - scripts/substrate_upgrade.py::_apply_capability_floor
   - scripts/substrate_upgrade.py::NEVER_OVERWRITTEN
-last_human_reviewed: 2026-12-22
+last_human_reviewed: 2026-12-27
 covers:
   - bootstrap.sh
   - manage.sh
@@ -86,7 +86,7 @@ surface inventory must also load independently, and the writer's exported
 ownership constants must match it; a self-consistent fallback is not authority.
 The writer's own stripped-install fallback is tested against the canonical
 install-owned and optional inventories so an import failure cannot silently
-shrink the provenance baseline.
+shrink the baseline.
 
 After a successful write, and only then, the upgrade runs the kit's
 `host_sandbox.py --auto` on the target, not the copy beside the target's
@@ -97,12 +97,15 @@ upgrade's exit code ([install](01_install_adoption.md)). The render itself is
 given `--no-host-sandbox`: it runs before the project's own config is
 restored, so an opt-out there would not yet count.
 
+A file the kit stops shipping has a `_retire` line in `bootstrap.sh` with the Git
+hash of every text the kit gave it. A `--force` render deletes a file that holds
+one of those texts and says so; an edited copy stays and is named.
+
 Three files are never drift-checked and never hashed into the baseline, because
 a render never overwrites them: `.gitignore` and `.gitattributes`, which an
 install only appends to, and `.claude/settings.local.json`, the machine's own
 file, into which the upgrade only merges the sandbox block. Each changes in
-ordinary use: a person or the vault adds an ignore line, Claude Code saves a
-permission. A record from before v3.15.2 still holds their hashes, so the
+ordinary use. A record from before v3.15.2 still holds their hashes, so the
 upgrade skips them by name as well. An edit to a file the render
 does overwrite still refuses, and a link at either file an install appends to
 is refused before the render starts, as it is for a baselined file.

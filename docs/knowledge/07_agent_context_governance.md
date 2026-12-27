@@ -1,6 +1,6 @@
 ---
 purpose: Agent context inventory, harness scanning, budgets, and doc drift.
-last_human_reviewed: 2026-12-25
+last_human_reviewed: 2026-12-27
 asserts:
   - scripts/_doc_common.py::def knowledge_prose_bytes
   - scripts/check_doc_drift.py::def _worktree_stale
@@ -177,10 +177,8 @@ a parent replacement cannot silently serve stale bytes.
 ## Nested session worktrees
 
 A host may place a session's linked worktree inside the checkout
-(`.claude/worktrees/<name>`). Without a skip, every tree walker scanned that
-worktree's copy of the substrate as if it were this repo's own: the harness
-reported its `.claude/` files as ungoverned, drift reported its modules as
-uncovered, and the install baseline vouched for its files. `nested_worktrees()`
+(`.claude/worktrees/<name>`). Without a skip, every tree walker reads that
+worktree's copy of the substrate as this repo's own. `nested_worktrees()`
 in `_substrate_surfaces.py` returns a directory only when `git worktree list`
 names it AND its `.git` file and the admin directory's `gitdir` point at each
 other; when git cannot answer, it returns nothing, so the scan fails toward
@@ -190,8 +188,12 @@ nested in the tree cannot answer for the root. `check_agent_harness.py` does not
 re-reads both link files through its own guarded reader before skipping. A
 scan run INSIDE a worktree still scans that worktree, including under the
 `GIT_DIR`/`GIT_INDEX_FILE` a git hook exports. Drift, leak scanning, CODEOWNERS
-coverage, code shape, the install baseline, and upgrade coverage all use the
-same skip; `under()` requires a path boundary so `wt2/` is not inside `wt`.
+coverage, code shape, the install baseline, and upgrade coverage use the same
+skip.
+
+On Linux, Claude Code's sandbox lays `/dev/null` over settings paths a command
+must not create. The agent check leaves out such a path when Git does not track
+it, and prints how many. Any other device, or a tracked path, is a BLOCK.
 
 `AGENT_BUS.md` is both an agent-read surface and the audit coordination channel,
 so it is scanned with one legacy-compatibility carve-out: only exact

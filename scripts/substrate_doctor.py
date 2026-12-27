@@ -455,6 +455,11 @@ def _host_sandbox_row():
         if weak:
             reason += (f'; {len(weak)} entr{"y" if len(weak) == 1 else "ies"} wider than the kit would '
                        'write (`./manage.sh enable host-sandbox --check` lists them)')
+        try:
+            hidden = host_sandbox.hidden_note(ROOT)
+        except Exception:
+            hidden = ''
+        if hidden: reason += '; ' + hidden
         # On, with a dotenv file its read-deny list does not name: that file is
         # as readable as with the sandbox off.
         unnamed = _env_exposure()

@@ -3635,8 +3635,8 @@
     {
       "id": "host-sandbox-audit-is-bounded",
       "file": "scripts/host_sandbox.py",
-      "find": "        for entry in writes[:_AUDIT_CAP]:\n",
-      "replace": "        for entry in writes:\n",
+      "find": "        for at, entry in enumerate(writes[:_AUDIT_CAP], 1):\n",
+      "replace": "        for at, entry in enumerate(writes, 1):\n",
       "tests": [
         "tests/test_host_sandbox.py::test_the_audit_of_existing_entries_is_bounded"
       ],
@@ -11941,6 +11941,396 @@
         "tests/test_existing_projects.py::test_the_kits_evals_pass_in_a_project_with_scripts_of_its_own"
       ],
       "why": "two evals fail in every project that has such a script of its own"
+    },
+    {
+      "id": "retired-file-taken-out",
+      "file": "bootstrap.sh",
+      "find": "    [ \"$h\" = \"$o\" ] || continue\n",
+      "replace": "    continue\n",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_the_kit_no_longer_ships_is_taken_out"
+      ],
+      "why": "a file the kit no longer ships stays in the project; a hidden one stops every commit in the sandbox"
+    },
+    {
+      "id": "retired-file-only-the-kits-text",
+      "file": "bootstrap.sh",
+      "find": "    [ \"$h\" = \"$o\" ] || continue\n",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_retired_file_that_is_not_the_kits_text_stays"
+      ],
+      "why": "a project's edited copy of a retired file is deleted"
+    },
+    {
+      "id": "retired-file-not-a-link",
+      "file": "bootstrap.sh",
+      "find": "|| [ ! -f \"$d\" ] || [ -L \"$d\" ] || _listed \"$d\" own; then return 0; fi",
+      "replace": "|| [ ! -f \"$d\" ] || _listed \"$d\" own; then return 0; fi",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_retired_file_that_is_not_the_kits_text_stays"
+      ],
+      "why": "a link at a retired path is deleted"
+    },
+    {
+      "id": "retired-file-listed",
+      "file": "bootstrap.sh",
+      "find": "\n_retire scripts/",
+      "replace": "\n: _retire scripts/",
+      "tests": [
+        "tests/test_existing_projects.py::test_every_text_a_retired_file_had_is_on_its_line"
+      ],
+      "why": "the installer is never told to take the retired file out"
+    },
+    {
+      "id": "retired-file-not-called-the-projects",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "if rel not in gone and not replaces(rel)]",
+      "replace": "if not replaces(rel)]",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_the_kit_no_longer_ships_is_taken_out"
+      ],
+      "why": "the upgrade says it leaves a file as it is, and then removes it"
+    },
+    {
+      "id": "sandbox-template-exceptions",
+      "file": "scripts/host_sandbox.py",
+      "find": "        block[\"filesystem\"][\"allowRead\"] = templates",
+      "replace": "        pass",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_sandbox_lets_shell_commands_read_the_dotenv_templates"
+      ],
+      "why": "Git cannot read a tracked dotenv template in the sandbox, so no commit passes there"
+    },
+    {
+      "id": "sandbox-template-further-down",
+      "file": "scripts/host_sandbox.py",
+      "find": "dict.fromkeys([*ENV_EXAMPLE_NAMES, *tracked])",
+      "replace": "dict.fromkeys([*ENV_EXAMPLE_NAMES])",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_sandbox_lets_shell_commands_read_the_dotenv_templates"
+      ],
+      "why": "a template in a folder stays hidden, so no commit passes in the sandbox"
+    },
+    {
+      "id": "sandbox-template-only-a-plain-file",
+      "file": "scripts/host_sandbox.py",
+      "find": " if _own_file(root, rel)]",
+      "replace": "]",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_link_with_a_templates_name_is_not_let_through"
+      ],
+      "why": "a link with a template's name opens the secret it leads to"
+    },
+    {
+      "id": "sandbox-template-no-second-name",
+      "file": "scripts/host_sandbox.py",
+      "find": "S_ISREG(here.st_mode) and here.st_nlink == 1",
+      "replace": "S_ISREG(here.st_mode)",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_link_with_a_templates_name_is_not_let_through"
+      ],
+      "why": "a second name for a secret file is opened to shell commands"
+    },
+    {
+      "id": "sandbox-template-denied-by-a-rule",
+      "file": "scripts/host_sandbox.py",
+      "find": "            if not any(read_denied(rules, rel) for rules in every)\n",
+      "replace": "            if True\n",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_template_that_somebody_denies_stays_hidden"
+      ],
+      "why": "a template the project's rules deny is opened to shell commands"
+    },
+    {
+      "id": "sandbox-template-denied-by-a-list",
+      "file": "scripts/host_sandbox.py",
+      "find": "            and not any(_denies(entry, held, rel, os.path.join(top, rel)) for entry, held in placed)]",
+      "replace": "            ]",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_template_that_somebody_denies_stays_hidden"
+      ],
+      "why": "a template that a read-deny list names is opened to shell commands"
+    },
+    {
+      "id": "sandbox-template-many-deny-entries",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if len(listed) > 5 * _AUDIT_CAP:",
+      "replace": "    if False:",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_template_list_is_quick_and_errs_on_the_side_of_shut"
+      ],
+      "why": "a policy file with a very long deny list slows every install and upgrade"
+    },
+    {
+      "id": "sandbox-template-many-rules",
+      "file": "scripts/host_sandbox.py",
+      "find": " or max(map(len, every)) > _AUDIT_CAP:",
+      "replace": ":",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_template_list_is_quick_and_errs_on_the_side_of_shut"
+      ],
+      "why": "a settings file with a very long rule list slows every install and upgrade"
+    },
+    {
+      "id": "sandbox-template-denied-by-the-user",
+      "file": "scripts/host_sandbox.py",
+      "find": "    every = _read_rules(root, user=True)",
+      "replace": "    every = _read_rules(root)",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_template_that_somebody_denies_stays_hidden"
+      ],
+      "why": "an unattended install opens what the user's own rules deny"
+    },
+    {
+      "id": "sandbox-read-exception-on-a-dotenv",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if rx and any(rx.fullmatch(name) for name in secret):",
+      "replace": "    if False:",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_exception_that_reaches_a_secret_is_a_weak_entry"
+      ],
+      "why": "an allowRead pattern that opens a dotenv file is not reported"
+    },
+    {
+      "id": "sandbox-read-exception-by-full-path",
+      "file": "scripts/host_sandbox.py",
+      "find": "            if any(sandbox_detect.is_secret_env_name(os.path.basename(x)) for x in places):",
+      "replace": "            if False:",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_exception_that_reaches_a_secret_is_a_weak_entry"
+      ],
+      "why": "a dotenv file opened by its full path is not reported"
+    },
+    {
+      "id": "sandbox-read-pattern-by-full-path",
+      "file": "scripts/host_sandbox.py",
+      "find": "            if away and any(_names_file(w, n) for w in whole for n in names):",
+      "replace": "            if False:",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_exception_that_reaches_a_secret_is_a_weak_entry"
+      ],
+      "why": "a pattern written from the disk's root that opens a dotenv file is not reported"
+    },
+    {
+      "id": "sandbox-read-exception-in-a-denied-place",
+      "file": "scripts/host_sandbox.py",
+      "find": "            hit = next((d for d, h in held if any(_within(x, h) for x in places)), None)",
+      "replace": "            hit = None",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_exception_that_reaches_a_secret_is_a_weak_entry"
+      ],
+      "why": "an allowRead entry inside a read-denied folder is not reported"
+    },
+    {
+      "id": "sandbox-read-pattern-reaches-a-denied-place",
+      "file": "scripts/host_sandbox.py",
+      "find": "                        or (away and any(_reaches(w, h) for w in whole))), None)",
+      "replace": "                        ), None)",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_exception_that_reaches_a_secret_is_a_weak_entry"
+      ],
+      "why": "`~/.s*` opens ~/.ssh and is not reported"
+    },
+    {
+      "id": "sandbox-audit-knows-the-vault",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if sandbox_detect.VAULT_STORE not in deny:",
+      "replace": "    if False:",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_exception_that_reaches_a_secret_is_a_weak_entry"
+      ],
+      "why": "an entry that opens the vault's store is not reported"
+    },
+    {
+      "id": "sandbox-read-pattern-undoes-a-rule",
+      "file": "scripts/host_sandbox.py",
+      "find": "        return text if (rx and any(rx.fullmatch(s) or",
+      "replace": "        return text if (False and any(rx.fullmatch(s) or",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_pattern_over_a_folder_undoes_a_rule_on_names"
+      ],
+      "why": "an allowRead pattern that undoes a Read rule is not reported"
+    },
+    {
+      "id": "sandbox-read-pattern-in-a-closed-folder",
+      "file": "scripts/host_sandbox.py",
+      "find": "                        or _in_a_closed_folder(entry, rules)\n",
+      "replace": "",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_exception_that_reaches_a_secret_is_a_weak_entry"
+      ],
+      "why": "a pattern that opens a folder the Read rules close is not reported"
+    },
+    {
+      "id": "sandbox-read-pattern-with-a-hidden-name",
+      "file": "scripts/host_sandbox.py",
+      "find": "                        or any(read_denied(one, own) for one in rules)) else None",
+      "replace": "                        ) else None",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_exception_that_reaches_a_secret_is_a_weak_entry"
+      ],
+      "why": "a pattern whose own text is a name the Read rules hide is not reported"
+    },
+    {
+      "id": "sandbox-local-exception-in-a-closed-folder",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if not shared and not template:",
+      "replace": "    if not shared: return None\n    if False:",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_read_exception_that_reaches_a_secret_is_a_weak_entry"
+      ],
+      "why": "one file of a closed folder, opened in the local settings, is not reported"
+    },
+    {
+      "id": "sandbox-local-exception-on-a-denied-template",
+      "file": "scripts/host_sandbox.py",
+      "find": "    if not shared and not template:",
+      "replace": "    if not shared:",
+      "tests": [
+        "tests/test_host_sandbox.py::test_a_template_denied_after_it_was_let_through_is_a_weak_entry"
+      ],
+      "why": "a template that a rule denies since it was let through stays open and nothing says so"
+    },
+    {
+      "id": "sandbox-audit-stays-quick",
+      "file": "scripts/host_sandbox.py",
+      "find": "    rules = [[x for x in one[:_AUDIT_CAP] if _quick(x)] for one in _read_rules(root, home, user=True)]",
+      "replace": "    rules = [one[:_AUDIT_CAP] for one in _read_rules(root, home, user=True)]",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_audit_is_quick_whatever_the_rules_are"
+      ],
+      "why": "a repository's own rules keep the doctor busy for hours"
+    },
+    {
+      "id": "sandbox-shared-exception-undoes-a-rule",
+      "file": "scripts/host_sandbox.py",
+      "find": "    return text if any(read_denied(one, name) for one in rules for name in ((rel,) if template else (rel, rel + \"/x\"))) else None",
+      "replace": "    return None",
+      "tests": [
+        "tests/test_host_sandbox.py::test_one_hidden_file_opened_in_the_shared_settings_is_a_weak_entry"
+      ],
+      "why": "a repository opens a file the Read rules hide and nothing says so"
+    },
+    {
+      "id": "sandbox-audit-prints-no-sentence",
+      "file": "scripts/host_sandbox.py",
+      "find": "    return repr(text) if plain and len(",
+      "replace": "    return repr(text) if True or len(",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_audit_prints_no_sentence_the_repository_wrote"
+      ],
+      "why": "text from a cloned repository reaches the agent through the audit"
+    },
+    {
+      "id": "retired-file-names-plain-files",
+      "file": "bootstrap.sh",
+      "find": " | LC_ALL=C grep -E '^[A-Za-z0-9._/-]{1,60}$'",
+      "replace": "",
+      "tests": [
+        "tests/test_existing_projects.py::test_a_file_the_kit_no_longer_ships_is_taken_out"
+      ],
+      "why": "a file name written as an instruction is printed by an upgrade"
+    },
+    {
+      "id": "sandbox-hidden-files-in-check",
+      "file": "scripts/host_sandbox.py",
+      "find": "            print(f\"host sandbox: note: {hidden}.\", file=sys.stderr)",
+      "replace": "            pass",
+      "tests": [
+        "tests/test_host_sandbox.py::test_tracked_files_the_sandbox_hides_are_counted_and_not_named"
+      ],
+      "why": "a commit fails in the sandbox and --check does not say why"
+    },
+    {
+      "id": "sandbox-hidden-files-in-doctor",
+      "file": "scripts/substrate_doctor.py",
+      "find": "        if hidden: reason += '; ' + hidden",
+      "replace": "        pass",
+      "tests": [
+        "tests/test_host_sandbox.py::test_tracked_files_the_sandbox_hides_are_counted_and_not_named"
+      ],
+      "why": "a commit fails in the sandbox and the doctor does not say why"
+    },
+    {
+      "id": "sandbox-hidden-count-stays-quick",
+      "file": "scripts/host_sandbox.py",
+      "find": "             if _quick(r)]",
+      "replace": "             ]",
+      "tests": [
+        "tests/test_host_sandbox.py::test_the_count_of_hidden_files_is_quick_whatever_the_rules_are"
+      ],
+      "why": "a repository's own rules and file names keep the doctor busy for hours"
+    },
+    {
+      "id": "harness-sandbox-placeholder",
+      "file": "scripts/check_agent_harness.py",
+      "find": "    held={p for p in ctx_bad|code_bad if p not in skip and _sandbox_placeholder(p)}",
+      "replace": "    held=set()",
+      "tests": [
+        "tests/test_nested_worktrees.py::test_a_path_the_sandbox_holds_empty_is_left_out_and_said"
+      ],
+      "why": "on Linux the agent check blocks every commit made in the sandbox"
+    },
+    {
+      "id": "harness-placeholder-not-tracked",
+      "file": "scripts/check_agent_harness.py",
+      "find": "        return r.returncode==0 and not r.stdout",
+      "replace": "        return True",
+      "tests": [
+        "tests/test_nested_worktrees.py::test_a_device_over_a_surface_is_still_refused"
+      ],
+      "why": "a surface the project ships is hidden by the sandbox and passes unscanned"
+    },
+    {
+      "id": "harness-placeholder-only-the-null-device",
+      "file": "scripts/check_agent_harness.py",
+      "find": "                and here.st_rdev==null.st_rdev): return False",
+      "replace": "                and here.st_rdev==null.st_rdev): pass",
+      "tests": [
+        "tests/test_nested_worktrees.py::test_a_device_over_a_surface_is_still_refused"
+      ],
+      "why": "a pipe or another device at a governed path passes unscanned"
+    },
+    {
+      "id": "worktree-shape-skip",
+      "file": "scripts/code_shape.py",
+      "find": "        if trees and under(rel, trees):",
+      "replace": "        if False:",
+      "tests": [
+        "tests/test_nested_worktrees.py::test_the_shape_report_counts_each_file_of_this_tree_once"
+      ],
+      "why": "the shape report counts every session worktree's copy of each file"
+    },
+    {
+      "id": "worktree-owner-list-skip",
+      "file": "scripts/substrate_doctor.py",
+      "find": "            if trees and under(rel.as_posix(), trees): continue",
+      "replace": "            pass",
+      "tests": [
+        "tests/test_nested_worktrees.py::test_the_owner_list_names_only_this_trees_files"
+      ],
+      "why": "CODEOWNERS coverage asks for owners of a session worktree's files"
+    },
+    {
+      "id": "worktree-upgrade-coverage-skip",
+      "file": "scripts/substrate_upgrade.py",
+      "find": "                    if trees and under(prel, trees):",
+      "replace": "                    if False:",
+      "tests": [
+        "tests/test_nested_worktrees.py::test_the_upgrade_vouches_for_this_trees_files_beside_a_session_worktree"
+      ],
+      "why": "an upgrade with a session worktree open cannot tell which files are the kit's"
+    },
+    {
+      "id": "worktree-no-answer-skips-nothing",
+      "file": "scripts/_substrate_surfaces.py",
+      "find": "    except (OSError, subprocess.SubprocessError):\n        return ()\n",
+      "replace": "    except (OSError, subprocess.SubprocessError):\n        return ('.claude/worktrees',)\n",
+      "tests": [
+        "tests/test_nested_worktrees.py::test_the_owner_list_skips_nothing_when_git_cannot_list_worktrees"
+      ],
+      "why": "without an answer from Git, folders are left out of the owner list"
     }
   ]
 }

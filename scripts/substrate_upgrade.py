@@ -850,6 +850,22 @@ def _resolve_kit(src: Path, root: Path, allow_unverified: bool, tmp: Path) -> tu
     raise SystemExit("upgrade: extracted archive has no bootstrap.sh")
 
 
+def _retire_lines(kit: Path) -> list[list[str]]:
+    """The words of each `_retire` line in the kit's bootstrap.sh: the path, what took its
+    place, and the Git hash of each text the kit gave it."""
+    text = _safe_read_text(kit / "bootstrap.sh", kit, max_bytes=8 << 20) or ""
+    lines = [line.split() for line in text.splitlines()]
+    return [words[1:] for words in lines if len(words) > 3 and words[0] == "_retire"]
+
+
+def _retired_scripts(root: Path, kit: Path) -> set[str]:
+    """The files the kit's installer takes out because the kit no longer ships them: each path
+    of a `_retire` line that holds, here, a text that line names."""
+    return {rel for rel, _, *texts in _retire_lines(kit)
+            if (root / rel).is_file() and not (root / rel).is_symlink()
+            and _git_out(root, "hash-object", "--no-filters", "--", rel) in texts}
+
+
 def _own_scripts(root: Path, kit: Path) -> list[str]:
     """The files in scripts/ that no render writes: the project's."""
     base, replaces = root / "scripts", _would_replace(kit)
@@ -857,7 +873,8 @@ def _own_scripts(root: Path, kit: Path) -> list[str]:
         return []
     names = sorted(p.relative_to(root).as_posix() for p in base.rglob("*") if p.is_file()
                    and not _SYMLINK_SCAN_SKIP & set(p.relative_to(root).parts))
-    return [rel for rel in names if not replaces(rel)]
+    gone = _retired_scripts(root, kit)
+    return [rel for rel in names if rel not in gone and not replaces(rel)]
 
 
 @functools.lru_cache(maxsize=4)

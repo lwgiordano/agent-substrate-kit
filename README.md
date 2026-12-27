@@ -62,7 +62,9 @@ the name of one of the kit's, the install stops and names it. Move yours first,
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.15.12)
+## Current status (v3.15.13)
+
+**v3.15.13** lets Claude commit inside Claude Code's sandbox, which installs and upgrades have switched on since v3.15.0. The sandbox hides every file a `Read(...)` deny rule names, from Git too. The kit's own leftover `scripts/check_secrets.py` matched the rule for `*secret*`, so in an installed project no commit passed there, and Claude had to ask to run each one outside. The installer now takes that file out (`scripts/check_leaks.py` has its work), and an edited copy stays and is named. Tracked dotenv templates such as `.env.example` were hidden as well: the sandbox settings now let shell commands read each one by its exact path, unless a rule of yours denies it. `./manage.sh doctor` counts the files of your own that the rules still hide. A tracked file with "secret" or "credential" in its name still stops a commit in the sandbox, and so does a commit beside unstaged edits. Claude then asks, as before.
 
 **v3.15.12** stops a rule about the kit's own code from blocking a project's commits. The check that refuses an unguarded file read or write took every Python file in `scripts/` and `extras/` for the kit's, so an ordinary `(ROOT / "README.md").read_text()` in a script the project wrote failed each commit there, and two of the kit's evals failed with it. The check now reads the kit's scripts by name and says how many of the project's it left alone. In the kit's own checkout it still reads every file.
 

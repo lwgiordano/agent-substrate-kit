@@ -13,7 +13,7 @@ asserts:
   - scripts/host_sandbox.py::settings.local.json
   - scripts/host_sandbox.py::def read_denied(deny: list, rel: str) -> bool:
   - scripts/substrate_doctor.py::def _env_exposure():
-last_human_reviewed: 2026-12-22
+last_human_reviewed: 2026-12-27
 covers:
   - bootstrap.sh
   - manage.sh
@@ -49,9 +49,9 @@ symlinks or hard links, preserve the intended normal-dotfile modes, and verify
 that the provenance finalizer produced a non-empty owned-file baseline that
 vouches for the rendered `manage.sh`.
 
-The shell installer still has a narrow check-to-write interval: it cannot lock out
-every process with repository access. It checks at startup and again at each
-write. `--force` does not authorize an external write.
+The shell installer cannot lock out other processes between a check and its write,
+so it checks at startup and again at each write. `--force` does not authorize an
+external write.
 
 `--install-tools` runs `manage.sh setup`, refuses first when that file is not as the
 kit wrote it, and fails the bootstrap if setup fails.
@@ -91,13 +91,11 @@ in that place, or `core.hooksPath` points elsewhere. In that last case
 
 Substrate runtime memory, the work-receipt store (`.substrate/receipts/`) and the
 hooks' usage log (`.substrate/usage/`) are ignored in consumer Git state so hook
-activity and receipts do not make commits perpetually dirty. Setup supports the project runner selected in
-config and installs both substrate tools and the relevant project development
-toolchain. Every package setup installs with pip is constrained by
-`scripts/substrate-requirements.txt`, so a run gets the versions the kit was
-tested with; without the pin file setup refuses to install anything. A failed
-`uv sync` of the project toolchain does not stop setup, but it prints a warning
-naming `SUBSTRATE_RUNNER` instead of passing unnoticed.
+activity and receipts do not make commits perpetually dirty. Setup installs the substrate tools and the
+project's own toolchain, with the runner that config names. Every package setup installs with pip is held to the pins in
+`scripts/substrate-requirements.txt`; without that file setup installs nothing.
+A failed `uv sync` of the project toolchain prints a warning naming
+`SUBSTRATE_RUNNER` and does not stop setup.
 
 Bootstrap writes `.github/dependabot.yml` for the project's package ecosystem
 and for GitHub Actions, with every action bump grouped into one weekly pull
@@ -115,14 +113,12 @@ current text to `.substrate/AGENTS.md.kit`. `./manage.sh instructions` compares
 the two above the line `## Project-specific instructions`. `--plan` prints the
 difference. `--write` takes the kit's part, keeps everything from that line
 down, and leaves the replaced file at `.substrate/AGENTS.md.previous`. An
-earlier backup with other content is never overwritten: the next one is
-`.previous.2`, then `.3`, up to 20, after which nothing is written. A slot that
-holds something other than a plain file (a folder, a file with a second hard
-link) is skipped. A line the project added above the heading counts as
-kit text and is dropped; the plan shows it as removed. The doctor warns when the kit's part is older than the
+earlier backup with other content is kept: the next is `.previous.2`, up to 20,
+and then nothing is written. A slot that is not a plain file is skipped. A line
+the project added above the heading counts as kit text and is dropped; the plan
+shows it as removed. The doctor warns when the kit's part is older than the
 copy, and when the whole file passes the 1,500-token estimate that
-`context-report --budget` also uses. The template's own part stays 500 tokens
-under that estimate.
+`context-report --budget` also uses.
 
 Since v3.15.0 install and a written upgrade switch the sandbox on by default:
 they run the kit's own `host_sandbox.py --auto`, which writes the block below
@@ -135,12 +131,10 @@ to false or cannot be read (a link, or not plain JSON). A machine without the
 tool (Seatbelt on macOS; bubblewrap and socat on Linux and WSL2) gets a line on
 how to install it. Nobody reviews `.substrate/sandbox.json` at that point, so
 `--auto` takes no network hosts and no `!` carve-out from it and keeps the
-kit's own read-deny entries whatever it lists;
-`enable host-sandbox --write` applies the file as written. It never fails the
-install or the upgrade. The local settings file is this machine's: install
+kit's own read-deny entries; `enable host-sandbox --write` applies it as
+written. It never fails the install or the upgrade. The local settings file is this machine's: install
 lists it in `.gitignore`, and a write adds it to `.git/info/exclude` when Git
-answers that it would offer it for a commit. An exclude file that is a link,
-a second hard link or over 1 MB is someone's own list and is left alone.
+would offer it for a commit, unless that file is a link or over 1 MB.
 
 `./manage.sh enable host-sandbox` builds Claude Code's `sandbox` settings block
 from `.substrate/sandbox.json` (`deny_read`, plus `allowed_domains` when the
@@ -148,7 +142,21 @@ network policy is an allowlist) and merges it into
 `.claude/settings.local.json`. The vault's shared store
 (`~/.agent-substrate/vault`, [the vault](13_vault.md)) and each secret dotenv
 file the project holds join `denyRead`, a file by its path; `--check` and the doctor name one made since
-([the shell guard](12_shell_guard.md)). It writes the local file because an upgrade
+([the shell guard](12_shell_guard.md)).
+
+Claude Code gives its sandbox every `Read(...)` deny rule and none of the `!`
+exceptions. A shell command, Git included, then cannot read a file whose name a
+rule matches, and one such tracked file fails every commit made there.
+So the block lists under `allowRead` the exact path of each dotenv template in
+the root or tracked by Git, unless a rule or a read-deny list of the project's or
+the user's denies it. A link is left out, since it could lead to a secret. A
+template added in a folder later waits for the next upgrade or `--write`.
+`--check` and the doctor count the tracked files still hidden, and `--check`
+lists an `allowRead` entry that opens what a rule or list denies. A commit
+beside unstaged edits still needs the user's go-ahead: pre-commit saves them in
+`~/.cache`.
+
+The command writes the local file because an upgrade
 replaces `.claude/settings.json` whole. The merge only adds: it never removes
 an entry or reopens a retry. The strict profile, or `--strict`, also sets
 `allowUnsandboxedCommands: false` and `failIfUnavailable: true`. After writing,
@@ -156,28 +164,25 @@ an entry or reopens a retry. The strict profile, or `--strict`, also sets
 is in the file and the sandbox is still off (the user's own settings say so)
 or not strict where strict was asked for: the retry open, an
 `excludedCommands` entry (the merge keeps one), or `failIfUnavailable` not
-true. The shell guard reads strict by the same three keys. Both also exit 1 when this machine lacks the sandbox tool
-(bubblewrap, or Seatbelt on macOS), and list entries already in a settings
+true. The shell guard reads strict by the same three keys. Both also exit 1 when this machine lacks the sandbox tool,
+and list entries already in a settings
 file that the checks below would refuse; under strict those fail too.
 `--allow-write` judges a path by where it leads: `~` is
 expanded, links are followed before `..` is applied, and a leading `/` is read
 as the disk root, the project and the settings folder in turn. It refuses the
-disk root, the home folder and anything above it, anything above the project,
-a path that overlaps a read-denied one or the user's Claude settings (their
-folder, the settings file and `~/.claude.json`, each where it leads if it is
-a link), and a path it cannot check (a glob, a `$VARIABLE`, `~name`, a space
-at either end). A read-denied entry that starts with a glob names no one
-place, so no path is compared with it; `--allow-write` prints each such entry.
+disk root, the home folder, anything above the project, a path that overlaps a
+read-denied one or the user's Claude settings, and a path it cannot check (a
+glob, a `$VARIABLE`, `~name`, a space at either end). A read-denied entry that
+starts with a glob names no one place, so `--allow-write` prints it and compares
+nothing with it.
 An `allowed_domains` entry must be a host name: letters, digits, hyphens and
 dots, with no port, path, space or address range. A wildcard is accepted only
 as one `*.` in front of a full domain; there is no public-suffix list, so
 `*.co.uk` passes. The sandbox covers shell commands on the Claude host only, and `go-live`
-reports it in a `host_sandbox` row that never fails. When the project root holds
-a `.env` file (the example files do not count) and the sandbox is not on, that
-row is a warning and the doctor's security checks say the same: the shell guard
-reads command text, so the file is one unnamed read away
-([the shell guard](12_shell_guard.md)). The doctor lists the folder, reads no
-file and prints only a plain file name; a folder called `.env` is not counted. `host_sandbox.read_denied` judges a `permissions.deny` list by the
+reports it in a `host_sandbox` row that never fails. With a `.env` file in the
+project and the sandbox off, that row is a warning
+([the shell guard](12_shell_guard.md)). The doctor reads no such file and prints
+only a plain file name. `host_sandbox.read_denied` judges a `permissions.deny` list by the
 `Read(...)` rule syntax Claude Code documents, the `!` carve-out included, and
 the doctor uses it to tell a list that denies `.env` from one that only
 mentions it.

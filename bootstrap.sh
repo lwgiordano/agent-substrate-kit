@@ -441,6 +441,23 @@ _safe_mkdir_p scripts .substrate
 for f in "$KIT_DIR"/scripts/*; do [ -f "$f" ] || continue; copy "$f" "scripts/${f##*/}" +x; done
 # Extras (heavier ceremony) install only at strict profile.
 if [[ "$PROFILE" == "strict" ]]; then for f in "$KIT_DIR"/extras/*.py; do [ -f "$f" ] || continue; copy "$f" "scripts/${f##*/}" +x; done; fi
+# _retire FILE NOW OID...: take out a file the kit no longer ships, which nothing here did before
+# v3.15.13. Only a text the kit shipped goes, told by its Git hash (OID...); any other is somebody's
+# work and stays, named. NOW is what to use instead. Before docs/knowledge/00_substrate.md is
+# written, because that page lists what is in scripts/.
+_retire(){ local d="$1" now="$2" h o used; shift 2
+  if [ "$FORCE" != "yes" ] || [ ! -f "$d" ] || [ -L "$d" ] || _listed "$d" own; then return 0; fi
+  h="$(_oid "$d")" || h=""
+  for o in "$@"; do
+    [ "$h" = "$o" ] || continue
+    _dir "$d"; _safe_mkdir_p "$DIR"; _safe_dest "$d"; rm -f "$d"
+    echo "    FIX  $d: taken out. The kit no longer ships it ($now took its place), and its name stopped Claude from committing inside the sandbox."
+    used="$(git grep -lF -e "$d" -- '*.yml' '*.yaml' '*.json' '*.toml' '*.sh' '*.mk' '*Makefile' '*justfile' '*package.json' ':!scripts' ':!.substrate' ':!docs' 2>/dev/null | LC_ALL=C grep -E '^[A-Za-z0-9._/-]{1,60}$' | head -n 5 | tr '\n' ' ')" || used=""   # plain names only: an agent reads this
+    if [ -n "$used" ]; then echo "    LOOK ${used}still names $d, which is gone: put $now there."; fi
+    return 0
+  done
+  echo "    LOOK $d: the kit no longer ships it, and the one here is not as the kit wrote it, so it stays. Its name stops Claude from committing inside the sandbox: move what you need into a file with another name."; }
+_retire scripts/check_secrets.py scripts/check_leaks.py c095075bbd62e4f31590b4f23b35503e43f12c8d 6c984e7c5bee49bc44b5c0df36e04faba3947f8e
 # Substrate config: manage.sh + doctor read this. Operator may edit LINT/TYPECHECK/TEST commands.
 # It holds commands and choices of the project's too, so a later run sets only the values it is for.
 _set(){ local v; v="$(_was "$1")"; if [ "$v" = "$2" ]; then return 0; fi

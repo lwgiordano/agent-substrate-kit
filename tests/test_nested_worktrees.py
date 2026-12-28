@@ -406,3 +406,157 @@ def test_under_needs_a_path_boundary() -> None:
     assert under(".claude/worktrees/wt", trees)
     assert not under(".claude/worktrees/wt2/AGENTS.md", trees)
     assert not under(".claude/worktrees/wtx.md", trees)
+
+
+# --- v3.15.13: three walkers whose worktree rule had no test --------------------------------
+
+
+def _python(cwd: Path, code: str, extra_env: dict[str, str] | None = None) -> str:
+    """What `code` prints, run from `cwd` with that tree's scripts importable."""
+    out = subprocess.run(
+        [sys.executable, "-c", "import sys; sys.path.insert(0, 'scripts')\n" + code],
+        cwd=cwd,
+        env={**_env(), **(extra_env or {})},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def test_the_shape_report_counts_each_file_of_this_tree_once(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        ("code_shape.py", "_substrate_surfaces.py", "_doc_common.py"),
+        {"src/app.py": "VALUE = 1\n"},
+    )
+    _worktree(root, ".worktrees/wt")
+    plain = root / ".worktrees" / "wt-notes" / "tool.py"
+    plain.parent.mkdir()
+    plain.write_text("VALUE = 2\n", encoding="utf-8")
+
+    result = _run(root, "code_shape.py", "--json")
+
+    assert result.returncode == 0, result.stderr
+    counted = sorted(f["path"] for f in json.loads(result.stdout)["repo"]["largest_files"])
+    assert counted == [".worktrees/wt-notes/tool.py", "src/app.py"]
+
+
+_OWNED = "import substrate_doctor as d\nprint('\\n'.join(d._sensitive_files_on_disk()))\n"
+DOCTOR_FILES = (
+    "substrate_doctor.py",
+    "_substrate_surfaces.py",
+    "_doc_common.py",
+    "_substrate_root.py",
+)
+
+
+def test_the_owner_list_names_only_this_trees_files(tmp_path: Path) -> None:
+    root = _repo(tmp_path, DOCTOR_FILES, {".claude/settings.json": "{}\n"})
+    _worktree(root, ".claude/worktrees/wt")
+    plain = root / ".claude" / "worktrees" / "wt-notes" / "settings.json"
+    plain.parent.mkdir()
+    plain.write_text("{}\n", encoding="utf-8")
+
+    owned = _python(root, _OWNED).split()
+
+    assert ".claude/settings.json" in owned
+    assert ".claude/worktrees/wt-notes/settings.json" in owned
+    assert not [p for p in owned if p.startswith(".claude/worktrees/wt/")], owned
+
+
+def test_the_owner_list_skips_nothing_when_git_cannot_list_worktrees(tmp_path: Path) -> None:
+    root = _repo(tmp_path, DOCTOR_FILES, {".claude/settings.json": "{}\n"})
+    _worktree(root, ".claude/worktrees/wt")
+    no_git = tmp_path / "empty-path"
+    no_git.mkdir()
+
+    owned = _python(root, _OWNED, {"PATH": str(no_git)}).split()
+
+    assert ".claude/worktrees/wt/.claude/settings.json" in owned
+
+
+def test_the_upgrade_vouches_for_this_trees_files_beside_a_session_worktree(tmp_path: Path) -> None:
+    """With the worktree's files counted on one side only, the list of files the kit may replace
+    reads as damaged: an upgrade then has no list to tell an edited file by."""
+    root = _repo(
+        tmp_path,
+        (
+            "substrate_upgrade.py",
+            "write_install_json.py",
+            "_substrate_surfaces.py",
+            "_doc_common.py",
+        ),
+        {".claude/settings.json": "{}\n", "AGENTS.md": "# a\n"},
+    )
+    _worktree(root, ".claude/worktrees/wt")
+
+    covered = _python(
+        root,
+        "import pathlib, substrate_upgrade as u\n"
+        "here = pathlib.Path('.').resolve()\n"
+        "print('\\n'.join(sorted(u._baseline_coverage(here, here) or ['none'])))\n",
+    ).split()
+
+    assert ".claude/settings.json" in covered, covered
+    assert not [p for p in covered if p.startswith(".claude/worktrees/")], covered
+
+
+# --- v3.15.13: the empty devices Claude Code's sandbox lays over settings paths on Linux ------
+
+# Making a device takes root, so a pipe stands in and `lstat` answers as it does for /dev/null.
+_HELD = """
+import os
+real, held = os.lstat, {os.path.join(os.getcwd(), p) for p in sys.argv[1:]}
+os.lstat = lambda p, **k: os.stat(os.devnull) if os.fspath(p) in held else real(p, **k)
+import check_agent_harness
+sys.exit(check_agent_harness.main())
+"""
+
+
+def _scan_with_devices(
+    root: Path, *rels: str, extra_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-c", "import sys; sys.path.insert(0, 'scripts')\n" + _HELD, *rels],
+        cwd=root,
+        env={**_env(), **(extra_env or {})},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_a_path_the_sandbox_holds_empty_is_left_out_and_said(tmp_path: Path) -> None:
+    root = _harness_repo(tmp_path)
+    (root / ".claude").mkdir()
+    for rel in (".mcp.json", ".claude/launch.json"):
+        os.mkfifo(root / rel)
+
+    result = _scan_with_devices(root, ".mcp.json", ".claude/launch.json")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "2 path(s) left out that the sandbox holds empty" in result.stdout
+
+
+@pytest.mark.parametrize("why", ["tracked", "no git", "another device"])
+def test_a_device_over_a_surface_is_still_refused(tmp_path: Path, why: str) -> None:
+    """A Read rule hides a file the project ships with the same device: it was not scanned."""
+    root = _harness_repo(tmp_path)
+    if why == "tracked":
+        (root / ".mcp.json").write_text("{}\n", encoding="utf-8")
+        _git(root, "add", ".mcp.json")
+        (root / ".mcp.json").unlink()
+    os.mkfifo(root / ".mcp.json")
+    no_git = tmp_path / "empty-path"
+    no_git.mkdir()
+
+    result = _scan_with_devices(
+        root,
+        *([] if why == "another device" else [".mcp.json"]),
+        extra_env={"PATH": str(no_git)} if why == "no git" else None,
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "not a private regular file" in result.stdout and ".mcp.json" in result.stdout

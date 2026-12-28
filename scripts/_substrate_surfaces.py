@@ -266,7 +266,7 @@ KIT_SCRIPTS = {
     "check_harness_smoke.py", "check_history_sha.py", "check_hook_smoke.py", "check_import_shadowing.py",
     "check_knowledge_narrative.py", "check_leaks.py", "check_lessons.py", "check_license_headers.py",
     "check_policy_code_integrity.py", "check_postmortem_for_bug_fix.py", "check_postmortem_gates_resolved.py",
-    "check_python_syntax.py", "check_raw_file_io.py", "check_secrets.py", "check_stale_phrases.py",
+    "check_python_syntax.py", "check_raw_file_io.py", "check_stale_phrases.py",
     "check_substrate_config.py", "check_validator_input_coverage.py", "code_shape.py", "command_policy.py",
     "completion_gate.py", "confirm_lessons.py", "context_report.py", "copilot_hook_adapter.py",
     "edit_presence.py", "harness_usage.py", "host_sandbox.py", "lint_on_write.py", "memory_log.py",

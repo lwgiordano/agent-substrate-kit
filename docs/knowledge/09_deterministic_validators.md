@@ -1,6 +1,6 @@
 ---
 purpose: Deterministic validator layers, pinned copies, and append-only gates.
-last_human_reviewed: 2026-12-25
+last_human_reviewed: 2026-12-27
 covers:
   - extras/check_license_headers.py
   - extras/check_stale_phrases.py
@@ -13,7 +13,6 @@ covers:
   - scripts/check_policy_code_integrity.py
   - scripts/check_python_syntax.py
   - scripts/check_leaks.py
-  - scripts/check_secrets.py
   - scripts/code_shape.py
   - scripts/_stale_text.py
   - scripts/run_security_scanners.py
@@ -46,10 +45,11 @@ every script and fails on a JSON read that nothing handles
 The credential-pattern scanner is `check_leaks.py`. A name matching the
 substrate's own read deny rule or the exfil guard's sensitive-path pattern would
 stop an agent reading or running the kit's scanner source, so the scanner's name
-avoids both rather than either guard being weakened. The old path is a `runpy` shim so
-configs that still name it keep working, and a test derives the protected
+avoids both rather than either guard being weakened. A test derives the protected
 names from the deny rules and the command policy so no substrate file wears
-one again. The scan skips nested session worktrees.
+one, and another installs each profile and finds no file those rules hide: a
+hidden one fails every commit made in Claude Code's sandbox
+([postmortem](../postmortems/2026-12-27-the-sandbox-hid-a-file-of-the-kits.md)). The scan skips nested session worktrees.
 
 `code_shape.py` reports reviewability risks in project code while excluding the
 vendored substrate and generated caches. Governance-only diffs remain visible.

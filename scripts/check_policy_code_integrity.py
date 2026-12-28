@@ -51,7 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # (identical on every Python — see the module docstring on why raw bytes, not AST).
 MODULE_SOURCE_SHA256 = {
     "command_policy.py": "49d948f4886d2012d0a0d47f3907422a5d8bd8c0fd7b369474fb5c81f1c0835a",
-    "check_agent_harness.py": "41ad999975ec0268d332e5a8af21cfbbd75502e40b820dcf2993497252a4497c",
+    "check_agent_harness.py": "bfcae35eb92a8c2670147a57df281b9298ab326964b9d2506be98c30fdb5ae26",
 }
 
 

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Fast lightweight scanner for leaked credential shapes (`check-leaks`).
 
-v3.9.1: moved here from scripts/check_secrets.py, which stays as a two-line shim for
-configs that still name it. The old name matched the kit's own guards — the exfil
-tripwire's sensitive-path pattern and the shipped `Read(./**/*secret*)` deny rule — so
-no agent could read, grep, or edit the scanner's source, in the kit or in any
-consumer. The guards were right; the name was wrong.
+v3.9.1: moved here from scripts/check_secrets.py. The old name matched the kit's own
+guards — the exfil tripwire's sensitive-path pattern and the shipped `Read(./**/*secret*)`
+deny rule — so no agent could read, grep, or edit the scanner's source, in the kit or in any
+consumer. The guards were right; the name was wrong. A shim kept the old name until v3.15.13,
+and Claude Code's sandbox hides what a Read rule names: Git could not read the shim, and no
+commit made in the sandbox passed. The installer takes it out (bootstrap.sh, `_retire`).
 
 Skips registered linked worktrees nested in the repo (another tree's files; see
 _substrate_surfaces.nested_worktrees)."""
@@ -19,7 +20,7 @@ EXCLUDE={'.git','.venv','venv','node_modules','__pycache__','.pytest_cache','.ru
 EXTS={'.py','.sql','.yaml','.yml','.md','.toml','.ts','.tsx','.json','.txt','.sh','.css','.html','.js','.env','.cfg','.ini'}
 # Scripts that legitimately contain secret-SHAPED regex patterns (the
 # redaction/guard layer), not real secrets.
-ALLOW={'scripts/check_leaks.py','scripts/check_secrets.py','scripts/check_agent_harness.py','scripts/check_exfil_guard.py','scripts/session_handoff.py','scripts/memory_log.py','scripts/copilot_hook_adapter.py','tests/test_validator_secrets.py','tests/test_hook_scripts.py'}
+ALLOW={'scripts/check_leaks.py','scripts/check_agent_harness.py','scripts/check_exfil_guard.py','scripts/session_handoff.py','scripts/memory_log.py','scripts/copilot_hook_adapter.py','tests/test_validator_secrets.py','tests/test_hook_scripts.py'}
 PATS=[
  ('aws_access_key', re.compile(r'\bAKIA[0-9A-Z]{16}\b')),
  ('github_token', re.compile(r'\bgh[pousr]_[A-Za-z0-9]{20,}\b')),

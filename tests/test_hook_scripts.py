@@ -19361,9 +19361,11 @@ def test_install_writes_the_host_sandbox_key_and_ignores_the_local_settings(tmp_
         return
     cfg = (tmp_path / ".substrate" / "config").read_text(encoding="utf-8")
     assert 'SUBSTRATE_HOST_SANDBOX="auto"' in cfg
-    ignored = subprocess.run(["git", "-C", str(tmp_path), "check-ignore", "-q",
-                              ".claude/settings.local.json"])
-    assert ignored.returncode == 0
+    # By .gitignore, which every clone has. Where the sandbox can start, the install also lists the
+    # file in this clone's .git/info/exclude, and `check-ignore -q` is content with that alone.
+    ignored = subprocess.run(["git", "-C", str(tmp_path), "check-ignore", "-v",
+                              ".claude/settings.local.json"], capture_output=True, text=True)
+    assert ignored.stdout.startswith(".gitignore:"), ignored.stdout + ignored.stderr
 
 
 def test_install_with_no_host_sandbox_opts_the_project_out(tmp_path) -> None:

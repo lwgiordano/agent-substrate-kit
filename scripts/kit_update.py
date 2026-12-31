@@ -108,11 +108,16 @@ def yes(question: str) -> bool:
         return False
 
 
+# Without these a fetch, a merge or a commit can leave Git at work in .git after it has ended, and the
+# project is copied next: the copy fails on a file that goes away, or misses objects that were just moved.
+NO_UPKEEP = ("-c", "maintenance.auto=false", "-c", "gc.auto=0")
+
+
 def git(where: Path, *args: str, timeout: float | None = None,
         env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """Run Git and take what it says byte for byte: read as text, a carriage return in a file name or a
     commit subject would come out as the end of a line."""
-    r = subprocess.run(["git", "-C", str(where), *args], capture_output=True, env=env, timeout=timeout)
+    r = subprocess.run(["git", "-C", str(where), *NO_UPKEEP, *args], capture_output=True, env=env, timeout=timeout)
     return subprocess.CompletedProcess(r.args, r.returncode, r.stdout.decode("utf-8", "surrogateescape"),
                                        r.stderr.decode("utf-8", "surrogateescape"))
 
@@ -343,8 +348,8 @@ def update_copy(copy: Path) -> bool:
 def _fetch(path: Path) -> None:
     """Ask GitHub what it has now. Offline, what the last fetch brought has to do."""
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-        subprocess.run(["git", "-C", str(path), "fetch", "-q"], env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-                       stdin=subprocess.DEVNULL, capture_output=True, timeout=90)
+        subprocess.run(["git", "-C", str(path), *NO_UPKEEP, "fetch", "-q"], stdin=subprocess.DEVNULL,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, capture_output=True, timeout=90)
 
 
 def _forward(path: Path, to: str) -> subprocess.CompletedProcess[str]:

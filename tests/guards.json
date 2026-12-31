@@ -12705,6 +12705,26 @@
       "why": "a commit with an empty subject goes to GitHub unseen"
     },
     {
+      "id": "kit-update-leaves-no-git-at-work",
+      "file": "scripts/kit_update.py",
+      "find": "str(where), *NO_UPKEEP, *args]",
+      "replace": "str(where), *args]",
+      "tests": [
+        "tests/test_kit_update.py::test_git_is_not_left_at_work_in_a_project_that_is_copied"
+      ],
+      "why": "a merge leaves Git at work in a project that is copied next"
+    },
+    {
+      "id": "kit-update-leaves-no-fetch-at-work",
+      "file": "scripts/kit_update.py",
+      "find": "str(path), *NO_UPKEEP, \"fetch\"",
+      "replace": "str(path), \"fetch\"",
+      "tests": [
+        "tests/test_kit_update.py::test_git_is_not_left_at_work_in_a_project_that_is_copied"
+      ],
+      "why": "Git tidies the project in the background while it is being copied, and the copy fails or is incomplete"
+    },
+    {
       "id": "kit-update-reads-git-byte-for-byte",
       "file": "scripts/kit_update.py",
       "find": "r.stdout.decode(\"utf-8\", \"surrogateescape\"),",

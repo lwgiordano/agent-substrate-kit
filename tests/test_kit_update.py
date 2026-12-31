@@ -77,7 +77,9 @@ class Home:
         self.release(newest)
 
     def git(self, cwd: Path, *args: str) -> str:
-        r = subprocess.run(["git", *args], cwd=cwd, env=self.env, capture_output=True, text=True, timeout=60)
+        # Newer Git tidies .git in the background after a commit, and a test may delete or copy it meanwhile.
+        r = subprocess.run(["git", "-c", "maintenance.auto=false", *args], cwd=cwd, env=self.env,
+                           capture_output=True, text=True, timeout=60)
         assert r.returncode == 0, (args, r.stdout, r.stderr)
         return r.stdout.strip()
 
@@ -682,6 +684,22 @@ def test_a_commit_the_projects_checks_refuse_is_left_ready(home) -> None:
     assert r.returncode == 1 and version(p) == "2.0.0" and home.subjects(p) == ["first"]
     assert "Types: error in app.py" in r.stdout and "Passed" not in r.stdout
     assert "0 upgraded to v2.0.0, 1 upgraded but not committed" in r.stdout and "GitHub now" not in r.stdout
+
+
+def test_git_is_not_left_at_work_in_a_project_that_is_copied(home) -> None:
+    """After a fetch, a merge or a commit, Git tidies .git, since 2.47 in the background. A copy made at that
+    moment fails on a file that goes away, or misses objects that were just moved."""
+    here = home.project("site", hub=True)
+    there = home.tmp / "other-computer"
+    home.git(home.tmp, "clone", "-q", str(home.hub / "site.git"), there.name)
+    home.git(there, "commit", "-qm", "merged on GitHub", "--allow-empty")
+    home.git(there, "push", "-q")
+    trace = home.tmp / "trace"
+    r = home.run("y\nn\n", GIT_TRACE=str(trace))
+    assert r.returncode == 0 and home.subjects(here)[:2] == [SUBJECT + "2.0.0", "merged on GitHub"], r.stdout
+    ran = trace.read_text()
+    assert all(f"built-in: git {what} " in ran for what in ("fetch", "merge", "commit")), "the trace has the commands"
+    assert not [line for line in ran.splitlines() if "maintenance run" in line or "gc --auto" in line]
 
 
 def test_what_is_skipped_is_said(home) -> None:

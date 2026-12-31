@@ -47,7 +47,8 @@ notice below. Started there as a command, it exits 2.
 4. For each project: a full copy goes to `~/.substrate-backups/<time>/`, commits
    GitHub has that the project lacks come in by fast-forward, and the upgrade
    runs. A fast-forward that would replace a file Git ignores there, or touch
-   unsaved work, is refused.
+   unsaved work, is refused. Git is told to start no upkeep of its own, which
+   newer versions run in the background while the copy is made.
    The files that were unsaved before are compared with the copy. If one differs,
    nothing is committed.
 5. The commit holds only paths that had no unsaved change before. With files

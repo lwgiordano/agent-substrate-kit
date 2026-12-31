@@ -6,7 +6,7 @@ asserts:
   - scripts/substrate_upgrade.py::_exec_module_from_source
   - scripts/substrate_upgrade.py::_apply_capability_floor
   - scripts/substrate_upgrade.py::NEVER_OVERWRITTEN
-last_human_reviewed: 2026-12-27
+last_human_reviewed: 2026-12-31
 covers:
   - bootstrap.sh
   - manage.sh

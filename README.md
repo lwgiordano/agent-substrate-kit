@@ -52,6 +52,21 @@ yours, and `--write --keep PATH` brings one back.
 the name of one of the kit's, the install stops and names it. Move yours first,
 `tools/` is a good place.
 
+## Update every project at once
+
+Once, in a clone of the kit that you keep (not in a project):
+
+```bash
+bash kit-update.sh --setup
+```
+
+From then on, type `kit-update` in a terminal. It updates the kit, lists the
+projects on this computer that have it, and asks before it upgrades them and
+again before it sends anything to GitHub. A full copy of each project goes to
+`~/.substrate-backups` first, and work you have not committed stays as it is.
+When a newer version is out, Claude tells you at the start of a session.
+Details: [docs/knowledge/14_kit_update.md](docs/knowledge/14_kit_update.md).
+
 ## Profiles
 
 | | starter | standard (default) | strict |
@@ -62,7 +77,9 @@ the name of one of the kit's, the install stops and names it. Move yours first,
 | 4-field bug-fix commit protocol + postmortem-per-bugfix hooks | — | — | yes |
 | Extras (calibration, stale-phrases, license headers) | — | — | yes |
 
-## Current status (v3.15.13)
+## Current status (v3.16.0)
+
+**v3.16.0** adds `kit-update`, one command for the kit's own clone and every project on the computer that has the kit ([Update every project at once](#update-every-project-at-once)). `bash kit-update.sh --setup` adds it once. A run lists what it found and asks before it changes anything, keeps a full copy of each project, commits the upgrade without your unsaved work, and asks again before it pushes. It brings in what GitHub has first, so an upgrade no longer starts a second history on a project where a pull request was merged on the web. After the set-up, a new session in a project with an older kit gets one line that says so, from a background fetch of the kit at most once a day. Without the set-up nothing contacts GitHub. No test runs it on Windows.
 
 **v3.15.13** lets Claude commit inside Claude Code's sandbox, which installs and upgrades have switched on since v3.15.0. The sandbox hides every file a `Read(...)` deny rule names, from Git too. The kit's own leftover `scripts/check_secrets.py` matched the rule for `*secret*`, so in an installed project no commit passed there, and Claude had to ask to run each one outside. The installer now takes that file out (`scripts/check_leaks.py` has its work), and an edited copy stays and is named. Tracked dotenv templates such as `.env.example` were hidden as well: the sandbox settings now let shell commands read each one by its exact path, unless a rule of yours denies it. `./manage.sh doctor` counts the files of your own that the rules still hide. A tracked file with "secret" or "credential" in its name still stops a commit in the sandbox, and so does a commit beside unstaged edits. Claude then asks, as before.
 

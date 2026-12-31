@@ -11,7 +11,7 @@ asserts:
   - scripts/append_history.py::def _no_commit_yet
   - scripts/append_history.py::def _damage_refusal
   - scripts/memory_log.py::def _no_commit_branch
-last_human_reviewed: 2026-12-22
+last_human_reviewed: 2026-12-31
 covers:
   - manage.sh
   - scripts/_doc_common.py
@@ -78,7 +78,8 @@ compacted one keeps its own. The state file is read with `O_NOFOLLOW`: a
 symlinked `current.json` is no state, so restore cannot pull in an outside file.
 
 Restore sanitizes untrusted text and enforces separate budgets, summing to the
-unchanged 6000-char ceiling, for: structured handoff content; the INTENT.md
+unchanged 6000-char ceiling, for: structured handoff content; the
+[newer-kit line](14_kit_update.md); the INTENT.md
 Objectives (numbered items, lead sentence each — the operator's goals survive
 compaction); the last five HISTORY summaries; the lead sentence of each recent
 entry's **Knowledge:** field, tagged with its sha (the lesson, not the

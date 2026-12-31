@@ -56,7 +56,7 @@ except Exception:  # fail-soft: a baseline is a safety aid, not a gate
                   "docs/decisions", "docs/blind-spot-checklists", "docs/templates",
                   ".github/hooks", ".github/instructions", ".github/workflows"]
     OWNED_FILES = ["AGENTS.md", "CLAUDE.md", "DESIGN.md", "AGENT_BUS.md", "manage.sh",
-                   "bootstrap.sh", "agentsync.sh", "package_release.sh", "pytest.ini",
+                   "bootstrap.sh", "agentsync.sh", "package_release.sh", "kit-update.sh", "pytest.ini",
                    ".pre-commit-config.yaml", ".gitattributes", ".gitignore",
                    ".github/copilot-instructions.md", ".github/dependabot.yml",
                    ".substrate/config", ".substrate/required_profile",

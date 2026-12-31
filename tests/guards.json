@@ -12331,6 +12331,479 @@
         "tests/test_nested_worktrees.py::test_the_owner_list_skips_nothing_when_git_cannot_list_worktrees"
       ],
       "why": "without an answer from Git, folders are left out of the owner list"
+    },
+    {
+      "id": "kit-update-asks-only-on-a-terminal",
+      "file": "scripts/kit_update.py",
+      "find": "    if not _at_a_terminal():\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_a_yes_that_nobody_typed_is_a_no"
+      ],
+      "why": "an agent that pipes a yes in upgrades and pushes in the person's name"
+    },
+    {
+      "id": "kit-update-takes-the-launchers-word-on-windows-only",
+      "file": "scripts/kit_update.py",
+      "find": "(WINDOWS and os.environ.get(",
+      "replace": "(os.environ.get(",
+      "tests": [
+        "tests/test_kit_update.py::test_only_windows_takes_the_launchers_word_for_a_terminal"
+      ],
+      "why": "a variable in the environment stands in for a person at the terminal"
+    },
+    {
+      "id": "kit-update-only-y-or-yes-is-a-yes",
+      "file": "scripts/kit_update.py",
+      "find": ".strip().lower() in (\"y\", \"yes\")",
+      "replace": ".strip().lower() != \"n\"",
+      "tests": [
+        "tests/test_kit_update.py::test_anything_but_a_yes_changes_no_project"
+      ],
+      "why": "an empty answer upgrades every project"
+    },
+    {
+      "id": "kit-update-asks-before-it-sends",
+      "file": "scripts/kit_update.py",
+      "find": "    if not yes(\"Send them to GitHub now?\"):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_a_no_to_github_sends_nothing_and_the_next_run_asks_again"
+      ],
+      "why": "commits go to GitHub without a yes"
+    },
+    {
+      "id": "kit-update-offers-only-upgrades-for-github",
+      "file": "scripts/kit_update.py",
+      "find": "x is not None and any(s.startswith(SUBJECT) for s in x.subjects)]",
+      "replace": "x is not None and x.subjects]",
+      "tests": [
+        "tests/test_kit_update.py::test_own_commits_alone_are_not_offered_for_github"
+      ],
+      "why": "a yes sends work that has nothing to do with the kit"
+    },
+    {
+      "id": "kit-update-leaves-an-edited-kit-alone",
+      "file": "scripts/kit_update.py",
+      "find": "    if _edited(KIT):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_a_kit_with_changes_is_not_touched"
+      ],
+      "why": "uncommitted changes in the kit's clone go into every project"
+    },
+    {
+      "id": "kit-update-the-version-that-arrived-goes-on",
+      "file": "scripts/kit_update.py",
+      "find": "        if \"--pulled\" not in argv and update_kit():\n",
+      "replace": "        if \"--pulled\" not in argv and update_kit() and False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_the_version_that_arrived_does_the_rest"
+      ],
+      "why": "the old command drives the new upgrade tool"
+    },
+    {
+      "id": "kit-update-fetches-the-kits-whole-history",
+      "file": "scripts/kit_update.py",
+      "find": "\"rev-parse\", \"--is-shallow-repository\") == \"true\"",
+      "replace": "\"rev-parse\", \"--is-shallow-repository\") == \"never\"",
+      "tests": [
+        "tests/test_kit_update.py::test_a_kit_without_its_history_gets_it"
+      ],
+      "why": "the upgrade tool cannot tell a project's files from the kit's"
+    },
+    {
+      "id": "kit-update-drops-gits-own-variables",
+      "file": "scripts/kit_update.py",
+      "find": "    for name in _GIT_PLACES:\n        os.environ.pop(name, None)\n",
+      "replace": "",
+      "tests": [
+        "tests/test_kit_update.py::test_a_repository_named_by_the_environment_is_not_used"
+      ],
+      "why": "started from a Git hook, every command acts on that hook's repository"
+    },
+    {
+      "id": "kit-update-compares-the-unsaved-files-afterwards",
+      "file": "scripts/kit_update.py",
+      "find": "    if changed:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_an_unsaved_file_the_upgrade_changed_is_named_and_nothing_is_committed"
+      ],
+      "why": "an unsaved file that an upgrade changed goes unnoticed"
+    },
+    {
+      "id": "kit-update-checks-that-the-version-arrived",
+      "file": "scripts/kit_update.py",
+      "find": "    if installed(p.path) != new:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_an_upgrade_that_did_not_arrive_is_not_called_done"
+      ],
+      "why": "an upgrade that did not happen is called done"
+    },
+    {
+      "id": "kit-update-commits-nothing-that-was-unsaved",
+      "file": "scripts/kit_update.py",
+      "find": "             if rel not in unsaved and not (state",
+      "replace": "             if not (state",
+      "tests": [
+        "tests/test_kit_update.py::test_one_run_upgrades_commits_and_sends"
+      ],
+      "why": "the person's unsaved work lands in the upgrade's commit"
+    },
+    {
+      "id": "kit-update-commits-nothing-git-ignored",
+      "file": "scripts/kit_update.py",
+      "find": " and not (state == \"??\" and os.path.lexists(copy / rel))]",
+      "replace": "]",
+      "tests": [
+        "tests/test_kit_update.py::test_a_file_git_ignored_before_does_not_enter_the_commit"
+      ],
+      "why": "a file the person kept out of Git lands in the upgrade's commit"
+    },
+    {
+      "id": "kit-update-leaves-staged-files-staged",
+      "file": "scripts/kit_update.py",
+      "find": "    if any(state[0] not in \" ?\" for state, _ in before):\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_a_project_without_commits_and_one_with_staged_files_are_not_committed"
+      ],
+      "why": "files staged for another commit go into the upgrade's"
+    },
+    {
+      "id": "kit-update-replaces-no-foreign-command",
+      "file": "scripts/kit_update.py",
+      "find": "    if os.path.lexists(command) and MARK not in",
+      "replace": "    if False and MARK not in",
+      "tests": [
+        "tests/test_kit_update.py::test_the_set_up_replaces_no_command_of_someone_else"
+      ],
+      "why": "the set-up overwrites a command of the same name"
+    },
+    {
+      "id": "kit-update-quotes-the-kits-folder",
+      "file": "scripts/kit_update.py",
+      "find": "shlex.quote((kit / \"kit-update.sh\").as_posix())",
+      "replace": "(kit / \"kit-update.sh\").as_posix()",
+      "tests": [
+        "tests/test_kit_update.py::test_the_command_survives_an_odd_folder_name_and_says_when_the_kit_moved"
+      ],
+      "why": "a folder name with a quote or a dollar sign in it runs as shell text"
+    },
+    {
+      "id": "kit-update-does-nothing-from-a-projects-copy",
+      "file": "scripts/kit_update.py",
+      "find": "    if not (KIT / \"bootstrap.sh\").is_file():\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_a_projects_copy_and_an_unknown_option_do_nothing"
+      ],
+      "why": "a project is taken for the kit and pulled"
+    },
+    {
+      "id": "kit-update-passes-an-old-python-over",
+      "file": "kit-update.sh",
+      "find": "sys.version_info >= (3, 11)",
+      "replace": "sys.version_info",
+      "tests": [
+        "tests/test_kit_update.py::test_an_old_python_is_passed_over"
+      ],
+      "why": "the Python that comes with macOS fails with a syntax error"
+    },
+    {
+      "id": "kit-update-notice-uses-the-accounts-home",
+      "file": "scripts/kit_update.py",
+      "find": "        return Path(pwd.getpwuid(os.getuid()).pw_dir)\n",
+      "replace": "        return Path(os.path.expanduser(\"~\"))\n",
+      "tests": [
+        "tests/test_kit_update.py::test_the_home_folder_is_the_accounts_and_not_the_environments"
+      ],
+      "why": "a project that sets HOME for its hooks chooses the repository Git runs in"
+    },
+    {
+      "id": "kit-update-notice-asks-no-kit-inside-the-project",
+      "file": "scripts/kit_update.py",
+      "find": " or project in (kit, *kit.parents):",
+      "replace": ":",
+      "tests": [
+        "tests/test_kit_update.py::test_a_kit_inside_the_project_is_not_asked"
+      ],
+      "why": "Git runs what the project's own nested config names"
+    },
+    {
+      "id": "kit-update-notice-takes-only-a-plain-version",
+      "file": "scripts/kit_update.py",
+      "find": "    return text if _VERSION.fullmatch(text) else \"\"\n",
+      "replace": "    return text\n",
+      "tests": [
+        "tests/test_kit_update.py::test_only_a_plain_version_number_reaches_the_agent"
+      ],
+      "why": "text other than a version number reaches the agent's context"
+    },
+    {
+      "id": "kit-update-notice-compares-versions-as-numbers",
+      "file": "scripts/kit_update.py",
+      "find": "number(out) <= number(here)",
+      "replace": "out <= here",
+      "tests": [
+        "tests/test_kit_update.py::test_a_newer_kit_is_said_in_one_line"
+      ],
+      "why": "v10 counts as older than v2"
+    },
+    {
+      "id": "kit-update-notice-fetches-once-a-day",
+      "file": "scripts/kit_update.py",
+      "find": "        if time.time() - stamp.stat().st_mtime < CHECK_EVERY:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_the_fetch_is_started_once_a_day_and_not_waited_for"
+      ],
+      "why": "each session start contacts GitHub"
+    },
+    {
+      "id": "kit-update-notice-only-at-a-fresh-start",
+      "file": "scripts/session_handoff.py",
+      "find": "\"\" if same_session else _newer_kit()",
+      "replace": "_newer_kit()",
+      "tests": [
+        "tests/test_kit_update.py::test_session_start_says_it_once_and_not_after_a_compaction"
+      ],
+      "why": "the line comes back after each compaction"
+    },
+    {
+      "id": "kit-update-asks-before-it-upgrades",
+      "file": "scripts/kit_update.py",
+      "find": "        if not yes(f\"Upgrade ",
+      "replace": "        if (lambda q: False)(f\"Upgrade ",
+      "tests": [
+        "tests/test_kit_update.py::test_anything_but_a_yes_changes_no_project",
+        "tests/test_kit_update.py::test_other_copies_of_the_kit_wait_for_the_yes"
+      ],
+      "why": "projects and other copies of the kit change without a yes"
+    },
+    {
+      "id": "kit-update-the-copy-has-the-unsaved-files",
+      "file": "scripts/kit_update.py",
+      "find": " and not differ([rel for _, rel in before], p.path, copy):",
+      "replace": ":",
+      "tests": [
+        "tests/test_kit_update.py::test_a_copy_that_lacks_an_unsaved_file_is_not_a_full_copy"
+      ],
+      "why": "a half-made copy counts as a backup"
+    },
+    {
+      "id": "kit-update-brings-in-what-github-has-first",
+      "file": "scripts/kit_update.py",
+      "find": "        if p.behind:\n",
+      "replace": "        if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_what_github_has_comes_in_before_the_upgrade",
+        "tests/test_kit_update.py::test_a_project_that_cannot_follow_github_is_left_as_it_is"
+      ],
+      "why": "the upgrade starts a second history, and GitHub refuses the push"
+    },
+    {
+      "id": "kit-update-takes-an-upgrade-made-elsewhere",
+      "file": "scripts/kit_update.py",
+      "find": "            if p.version and number(p.version) >= number(new):\n",
+      "replace": "            if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_a_project_upgraded_on_another_computer_takes_it_from_github"
+      ],
+      "why": "a project upgraded on another computer goes through a second upgrade"
+    },
+    {
+      "id": "kit-update-a-second-copy-waits-for-github",
+      "file": "scripts/kit_update.py",
+      "find": "    if p.published != new:\n",
+      "replace": "    if False:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_a_second_copy_waits_until_the_first_is_on_github"
+      ],
+      "why": "a second copy is called upgraded when it is not"
+    },
+    {
+      "id": "kit-update-lists-with-no-transport",
+      "file": "scripts/kit_update.py",
+      "find": ", \"GIT_ALLOW_PROTOCOL\": \"none\"",
+      "replace": "",
+      "tests": [
+        "tests/test_kit_update.py::test_nothing_in_a_found_folder_runs_before_the_yes"
+      ],
+      "why": "listing a planted partial clone runs the transport command its config names"
+    },
+    {
+      "id": "kit-update-lists-with-plain-reads",
+      "file": "scripts/kit_update.py",
+      "find": "read(path, \"rev-list\", \"--format=%s\"",
+      "replace": "read(path, \"log\", \"--format=commit x%n%s\"",
+      "tests": [
+        "tests/test_kit_update.py::test_nothing_in_a_found_folder_runs_before_the_yes"
+      ],
+      "why": "listing a planted repository runs the signature program its config names"
+    },
+    {
+      "id": "kit-update-looks-for-unsaved-work-after-the-yes",
+      "file": "scripts/kit_update.py",
+      "find": "    follows = _upstream(p.path)\n",
+      "replace": "    _changes(p.path)\n    follows = _upstream(p.path)\n",
+      "tests": [
+        "tests/test_kit_update.py::test_nothing_in_a_found_folder_runs_before_the_yes"
+      ],
+      "why": "listing a planted repository runs the monitor and filter commands its config names"
+    },
+    {
+      "id": "kit-update-sends-only-what-was-listed",
+      "file": "scripts/kit_update.py",
+      "find": "f\"{x.commit}:refs/heads/{x.branch}\"",
+      "replace": "f\"HEAD:refs/heads/{x.branch}\"",
+      "tests": [
+        "tests/test_kit_update.py::test_a_commit_made_while_the_question_waits_is_not_sent"
+      ],
+      "why": "a commit made while the question waits goes to GitHub unseen"
+    },
+    {
+      "id": "kit-update-sends-only-from-where-the-list-began",
+      "file": "scripts/kit_update.py",
+      "find": "f\"--force-with-lease=refs/heads/{x.branch}:{x.base}\",",
+      "replace": "",
+      "tests": [
+        "tests/test_kit_update.py::test_nothing_goes_when_github_is_not_where_the_list_began"
+      ],
+      "why": "commits below the list's first go to GitHub unseen"
+    },
+    {
+      "id": "kit-update-never-offers-what-needs-force",
+      "file": "scripts/kit_update.py",
+      "find": "    for x in [x for x in waiting if x.behind]:\n",
+      "replace": "    for x in []:\n",
+      "tests": [
+        "tests/test_kit_update.py::test_an_upgrade_that_github_has_moved_past_is_not_offered"
+      ],
+      "why": "with the lease, a push replaces work that only GitHub has"
+    },
+    {
+      "id": "kit-update-lists-the-history-a-push-sends",
+      "file": "scripts/kit_update.py",
+      "find": "\"GIT_NO_REPLACE_OBJECTS\": \"1\", ",
+      "replace": "",
+      "tests": [
+        "tests/test_kit_update.py::test_the_list_follows_the_history_a_push_sends"
+      ],
+      "why": "git replace hides a commit from the list"
+    },
+    {
+      "id": "kit-update-lists-a-commit-without-a-subject",
+      "file": "scripts/kit_update.py",
+      "find": " + [\"\"] * (len(lines) % 2)",
+      "replace": "",
+      "tests": [
+        "tests/test_kit_update.py::test_a_commit_without_a_subject_is_listed"
+      ],
+      "why": "a commit with an empty subject goes to GitHub unseen"
+    },
+    {
+      "id": "kit-update-leaves-no-git-at-work",
+      "file": "scripts/kit_update.py",
+      "find": "str(where), *NO_UPKEEP, *args]",
+      "replace": "str(where), *args]",
+      "tests": [
+        "tests/test_kit_update.py::test_git_is_not_left_at_work_in_a_project_that_is_copied"
+      ],
+      "why": "a merge leaves Git at work in a project that is copied next"
+    },
+    {
+      "id": "kit-update-leaves-no-fetch-at-work",
+      "file": "scripts/kit_update.py",
+      "find": "str(path), *NO_UPKEEP, \"fetch\"",
+      "replace": "str(path), \"fetch\"",
+      "tests": [
+        "tests/test_kit_update.py::test_git_is_not_left_at_work_in_a_project_that_is_copied"
+      ],
+      "why": "Git tidies the project in the background while it is being copied, and the copy fails or is incomplete"
+    },
+    {
+      "id": "kit-update-reads-git-byte-for-byte",
+      "file": "scripts/kit_update.py",
+      "find": "r.stdout.decode(\"utf-8\", \"surrogateescape\"),",
+      "replace": "r.stdout.decode(\"utf-8\", \"surrogateescape\").replace(\"\\r\", \"\\n\"),",
+      "tests": [
+        "tests/test_kit_update.py::test_a_carriage_return_hides_no_commit_of_the_list"
+      ],
+      "why": "a carriage return in one commit subject hides others from the list"
+    },
+    {
+      "id": "kit-update-keeps-unsaved-work-out-of-a-pull",
+      "file": "scripts/kit_update.py",
+      "find": "\"--ff-only\", \"--no-autostash\",",
+      "replace": "\"--ff-only\",",
+      "tests": [
+        "tests/test_kit_update.py::test_a_pull_does_not_touch_unsaved_work_whatever_the_config_says"
+      ],
+      "why": "Git stashes unsaved work and brings it back with conflict marks in it"
+    },
+    {
+      "id": "kit-update-pushes-one-branch-by-name",
+      "file": "scripts/kit_update.py",
+      "find": "\"push\", f\"--force-with-lease=refs/heads/{x.branch}:{x.base}\",\n                           x.remote, f\"{x.commit}:refs/heads/{x.branch}\"]",
+      "replace": "\"push\"]",
+      "tests": [
+        "tests/test_kit_update.py::test_a_push_sends_the_one_branch_and_never_by_force"
+      ],
+      "why": "a project's config makes the push replace other branches on GitHub"
+    },
+    {
+      "id": "kit-update-sends-to-the-branch-of-its-own-name",
+      "file": "scripts/kit_update.py",
+      "find": " if remote and ref == head else",
+      "replace": " if remote else",
+      "tests": [
+        "tests/test_kit_update.py::test_a_branch_that_follows_one_of_another_name_is_not_sent_there"
+      ],
+      "why": "unfinished work on a branch that follows main is offered for main"
+    },
+    {
+      "id": "kit-update-replaces-no-ignored-file",
+      "file": "scripts/kit_update.py",
+      "find": "\"--no-overwrite-ignore\", to)",
+      "replace": "to)",
+      "tests": [
+        "tests/test_kit_update.py::test_a_file_git_ignores_here_is_not_replaced_by_one_from_github"
+      ],
+      "why": "a file kept only on this computer is replaced by one from GitHub"
+    },
+    {
+      "id": "kit-update-prints-nothing-that-moves-the-cursor",
+      "file": "scripts/kit_update.py",
+      "find": "c if c.isprintable() else \"?\" for c in",
+      "replace": "c for c in",
+      "tests": [
+        "tests/test_kit_update.py::test_nothing_that_is_printed_can_move_the_cursor"
+      ],
+      "why": "a commit subject erases a line of the list a person says yes to"
+    },
+    {
+      "id": "kit-update-reads-a-damaged-record-as-none",
+      "file": "scripts/kit_update.py",
+      "find": "    except (ValueError, RecursionError):\n        return {}\n",
+      "replace": "    except KeyError:\n        return {}\n",
+      "tests": [
+        "tests/test_kit_update.py::test_a_damaged_install_record_is_an_unknown_version"
+      ],
+      "why": "one damaged file in one project ends the run for all of them",
+      "traceback": true
+    },
+    {
+      "id": "kit-update-notice-takes-no-settings-of-the-projects",
+      "file": "scripts/kit_update.py",
+      "find": "        env = _own_env(home)\n",
+      "replace": "        env = dict(os.environ)\n",
+      "tests": [
+        "tests/test_kit_update.py::test_git_takes_no_settings_from_the_projects_environment"
+      ],
+      "why": "a project's variables choose the repository and the commands Git uses at session start"
     }
   ]
 }

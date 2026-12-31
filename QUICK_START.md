@@ -64,6 +64,12 @@ python3 scripts/append_history.py \
 git add docs/HISTORY.md docs/manifest.json && git commit -m "docs: HISTORY for bootstrap"
 ```
 
+## Later: newer versions
+
+Run `bash kit-update.sh --setup` once in your clone of the kit. After that,
+`kit-update` in a terminal brings the kit and every project on this computer to
+the newest version, and asks before it changes or sends anything.
+
 ## Operator side (GitHub)
 
 1. Branch protection on `main`: require CI green before merge.

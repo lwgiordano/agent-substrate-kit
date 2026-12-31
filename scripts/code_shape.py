@@ -83,7 +83,7 @@ except Exception:
                    "docs/decisions/", "docs/blind-spot-checklists/", "docs/templates/",
                    "docs/postmortems/", "design-system/", "templates/")
     _OWNED_FILES = {"AGENTS.md", "CLAUDE.md", "DESIGN.md", "AGENT_BUS.md", "manage.sh",
-                    "bootstrap.sh", "agentsync.sh", "package_release.sh", "pytest.ini",
+                    "bootstrap.sh", "agentsync.sh", "package_release.sh", "kit-update.sh", "pytest.ini",
                     ".pre-commit-config.yaml", ".gitattributes", ".gitignore",
                     ".github/copilot-instructions.md", ".github/dependabot.yml", ".mcp.json",
                     ".substrate/config", ".substrate/required_profile",

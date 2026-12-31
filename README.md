@@ -52,6 +52,21 @@ yours, and `--write --keep PATH` brings one back.
 the name of one of the kit's, the install stops and names it. Move yours first,
 `tools/` is a good place.
 
+## Update every project at once
+
+Once, in a clone of the kit that you keep (not in a project):
+
+```bash
+bash kit-update.sh --setup
+```
+
+From then on, type `kit-update` in a terminal. It updates the kit, lists the
+projects on this computer that have it, and asks before it upgrades them and
+again before it sends anything to GitHub. A full copy of each project goes to
+`~/.substrate-backups` first, and work you have not committed stays as it is.
+When a newer version is out, Claude tells you at the start of a session.
+Details: [docs/knowledge/14_kit_update.md](docs/knowledge/14_kit_update.md).
+
 ## Profiles
 
 | | starter | standard (default) | strict |

@@ -1,6 +1,6 @@
 ---
 purpose: Agent context inventory, harness scanning, budgets, and doc drift.
-last_human_reviewed: 2026-12-27
+last_human_reviewed: 2026-12-31
 asserts:
   - scripts/_doc_common.py::def knowledge_prose_bytes
   - scripts/check_doc_drift.py::def _worktree_stale
@@ -32,7 +32,7 @@ covers:
 The substrate classifies agent-facing text by when and how a host loads it. Root
 instructions and the skill index are always-loaded. Structured session state, the
 INTENT.md objectives, sanitized HISTORY summaries with each entry's Knowledge lead
-sentence, and rejection summaries load at session start. Knowledge docs,
+sentence, rejection summaries and a newer-kit line load at session start. Knowledge docs,
 ADRs, postmortems, auditor references, skill bodies, and execution plans are
 on-demand. Hook configuration is runtime data, not prompt text.
 

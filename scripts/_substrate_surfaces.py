@@ -74,7 +74,7 @@ CODE_GLOBS = [
     # pipe-to-shell payload dropped into package_release.sh passed the harness
     # scan clean. All four are shell the substrate executes, so all four are
     # content-scanned. (v3.8.37)
-    "manage.sh", "bootstrap.sh", "agentsync.sh", "package_release.sh",
+    "manage.sh", "bootstrap.sh", "agentsync.sh", "package_release.sh", "kit-update.sh",
     "pytest.ini", ".pre-commit-config.yaml", ".gitattributes", ".gitignore",
     # .substrate/config is read by manage.sh/CI as gate commands — it is
     # an execution surface and MUST be scanned for shell-danger (it is
@@ -194,7 +194,7 @@ OWNED_FILES = [
     # (v3.8.37) — a scanned-but-unowned script could be replaced without a
     # CODEOWNER seeing it. bootstrap/agentsync/package_release join manage.sh.
     "AGENTS.md", "CLAUDE.md", "DESIGN.md", "AGENT_BUS.md", "manage.sh", "bootstrap.sh",
-    "agentsync.sh", "package_release.sh", "pytest.ini", ".pre-commit-config.yaml",
+    "agentsync.sh", "package_release.sh", "kit-update.sh", "pytest.ini", ".pre-commit-config.yaml",
     ".gitattributes", ".gitignore", ".github/copilot-instructions.md",
     ".github/dependabot.yml", ".substrate/config", ".substrate/required_profile",
     "docs/HISTORY.md", "docs/REJECTED.md", "docs/README.md", "docs/ARCHITECTURE.md", "docs/INTENT.md",
@@ -251,6 +251,7 @@ KIT_TEST_FILES = {
     "tests/test_existing_projects.py",
     "tests/test_guard_hosts.py",
     "tests/test_session_gates.py",
+    "tests/test_kit_update.py",
 }
 # The kit's Python scripts, by name, for every profile: what is in scripts/, and what extras/ adds
 # to it. A project keeps scripts of its own in that folder, and a rule about how the kit writes
@@ -269,7 +270,7 @@ KIT_SCRIPTS = {
     "check_python_syntax.py", "check_raw_file_io.py", "check_stale_phrases.py",
     "check_substrate_config.py", "check_validator_input_coverage.py", "code_shape.py", "command_policy.py",
     "completion_gate.py", "confirm_lessons.py", "context_report.py", "copilot_hook_adapter.py",
-    "edit_presence.py", "harness_usage.py", "host_sandbox.py", "lint_on_write.py", "memory_log.py",
+    "edit_presence.py", "harness_usage.py", "host_sandbox.py", "kit_update.py", "lint_on_write.py", "memory_log.py",
     "new_validator.py", "project_status.py", "prove_guards.py", "recall.py", "release_inventory.py",
     "remote_detect.py", "run_security_scanners.py", "run_smoke_verification.py", "run_substrate_evals.py",
     "sandbox_detect.py", "session_handoff.py", "substrate_audit.py", "substrate_doctor.py",
@@ -298,6 +299,8 @@ CONSUMER_STRIP_TESTS = {
     "test_existing_projects.py",
     "test_guard_hosts.py",
     "test_session_gates.py",
+    # Drives the kit's own kit-update.sh, which a project does not have (v3.16.0).
+    "test_kit_update.py",
 }
 
 def project_paths(paths, project_files=()) -> list[str]:

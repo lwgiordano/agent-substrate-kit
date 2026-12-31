@@ -1086,21 +1086,22 @@ _NO_STATE_MESSAGE = (
 )
 
 
-def _compose_context(body: str | None) -> str:
+def _compose_context(body: str | None, notice: str = "") -> str:
     """Final additionalContext: handoff body (or the safe constant when no
     structured state exists — NO Markdown fallback; docs/CURRENT_SESSION.md is
     a derived view and could be stale or attacker-planted), then the sanitized
     HISTORY block. A fresh session with no handoff is exactly when the HISTORY
     summaries matter most.
 
-    Order is load-bearing (v3.8.28): trusted git facts first, then the INTENT
+    Order is load-bearing (v3.8.28): trusted git facts first, then the line about
+    a newer kit when there is one (v3.16.0), then the INTENT
     goals (v3.9.0), HISTORY, its Knowledge lessons, then the REJECTED block last — so if the absolute ceiling truncates, it eats the
     newest/least-critical block first and can never swallow the git facts."""
     if body is None:
         body = _NO_STATE_MESSAGE
     elif len(body) > HANDOFF_STATE_BUDGET:
         body = body[:HANDOFF_STATE_BUDGET] + "\n\n[handoff truncated]"
-    for block in (_intent_block(), _history_block(), _knowledge_block(),
+    for block in (notice, _intent_block(), _history_block(), _knowledge_block(),
                   _lessons_block(), _rejected_block()):
         if block:
             body = f"{body}\n\n{block}"
@@ -1156,6 +1157,15 @@ def _usage(body: str | None, context: str) -> None:
         pass
 
 
+def _newer_kit() -> str:
+    """The line that says a newer kit is out, where the person set kit-update up (v3.16.0)."""
+    try:
+        import kit_update
+        return kit_update.notice(ROOT)
+    except Exception:  # noqa: BLE001 - never stops a session from starting
+        return ""
+
+
 def restore() -> int:
     # A resumed or compacted session is the same session. Keep the baseline it
     # started from: a baseline rewritten here would make commits made before
@@ -1167,7 +1177,7 @@ def restore() -> int:
     if not (same_session and _usable_baseline()):
         _write_session_start()
     body = _restore_from_structured()
-    context = _compose_context(body)
+    context = _compose_context(body, "" if same_session else _newer_kit())
     out = {
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",

@@ -42,9 +42,19 @@ KNOWLEDGE_DOCS = {
     "11_receipts_projects.md": "Work receipts and read-only multi-project status.",
     "12_shell_guard.md": "What the shell guard refuses and cannot see, and the control that holds for a shell read.",
     "13_vault.md": "The vault, which saves keys from the person to a dotenv file without the agent seeing them.",
+    "14_kit_update.md": "The kit-update command, which updates the kit's own copy and every project it is "
+                        "installed in.",
 }
 
 KNOWLEDGE_ASSERTS = {
+    "kit-update.sh::KIT_UPDATE_TERMINAL",
+    "scripts/kit_update.py::def _at_a_terminal",
+    "scripts/kit_update.py::def read(where: Path, *args: str) -> str:",
+    "scripts/kit_update.py::--no-overwrite-ignore",
+    "scripts/kit_update.py::def _account_home",
+    "scripts/kit_update.py::def notice(project: Path, home: Path | None = None) -> str:",
+    "scripts/kit_update.py::CHECK_EVERY = 24 * 3600",
+    "scripts/session_handoff.py::def _newer_kit",
     "scripts/write_install_json.py::def valid_project_files",
     "scripts/substrate_upgrade.py::def _project_files",
     'scripts/check_exfil_guard.py::SHELL_TOOLS = ("Bash", "Monitor", "PowerShell")',

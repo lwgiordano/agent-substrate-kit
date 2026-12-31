@@ -24,6 +24,11 @@
       "path": "docs/decisions/0005-refuse-deletes-that-end-the-test-suite.md",
       "status": "Accepted (the operator asked on 2026-12-12 for the open items of v3.13.0 to be fixed; pull request 60, which carries it, merged on 2026-12-14)",
       "title": "0005: The guard refuses the deletes that end the test suite or the project"
+    },
+    {
+      "path": "docs/decisions/0006-session-start-may-fetch-the-kit.md",
+      "status": "Accepted (the operator asked for `kit-update`, with a notice when a newer kit is out, on 2026-12-31)",
+      "title": "0006: After its set-up, session start may fetch the kit once a day"
     }
   ],
   "knowledge_docs": [
@@ -33,7 +38,7 @@
         "manage.sh",
         "package_release.sh"
       ],
-      "last_human_reviewed": "2026-12-27",
+      "last_human_reviewed": "2026-12-31",
       "path": "docs/knowledge/00_substrate.md",
       "purpose": "Entry point for current substrate contracts and functional knowledge."
     },
@@ -54,7 +59,7 @@
         "scripts/update_manifest.py",
         "scripts/write_install_json.py"
       ],
-      "last_human_reviewed": "2026-12-27",
+      "last_human_reviewed": "2026-12-31",
       "path": "docs/knowledge/01_install_adoption.md",
       "purpose": "Installation and adoption across new and existing repositories."
     },
@@ -88,7 +93,7 @@
         "scripts/session_handoff.py",
         "scripts/todo_state_hook.py"
       ],
-      "last_human_reviewed": "2026-12-22",
+      "last_human_reviewed": "2026-12-31",
       "path": "docs/knowledge/03_memory_sessions.md",
       "purpose": "Tamper-evident memory, session restore, completion, and append-only logs."
     },
@@ -116,7 +121,7 @@
         "scripts/setup_branch_protection.sh",
         "scripts/substrate_profile.py"
       ],
-      "last_human_reviewed": "2026-12-27",
+      "last_human_reviewed": "2026-12-31",
       "path": "docs/knowledge/04_policy_governance.md",
       "purpose": "Command policy, hooks, sandboxing, and local or remote governance."
     },
@@ -178,7 +183,7 @@
         "scripts/session_handoff.py",
         "scripts/todo_state_hook.py"
       ],
-      "last_human_reviewed": "2026-12-27",
+      "last_human_reviewed": "2026-12-31",
       "path": "docs/knowledge/07_agent_context_governance.md",
       "purpose": "Agent context inventory, harness scanning, budgets, and doc drift."
     },
@@ -208,7 +213,7 @@
         "scripts/_stale_text.py",
         "scripts/run_security_scanners.py"
       ],
-      "last_human_reviewed": "2026-12-27",
+      "last_human_reviewed": "2026-12-31",
       "path": "docs/knowledge/09_deterministic_validators.md",
       "purpose": "Deterministic validator layers, pinned copies, and append-only gates."
     },
@@ -225,7 +230,7 @@
         "scripts/check_history_sha.py",
         "scripts/session_handoff.py"
       ],
-      "last_human_reviewed": "2026-12-22",
+      "last_human_reviewed": "2026-12-31",
       "path": "docs/knowledge/10_lessons_recall.md",
       "purpose": "Lessons with evidence, the record the chain attests, outcome labels, and recall."
     },
@@ -255,6 +260,16 @@
       "last_human_reviewed": "2026-12-22",
       "path": "docs/knowledge/13_vault.md",
       "purpose": "The vault, which saves keys from the person to a dotenv file without the agent seeing them."
+    },
+    {
+      "covers": [
+        "kit-update.sh",
+        "scripts/kit_update.py",
+        "tests/test_kit_update.py"
+      ],
+      "last_human_reviewed": "2026-12-31",
+      "path": "docs/knowledge/14_kit_update.md",
+      "purpose": "The kit-update command, which updates the kit's own copy and every project it is installed in."
     }
   ]
 }

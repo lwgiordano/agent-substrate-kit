@@ -102,9 +102,10 @@ except Exception:
                       "tests/test_vault.py", "tests/test_vault_readers.py",
                       "tests/test_brief_retrieval.py",
                       "tests/test_existing_projects.py", "tests/test_guard_hosts.py",
-                      "tests/test_session_gates.py"}
+                      "tests/test_session_gates.py", "tests/test_kit_update.py"}
 # kit-source-only files + the kit's own test files (shipped into user repos by name).
-_OWNED_FILES |= {"bootstrap.sh", "agentsync.sh", "package_release.sh", "BENCHMARK.md", "CHANGES_V3.md"}
+_OWNED_FILES |= {"bootstrap.sh", "agentsync.sh", "package_release.sh", "kit-update.sh", "BENCHMARK.md",
+                 "CHANGES_V3.md"}
 _KIT_TEST_FILES = set(KIT_TEST_FILES)
 
 # --- governance / agent-control surfaces (flag CHURN regardless of ownership): the
